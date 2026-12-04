@@ -1098,8 +1098,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   - **El material gastado** se apunta en el borrador (`AddMaterialDialog`, con `stock-read` para buscar el
     material y el almacén en `mto-stock` con `StockPickers`; la cantidad, `Numbers.positiveQuantity`) y **sale
     del almacén al enviar el parte**. Cada línea dice cómo fue su salida (`MaterialSyncStatus`, tolerante:
-    pendiente, en el almacén, sin respuesta o rechazada, con el motivo del almacén detrás). Una que aún no ha
-    salido (`isOutstanding`) se quita de un borrador y se vuelve a pedir en un parte enviado o aprobado
+    pendiente, en el almacén, sin respuesta o rechazada, con el motivo del almacén detrás). Una que seguro no
+    salió (`isRemovable`: pendiente o rechazada; la que se quedó sin respuesta pudo salir, y el servicio no deja
+    quitarla) se quita de un borrador, y una que aún no ha salido (`isOutstanding`) se vuelve a pedir en un parte enviado o aprobado
     (`report-material-sync-<id>`), las dos con `production-write`; si sigue sin salir se avisa con su motivo, y
     la ficha se relee. Lo que ya salió, o un estado desconocido, no ofrece nada. El almacén se nombra
     pidiéndolo a `mto-stock` una vez por pantalla (`ProductionNames.warehouseName`); sin `stock-read`, `#id`

@@ -19,6 +19,10 @@ public record MaterialUsageDto(UUID id, UUID materialId, String materialCode, St
         return materialName == null || materialName.isBlank() ? materialCode : materialCode + " · " + materialName;
     }
 
+    public boolean isRemovable() {
+        return stockStatus != null && stockStatus.isRemovable();
+    }
+
     public boolean isOutstanding() {
         return stockStatus != null && stockStatus.isOutstanding();
     }

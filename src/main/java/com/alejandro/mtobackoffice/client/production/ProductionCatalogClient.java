@@ -67,7 +67,18 @@ public interface ProductionCatalogClient {
                                           @RequestParam("sort") List<String> sort);
 
     /** Los elementos activos de un tipo en una via de un paquete, enteros y en el orden fisico: lo que se ofrece al registrar. */
+    int ELEMENTS_PAGE = 500;
+
     default List<WorkElementDto> enabledOnTrack(WorkElementType type, Long trackId, Long executionPackageId) {
-        return elements(type, trackId, executionPackageId, true, 0, 500, PHYSICAL_ORDER).content();
+        // Pagina a pagina hasta que una no llega llena: una via larga tiene mas elementos de los que caben en una, y el
+        // que no se ofreciera no se podria registrar desde ningun otro sitio.
+        List<WorkElementDto> all = new java.util.ArrayList<>();
+        for (int page = 0; ; page++) {
+            List<WorkElementDto> content = elements(type, trackId, executionPackageId, true, page, ELEMENTS_PAGE, PHYSICAL_ORDER).content();
+            all.addAll(content);
+            if (content.size() < ELEMENTS_PAGE) {
+                return all;
+            }
+        }
     }
 }

@@ -282,8 +282,8 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
     }
 
     /**
-     * Lo que admite una linea de material, y solo a quien escribe: quitarla de un borrador mientras no haya
-     * salido del almacen, y volver a pedir su salida en un parte enviado o aprobado. Lo que ya salio, nada.
+     * Lo que admite una linea de material, y solo a quien escribe: quitarla de un borrador si seguro que no
+     * salio del almacen (la que se quedo sin respuesta pudo salir), y volver a pedir su salida en un parte enviado o aprobado. Lo que ya salio, nada.
      */
     private Component materialActions(MaterialUsageDto line) {
         HorizontalLayout actions = new HorizontalLayout();
@@ -294,7 +294,7 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
         if (report.sendsMaterials()) {
             actions.add(Screens.rowButton("report-material-sync-" + line.id(), VaadinIcon.REFRESH, "Volver a pedir la salida al almacen",
                     click -> syncMaterial(line)));
-        } else if (report.isDraft()) {
+        } else if (report.isDraft() && line.isRemovable()) {
             Button remove = Screens.rowButton("report-material-remove-" + line.id(), VaadinIcon.TRASH, "Quitar " + line.materialLabel(),
                     click -> removeMaterial(line));
             remove.addThemeVariants(ButtonVariant.LUMO_ERROR);

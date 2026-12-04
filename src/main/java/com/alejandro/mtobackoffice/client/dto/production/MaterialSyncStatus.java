@@ -23,9 +23,17 @@ public enum MaterialSyncStatus {
         return label;
     }
 
-    /** Aun no ha salido del almacen, y se sabe: lo unico que se puede quitar o volver a pedir. */
+    /** Aun no ha salido del almacen, y se sabe: lo unico que se puede volver a pedir. */
     public boolean isOutstanding() {
         return this == PENDING || this == FAILED || this == REJECTED;
+    }
+
+    /**
+     * Seguro que no salio: la que aun no se pidio y la que el almacen rechazo. Es lo unico que se quita de un
+     * borrador; la que se quedo sin respuesta pudo salir, y el servicio no deja quitarla (409).
+     */
+    public boolean isRemovable() {
+        return this == PENDING || this == REJECTED;
     }
 
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)

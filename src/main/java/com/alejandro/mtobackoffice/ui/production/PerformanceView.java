@@ -72,6 +72,14 @@ public class PerformanceView extends VerticalLayout {
     }
 
     void refresh() {
+        boolean backwards = from.getValue() != null && to.getValue() != null && to.getValue().isBefore(from.getValue());
+        to.setInvalid(backwards);
+        to.setErrorMessage(backwards ? "No puede ser anterior al inicio" : null);
+        if (backwards) {
+            // Como en mto-frontend: unas fechas al reves no se piden.
+            grid.setItems(List.of());
+            return;
+        }
         try {
             grid.setItems(clients.progress().teams(executionPackage.getValue() == null ? null : executionPackage.getValue().id(), from.getValue(),
                     to.getValue()));

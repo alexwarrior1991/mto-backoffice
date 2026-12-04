@@ -5391,6 +5391,11 @@ class ClientLayerTest {
 
         assertEquals("HA-25 · Hormigon", added.materialLabel());
         assertTrue(added.isOutstanding());
+        assertTrue(added.isRemovable());
+        assertEquals(List.of(true, false, false, true, false), java.util.Arrays.stream(
+                com.alejandro.mtobackoffice.client.dto.production.MaterialSyncStatus.values())
+                .map(com.alejandro.mtobackoffice.client.dto.production.MaterialSyncStatus::isRemovable).toList(),
+                "sin respuesta pudo salir: no se quita");
         assertEquals(com.alejandro.mtobackoffice.client.dto.production.MaterialSyncStatus.REJECTED, synced.stockStatus());
         assertEquals("Not enough stock", synced.stockError());
         assertTrue(report.sendsMaterials());
