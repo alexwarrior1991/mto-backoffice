@@ -401,6 +401,10 @@ class ClientLayerTest {
     private QualificationTypeClient qualificationTypeClient;
     private InstrumentClient instrumentClient;
     private ResourcesReportClient resourcesReportClient;
+    private com.alejandro.mtobackoffice.client.production.ProgressClient progressClient;
+    private com.alejandro.mtobackoffice.client.production.DailyReportClient dailyReportClient;
+    private com.alejandro.mtobackoffice.client.production.WireRunClient wireRunClient;
+    private com.alejandro.mtobackoffice.client.production.ProductionCatalogClient productionCatalogClient;
 
     @BeforeEach
     void setUp() {
@@ -445,6 +449,14 @@ class ClientLayerTest {
         qualificationTypeClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(QualificationTypeClient.class);
         instrumentClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(InstrumentClient.class);
         resourcesReportClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(ResourcesReportClient.class);
+        progressClient = GatewayClientConfiguration.proxyFactory(restClient)
+                .createClient(com.alejandro.mtobackoffice.client.production.ProgressClient.class);
+        dailyReportClient = GatewayClientConfiguration.proxyFactory(restClient)
+                .createClient(com.alejandro.mtobackoffice.client.production.DailyReportClient.class);
+        wireRunClient = GatewayClientConfiguration.proxyFactory(restClient)
+                .createClient(com.alejandro.mtobackoffice.client.production.WireRunClient.class);
+        productionCatalogClient = GatewayClientConfiguration.proxyFactory(restClient)
+                .createClient(com.alejandro.mtobackoffice.client.production.ProductionCatalogClient.class);
     }
 
     @AfterEach
@@ -5185,5 +5197,274 @@ class ClientLayerTest {
         assertEquals("«CLIENT_ROLE:stock-read»: un rol de cliente es CLIENT_ROLE:cliente:rol", AudienceKind.problemOf("CLIENT_ROLE:stock-read"));
         assertEquals("Una audiencia tiene como mucho 300 caracteres", AudienceKind.problemOf("USER:" + "a".repeat(300)));
         assertEquals(List.of("inbox", "email"), Arrays.stream(BroadcastChannel.values()).map(BroadcastChannel::wire).toList());
+    }
+
+    // --- Produccion: el avance de la obra y los partes diarios (mto-production) ---------------------
+
+    private static final String PRODUCTION = GATEWAY + "/api/production";
+    private static final String REPORT_ID = "5e6f7081-0000-4000-8000-000000000001";
+    private static final String PRODUCTION_TEAM_ID = "6f708192-0000-4000-8000-000000000002";
+    private static final String WIRE_RUN_ID = "708192a3-0000-4000-8000-000000000003";
+
+    private static String reportJson(String status) {
+        return "{\"id\":\"" + REPORT_ID + "\",\"code\":\"PR-000042\",\"reportDate\":\"2026-12-03\",\"shift\":\"NIGHT\",\"status\":\"" + status
+                + "\",\"teamId\":\"" + PRODUCTION_TEAM_ID + "\",\"teamCode\":\"C-01\",\"teamName\":\"Montaje 1\",\"executionPackageId\":4,"
+                + "\"notes\":\"Sin novedad\",\"personHours\":16,\"people\":[{\"personId\":\"" + PERSON_ID + "\",\"code\":\"PER-000003\","
+                + "\"fullName\":\"Yossi Cohen\",\"role\":\"LEADER\",\"hours\":8}],\"entries\":[{\"id\":\"" + WIRE_RUN_ID
+                + "\",\"activityCode\":\"FOUNDATION_CONCRETE\",\"activityName\":\"Hormigonado de macizo\",\"unit\":\"UNIT\",\"quantity\":1,"
+                + "\"element\":{\"id\":\"" + WIRE_RUN_ID + "\",\"type\":\"PROFILE\",\"code\":\"68-2.05\",\"trackId\":7,\"kp\":2050,\"enabled\":true}}],"
+                + "\"version\":3,\"somethingNew\":true}";
+    }
+
+    /**
+     * El avance: el resumen y las vias con su paquete solo si se elige, la tira de una via con sus celdas y sus
+     * metros, y los rendimientos con las fechas en ISO. Un estado nuevo se lee como UNKNOWN.
+     */
+    @Test
+    void theProgressIsReadByPackageByTrackAndByTeamAndWhatIsNewIsUnknown() {
+        server.expect(requestTo(PRODUCTION + "/progress")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"asOf\":\"2026-12-04\",\"ratio\":0.3,\"plannedRatio\":0.4,\"status\":\"BEHIND\",\"activities\":["
+                        + "{\"activityCode\":\"FOUNDATION_CONCRETE\",\"activityName\":\"Hormigonado de macizo\",\"scope\":\"PROFILE\",\"unit\":\"UNIT\","
+                        + "\"total\":2,\"done\":1,\"pending\":1,\"ratio\":0.5,\"plannedRatio\":0.55,\"status\":\"LATE\"}]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/progress/tracks?executionPackageId=4")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"trackId\":7,\"executionPackageId\":4,\"ratio\":0.5}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/tracks/7/progress")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"trackId\":7,\"executionPackageId\":4,\"ratio\":0.5,\"activities\":["
+                        + "{\"code\":\"FOUNDATION_CONCRETE\",\"name\":\"Hormigonado de macizo\",\"scope\":\"PROFILE\",\"unit\":\"UNIT\"},"
+                        + "{\"code\":\"MESSENGER_STRINGING\",\"name\":\"Tendido de sustentador\",\"scope\":\"WIRE_RUN\",\"unit\":\"METRE\"}],"
+                        + "\"elements\":[{\"id\":\"" + WIRE_RUN_ID + "\",\"type\":\"PROFILE\",\"code\":\"68-2.05\",\"kp\":2050,\"enabled\":true,"
+                        + "\"cells\":{\"FOUNDATION_CONCRETE\":{\"state\":\"DONE\",\"reportId\":\"" + REPORT_ID + "\",\"reportCode\":\"PR-000042\","
+                        + "\"reportDate\":\"2026-12-03\"}}},{\"id\":\"" + REPORT_ID + "\",\"type\":\"PROFILE\",\"code\":\"68-2.10\",\"enabled\":false,"
+                        + "\"cells\":{\"FOUNDATION_CONCRETE\":{\"state\":\"REVIEWED\"}}}],"
+                        + "\"wireRuns\":[{\"id\":\"" + WIRE_RUN_ID + "\",\"code\":\"C-01\",\"startKp\":1000,\"endKp\":2200.5,\"lengthM\":1200.5,"
+                        + "\"enabled\":true,\"metres\":{\"MESSENGER_STRINGING\":{\"done\":640.5,\"draft\":100}}}]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/progress/teams?executionPackageId=4&from=2026-12-01&to=2026-12-31")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"teamCode\":\"C-01\",\"activityName\":\"Hormigonado de macizo\",\"unit\":\"UNIT\",\"quantity\":12,"
+                        + "\"days\":3,\"perDay\":4}]", MediaType.APPLICATION_JSON));
+
+        var summary = asUser(() -> progressClient.summary(null));
+        var tracks = asUser(() -> progressClient.byTrack(4L));
+        var strip = asUser(() -> progressClient.track(7L));
+        var teams = asUser(() -> progressClient.teams(4L, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)));
+
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.ProgressStatus.BEHIND, summary.status());
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.ProgressStatus.UNKNOWN, summary.activities().getFirst().status(),
+                "un estado nuevo se lee como desconocido");
+        assertEquals(7L, tracks.getFirst().trackId());
+        var profile = com.alejandro.mtobackoffice.client.dto.production.WorkElementType.PROFILE;
+        assertEquals(List.of("68-2.05", "68-2.10"), strip.elementsOf(profile).stream().map(element -> element.code()).toList());
+        assertEquals(List.of("FOUNDATION_CONCRETE"), strip.activitiesOn(profile).stream().map(activity -> activity.code()).toList());
+        assertEquals(List.of("MESSENGER_STRINGING"), strip.wireRunActivities().stream().map(activity -> activity.code()).toList());
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.CellState.DONE,
+                strip.elements().getFirst().cells().get("FOUNDATION_CONCRETE").state());
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.CellState.UNKNOWN,
+                strip.elements().get(1).cells().get("FOUNDATION_CONCRETE").state());
+        assertFalse(strip.elements().get(1).isEnabled());
+        assertEquals(new BigDecimal("640.5"), strip.wireRuns().getFirst().metres().get("MESSENGER_STRINGING").done());
+        assertEquals(3L, teams.getFirst().days());
+        server.verify();
+    }
+
+    /**
+     * Los partes: la lista con sus filtros, el mas reciente primero y el id para desempatar; el alta sin lo
+     * vacio; la modificacion como merge-patch con lo vaciado y la version; quien trabajo, entero; las lineas
+     * sobre varios elementos o unos metros; y cada transicion en su ruta.
+     */
+    @Test
+    void dailyReportsAreSearchedCreatedPatchedFilledAndMovedThroughTheirStates() {
+        org.springframework.test.json.JsonCompareMode strict = org.springframework.test.json.JsonCompareMode.STRICT;
+        String reports = PRODUCTION + "/daily-reports";
+        String one = reports + "/" + REPORT_ID;
+        server.expect(requestTo(reports + "?search=PR-0&teamId=" + PRODUCTION_TEAM_ID + "&executionPackageId=4&status=SUBMITTED&shift=NIGHT"
+                        + "&from=2026-12-01&to=2026-12-31&page=0&size=20&sort=reportDate%2Cdesc&sort=id%2Cdesc")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(stockPage("{\"id\":\"" + REPORT_ID + "\",\"code\":\"PR-000042\",\"reportDate\":\"2026-12-03\","
+                        + "\"shift\":\"NIGHT\",\"status\":\"ARCHIVED\",\"teamCode\":\"C-01\",\"teamName\":\"Montaje 1\",\"executionPackageId\":4,"
+                        + "\"entries\":12,\"people\":5,\"personHours\":40}", 0, 20, 1), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(reports)).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"reportDate\":\"2026-12-03\",\"shift\":\"DAY\",\"teamId\":\"" + PRODUCTION_TEAM_ID
+                        + "\",\"executionPackageId\":4,\"incidents\":\"Lluvia\"}", strict))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(reportJson("DRAFT")));
+        server.expect(requestTo(one)).andExpect(method(HttpMethod.PATCH))
+                .andExpect(content().contentTypeCompatibleWith(MergePatch.MEDIA_TYPE))
+                .andExpect(content().json("{\"reportDate\":\"2026-12-04\",\"notes\":null,\"version\":3}", strict))
+                .andRespond(withSuccess(reportJson("DRAFT"), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(one + "/people")).andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("{\"people\":[{\"personId\":\"" + PERSON_ID + "\",\"hours\":6.5}]}", strict))
+                .andRespond(withSuccess(reportJson("DRAFT"), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(one + "/entries")).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"activityCode\":\"FOUNDATION_CONCRETE\",\"elementIds\":[\"" + WIRE_RUN_ID + "\"]}", strict))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON)
+                        .body("[{\"id\":\"" + WIRE_RUN_ID + "\",\"activityCode\":\"FOUNDATION_CONCRETE\",\"warning\":\"Sin excavacion\"}]"));
+        server.expect(requestTo(one + "/entries")).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"activityCode\":\"MESSENGER_STRINGING\",\"wireRunId\":\"" + WIRE_RUN_ID
+                        + "\",\"quantity\":640.5,\"notes\":\"Hasta el 68-2.05\"}", strict))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body("[]"));
+        server.expect(requestTo(one + "/entries/" + WIRE_RUN_ID)).andExpect(method(HttpMethod.DELETE)).andRespond(withStatus(HttpStatus.NO_CONTENT));
+        server.expect(requestTo(one + "/submit")).andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(reportJson("SUBMITTED"), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(one + "/reject")).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"reason\":\"Faltan los macizos\"}", strict))
+                .andRespond(withSuccess(reportJson("DRAFT"), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(one + "/approve")).andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(reportJson("APPROVED"), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(one)).andExpect(method(HttpMethod.DELETE)).andRespond(withStatus(HttpStatus.NO_CONTENT));
+        server.expect(requestTo(one + "/revisions?page=0&size=20")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(stockPage(maintenanceRevision(2, "UPDATED", "HTTP", reportJson("SUBMITTED")), 0, 20, 1),
+                        MediaType.APPLICATION_JSON));
+
+        UUID id = UUID.fromString(REPORT_ID);
+        UUID team = UUID.fromString(PRODUCTION_TEAM_ID);
+        UUID run = UUID.fromString(WIRE_RUN_ID);
+        var listed = asUser(() -> dailyReportClient.search(new com.alejandro.mtobackoffice.client.dto.production.ReportFilter(" PR-0 ", team, 4L,
+                com.alejandro.mtobackoffice.client.dto.production.ReportStatus.SUBMITTED,
+                com.alejandro.mtobackoffice.client.dto.production.WorkShift.NIGHT, LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)),
+                0, 20, List.of()));
+        var created = asUser(() -> dailyReportClient.create(new com.alejandro.mtobackoffice.client.dto.production.DailyReportRequest(
+                LocalDate.of(2026, 12, 3), com.alejandro.mtobackoffice.client.dto.production.WorkShift.DAY, team, 4L, null, "Lluvia")));
+        asUser(() -> dailyReportClient.update(id, new MergePatch<>(new com.alejandro.mtobackoffice.client.dto.production.DailyReportUpdateRequest(
+                LocalDate.of(2026, 12, 4), null, null, null), Set.of("notes"), 3L)));
+        asUser(() -> dailyReportClient.replacePeople(id, new com.alejandro.mtobackoffice.client.dto.production.ReportPeopleRequest(List.of(
+                new com.alejandro.mtobackoffice.client.dto.production.ReportPeopleRequest.PersonHours(UUID.fromString(PERSON_ID), new BigDecimal("6.5"))))));
+        var lines = asUser(() -> dailyReportClient.addEntries(id,
+                com.alejandro.mtobackoffice.client.dto.production.ProgressEntriesRequest.onElements("FOUNDATION_CONCRETE", List.of(run), " ")));
+        asUser(() -> dailyReportClient.addEntries(id, com.alejandro.mtobackoffice.client.dto.production.ProgressEntriesRequest.onWireRun(
+                "MESSENGER_STRINGING", run, new BigDecimal("640.5"), " Hasta el 68-2.05 ")));
+        asUser(() -> {
+            dailyReportClient.removeEntry(id, run);
+            return null;
+        });
+        var submitted = asUser(() -> dailyReportClient.submit(id));
+        asUser(() -> dailyReportClient.reject(id, new com.alejandro.mtobackoffice.client.dto.production.RejectRequest("Faltan los macizos")));
+        var approved = asUser(() -> dailyReportClient.approve(id));
+        asUser(() -> {
+            dailyReportClient.delete(id);
+            return null;
+        });
+        var revisions = asUser(() -> dailyReportClient.revisions(id, 0, 20));
+
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.ReportStatus.UNKNOWN, listed.content().getFirst().status(),
+                "un estado nuevo se lee como desconocido");
+        assertEquals("C-01 · Montaje 1", listed.content().getFirst().teamLabel());
+        assertTrue(created.isDraft());
+        assertEquals("68-2.05", created.entries().getFirst().targetCode());
+        assertEquals(7L, created.entries().getFirst().trackId());
+        assertEquals("PER-000003 · Yossi Cohen", created.people().getFirst().label());
+        assertEquals("Sin excavacion", lines.getFirst().warning());
+        assertTrue(submitted.isSubmitted());
+        assertFalse(approved.isDraft() || approved.isSubmitted());
+        assertEquals("PR-000042", revisions.content().getFirst().entity().code());
+        server.verify();
+    }
+
+    /** Un parte repetido, un elemento ya hecho y un parte fuera del ambito llegan tipados con su codigo. */
+    @Test
+    void theRefusalsOfProductionAreTypedWithTheirCode() {
+        String one = PRODUCTION + "/daily-reports/" + REPORT_ID;
+        server.expect(requestTo(one + "/submit")).andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"status\":409,\"error\":\"CONFLICT\",\"message\":\"Only a draft can be submitted\",\"errorCode\":\"RPT-001\"}"));
+        server.expect(requestTo(one + "/entries")).andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"status\":409,\"error\":\"CONFLICT\",\"message\":\"Already recorded in PR-000040\",\"errorCode\":\"PRG-001\"}"));
+        server.expect(requestTo(one + "/approve")).andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"status\":403,\"error\":\"FORBIDDEN\",\"message\":\"Team C-02 is outside your scope\",\"errorCode\":\"SCP-403\"}"));
+
+        UUID id = UUID.fromString(REPORT_ID);
+        ConflictApiException state = assertThrows(ConflictApiException.class, () -> asUser(() -> dailyReportClient.submit(id)));
+        ConflictApiException done = assertThrows(ConflictApiException.class, () -> asUser(() -> dailyReportClient.addEntries(id,
+                com.alejandro.mtobackoffice.client.dto.production.ProgressEntriesRequest.onElements("X", List.of(id), null))));
+        ForbiddenApiException scope = assertThrows(ForbiddenApiException.class, () -> asUser(() -> dailyReportClient.approve(id)));
+
+        assertEquals("RPT-001", state.getProblem().code());
+        assertEquals("PRG-001", done.getProblem().code());
+        assertEquals("SCP-403", scope.getProblem().code());
+        server.verify();
+    }
+
+    /**
+     * Los cantones (por via y kp, con el id para desempatar; el alta sin lo vacio; la propuesta; el merge-patch)
+     * y el catalogo: una actividad por su codigo, un objetivo por paquete y actividad, y los equipos y los
+     * elementos de una via, de lectura.
+     */
+    @Test
+    void wireRunsActivitiesTargetsTeamsAndElementsOfProduction() {
+        org.springframework.test.json.JsonCompareMode strict = org.springframework.test.json.JsonCompareMode.STRICT;
+        String runs = PRODUCTION + "/wire-runs";
+        String runJson = "{\"id\":\"" + WIRE_RUN_ID + "\",\"code\":\"C-01\",\"trackId\":7,\"startKp\":1000,\"endKp\":2200.5,\"lengthM\":1200.5,"
+                + "\"enabled\":true,\"version\":2}";
+        server.expect(requestTo(runs + "?search=c-0&trackId=7&enabled=true&page=0&size=50&sort=trackId%2Casc&sort=startKp%2Casc&sort=id%2Casc"))
+                .andExpect(method(HttpMethod.GET)).andRespond(withSuccess(stockPage(runJson, 0, 50, 1), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(runs + "/proposals?trackId=7&anchorageCode=AnMC")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"code\":\"C-02\",\"trackId\":7,\"startKp\":2200.5,\"endKp\":3400,\"lengthM\":1199.5,"
+                        + "\"startProfile\":\"68-2.20\",\"endProfile\":\"68-3.40\",\"exists\":false}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(runs)).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"code\":\"C-02\",\"trackId\":7,\"startKp\":2200.5,\"endKp\":3400,\"lengthM\":1199.5}", strict))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(runJson));
+        server.expect(requestTo(runs + "/" + WIRE_RUN_ID)).andExpect(method(HttpMethod.PATCH))
+                .andExpect(content().contentTypeCompatibleWith(MergePatch.MEDIA_TYPE))
+                .andExpect(content().json("{\"lengthM\":1215,\"enabled\":false,\"version\":2}", strict))
+                .andRespond(withSuccess(runJson, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(runs + "/" + WIRE_RUN_ID)).andExpect(method(HttpMethod.DELETE)).andRespond(withStatus(HttpStatus.NO_CONTENT));
+        server.expect(requestTo(PRODUCTION + "/activities")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\":\"" + REPORT_ID + "\",\"code\":\"MESSENGER_STRINGING\",\"name\":\"Tendido de sustentador\","
+                        + "\"sortOrder\":100,\"scope\":\"WIRE_RUN\",\"applicability\":\"ALL\",\"unit\":\"METRE\",\"weight\":5,\"active\":true,"
+                        + "\"version\":1},{\"code\":\"NEW\",\"scope\":\"TUNNEL\",\"unit\":\"KM\"}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/activities/MESSENGER_STRINGING")).andExpect(method(HttpMethod.PATCH))
+                .andExpect(content().contentTypeCompatibleWith(MergePatch.MEDIA_TYPE))
+                .andExpect(content().json("{\"weight\":6.5,\"version\":1}", strict))
+                .andRespond(withSuccess("{\"code\":\"MESSENGER_STRINGING\",\"weight\":6.5}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/targets?executionPackageId=4")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"executionPackageId\":4,\"activityCode\":\"MESSENGER_STRINGING\",\"plannedStart\":\"2027-01-10\","
+                        + "\"plannedEnd\":\"2027-03-31\",\"version\":2}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/targets/4/MESSENGER_STRINGING")).andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("{\"plannedStart\":\"2027-01-10\",\"plannedEnd\":\"2027-04-15\",\"version\":2}", strict))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/targets/4/MESSENGER_STRINGING")).andExpect(method(HttpMethod.DELETE))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+        server.expect(requestTo(PRODUCTION + "/teams?active=true")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\":\"" + PRODUCTION_TEAM_ID + "\",\"code\":\"C-01\",\"name\":\"Montaje 1\",\"active\":true,"
+                        + "\"executionPackageIds\":[4],\"crew\":[{\"personId\":\"" + PERSON_ID + "\",\"code\":\"PER-000003\","
+                        + "\"fullName\":\"Yossi Cohen\"}]}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/elements?type=PROFILE&trackId=7&executionPackageId=4&enabled=true&page=0&size=500"
+                        + "&sort=trackId%2Casc&sort=orderInTrack%2Casc&sort=kp%2Casc&sort=id%2Casc")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(stockPage("{\"id\":\"" + WIRE_RUN_ID + "\",\"type\":\"PROFILE\",\"code\":\"68-2.05\",\"kp\":2050.000}", 0, 500, 1),
+                        MediaType.APPLICATION_JSON));
+
+        UUID run = UUID.fromString(WIRE_RUN_ID);
+        var found = asUser(() -> wireRunClient.find(" c-0 ", 7L, true, 0, 50, List.of()));
+        var proposals = asUser(() -> wireRunClient.proposals(7L, "AnMC"));
+        asUser(() -> wireRunClient.create(proposals.getFirst().toRequest()));
+        asUser(() -> wireRunClient.update(run, MergePatch.of(new com.alejandro.mtobackoffice.client.dto.production.WireRunUpdateRequest(
+                null, null, null, new BigDecimal("1215"), null, false), 2L)));
+        asUser(() -> {
+            wireRunClient.delete(run);
+            return null;
+        });
+        var activities = asUser(() -> productionCatalogClient.activities());
+        asUser(() -> productionCatalogClient.updateActivity("MESSENGER_STRINGING", MergePatch.of(
+                new com.alejandro.mtobackoffice.client.dto.production.ActivityUpdateRequest(null, null, new BigDecimal("6.5"), null), 1L)));
+        var targets = asUser(() -> productionCatalogClient.targets(4L));
+        asUser(() -> productionCatalogClient.putTarget(4L, "MESSENGER_STRINGING", new com.alejandro.mtobackoffice.client.dto.production.TargetRequest(
+                LocalDate.of(2027, 1, 10), LocalDate.of(2027, 4, 15), 2L)));
+        asUser(() -> {
+            productionCatalogClient.removeTarget(4L, "MESSENGER_STRINGING");
+            return null;
+        });
+        var teams = asUser(() -> productionCatalogClient.teams(true, null));
+        var elements = asUser(() -> productionCatalogClient.enabledOnTrack(com.alejandro.mtobackoffice.client.dto.production.WorkElementType.PROFILE,
+                7L, 4L));
+
+        assertTrue(found.content().getFirst().isEnabled());
+        assertFalse(proposals.getFirst().alreadyExists());
+        assertTrue(activities.getFirst().isMeasuredOnWireRuns());
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.WorkScope.UNKNOWN, activities.get(1).scope(), "un alcance nuevo, desconocido");
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.WorkUnit.UNKNOWN, activities.get(1).unit());
+        assertFalse(activities.get(1).isActive(), "sin la clave no esta activa: no se ofrece al registrar");
+        assertEquals(LocalDate.of(2027, 3, 31), targets.getFirst().plannedEnd());
+        assertEquals("C-01 · Montaje 1", teams.getFirst().label());
+        assertEquals("PER-000003 · Yossi Cohen", teams.getFirst().crew().getFirst().label());
+        assertEquals("68-2.05 (kp 2050)", elements.getFirst().label());
+        server.verify();
     }
 }

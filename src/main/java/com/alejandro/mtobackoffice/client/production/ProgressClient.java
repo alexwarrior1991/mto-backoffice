@@ -1,0 +1,39 @@
+package com.alejandro.mtobackoffice.client.production;
+
+import com.alejandro.mtobackoffice.client.dto.production.ProgressSummaryDto;
+import com.alejandro.mtobackoffice.client.dto.production.TeamPerformanceDto;
+import com.alejandro.mtobackoffice.client.dto.production.TrackProgressDto;
+import com.alejandro.mtobackoffice.client.dto.production.TrackProgressSummaryDto;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.service.annotation.GetExchange;
+import org.springframework.web.service.annotation.HttpExchange;
+
+import java.time.LocalDate;
+import java.util.List;
+
+/**
+ * El avance de la obra de mto-production ({@code production-read}). No se guarda: el servicio lo calcula al
+ * pedirlo con los partes enviados y aprobados. Aqui no se suma nada.
+ */
+@HttpExchange("/api/production")
+public interface ProgressClient {
+
+    /** El resumen por actividad; sin paquete, toda la obra. */
+    @GetExchange("/progress")
+    ProgressSummaryDto summary(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId);
+
+    @GetExchange("/progress/tracks")
+    List<TrackProgressSummaryDto> byTrack(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId);
+
+    /** La tira de una via: sus elementos en el orden fisico y sus cantones. */
+    @GetExchange("/tracks/{trackId}/progress")
+    TrackProgressDto track(@PathVariable("trackId") Long trackId);
+
+    /** Los rendimientos por equipo y actividad. Las fechas llevan {@code @DateTimeFormat}: sin el saldrian con el formato de la maquina. */
+    @GetExchange("/progress/teams")
+    List<TeamPerformanceDto> teams(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId,
+                                   @RequestParam(value = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                   @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to);
+}

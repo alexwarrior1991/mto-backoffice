@@ -157,6 +157,44 @@ import com.alejandro.mtobackoffice.ui.resources.QualificationTypeEditorDialog;
 import com.alejandro.mtobackoffice.ui.resources.QualificationTypesView;
 import com.alejandro.mtobackoffice.ui.resources.ResourcesPickers;
 import com.alejandro.mtobackoffice.ui.resources.ResourcesRoutes;
+import com.alejandro.mtobackoffice.ui.production.ProductionRoutes;
+import com.alejandro.mtobackoffice.ui.production.ActivitiesView;
+import com.alejandro.mtobackoffice.ui.production.AddEntriesDialog;
+import com.alejandro.mtobackoffice.ui.production.RejectReportDialog;
+import com.alejandro.mtobackoffice.ui.production.ReportEditorDialog;
+import com.alejandro.mtobackoffice.ui.production.ReportPeopleDialog;
+import com.alejandro.mtobackoffice.ui.production.TargetsView;
+import com.alejandro.mtobackoffice.ui.production.WireRunEditorDialog;
+import com.alejandro.mtobackoffice.client.dto.production.ActivityDto;
+import com.alejandro.mtobackoffice.client.dto.production.ActivityProgressDto;
+import com.alejandro.mtobackoffice.client.dto.production.CellState;
+import com.alejandro.mtobackoffice.client.dto.production.DailyReportDto;
+import com.alejandro.mtobackoffice.client.dto.production.DailyReportSummaryDto;
+import com.alejandro.mtobackoffice.client.dto.production.ProductionTeamDto;
+import com.alejandro.mtobackoffice.client.dto.production.ProgressEntriesRequest;
+import com.alejandro.mtobackoffice.client.dto.production.ProgressEntryDto;
+import com.alejandro.mtobackoffice.client.dto.production.ProgressStatus;
+import com.alejandro.mtobackoffice.client.dto.production.ProgressSummaryDto;
+import com.alejandro.mtobackoffice.client.dto.production.RejectRequest;
+import com.alejandro.mtobackoffice.client.dto.production.ReportFilter;
+import com.alejandro.mtobackoffice.client.dto.production.ReportPeopleRequest;
+import com.alejandro.mtobackoffice.client.dto.production.ReportPersonDto;
+import com.alejandro.mtobackoffice.client.dto.production.ReportPersonRole;
+import com.alejandro.mtobackoffice.client.dto.production.ReportStatus;
+import com.alejandro.mtobackoffice.client.dto.production.TargetDto;
+import com.alejandro.mtobackoffice.client.dto.production.TargetRequest;
+import com.alejandro.mtobackoffice.client.dto.production.TeamPersonDto;
+import com.alejandro.mtobackoffice.client.dto.production.TrackProgressDto;
+import com.alejandro.mtobackoffice.client.dto.production.TrackProgressSummaryDto;
+import com.alejandro.mtobackoffice.client.dto.production.WireRunDto;
+import com.alejandro.mtobackoffice.client.dto.production.WireRunProposalDto;
+import com.alejandro.mtobackoffice.client.dto.production.WireRunRequest;
+import com.alejandro.mtobackoffice.client.dto.production.WorkApplicability;
+import com.alejandro.mtobackoffice.client.dto.production.WorkElementDto;
+import com.alejandro.mtobackoffice.client.dto.production.WorkElementType;
+import com.alejandro.mtobackoffice.client.dto.production.WorkScope;
+import com.alejandro.mtobackoffice.client.dto.production.WorkShift;
+import com.alejandro.mtobackoffice.client.dto.production.WorkUnit;
 import com.alejandro.mtobackoffice.ui.resources.TeamMembersDialog;
 import com.alejandro.mtobackoffice.ui.resources.UnitDetailView;
 import com.alejandro.mtobackoffice.ui.resources.UnitEditorDialog;
@@ -654,6 +692,14 @@ class ViewLayerTest {
     private InstrumentClient instrumentClient;
     @MockitoBean
     private ResourcesReportClient resourcesReportClient;
+    @MockitoBean
+    private com.alejandro.mtobackoffice.client.production.ProgressClient progressClient;
+    @MockitoBean
+    private com.alejandro.mtobackoffice.client.production.DailyReportClient dailyReportClient;
+    @MockitoBean
+    private com.alejandro.mtobackoffice.client.production.WireRunClient wireRunClient;
+    @MockitoBean
+    private com.alejandro.mtobackoffice.client.production.ProductionCatalogClient productionCatalogClient;
 
     @BeforeEach
     void setUp() {
@@ -1310,7 +1356,7 @@ class ViewLayerTest {
 
         List<ListItem> audiences = LocatorJ._find(ListItem.class).stream()
                 .filter(item -> item.getElement().hasAttribute("data-audience")).toList();
-        assertEquals(8, audiences.size());
+        assertEquals(9, audiences.size());
         long present = audiences.stream().filter(item -> "true".equals(item.getElement().getAttribute("data-present"))).count();
         assertEquals(4, present);
         assertTrue(audiences.stream().anyMatch(item -> "mto-notification-api".equals(item.getElement().getAttribute("data-audience"))
@@ -13138,5 +13184,470 @@ class ViewLayerTest {
         expectAdminError("El aviso nombra una audiencia o un canal que el servicio no conoce. Audience 'PROFILE:x' is not <KIND>:<key> with a known kind");
         assertTrue(dialog.isOpened(), "y el 422, con el dialogo abierto");
         verify(notificationClient, times(2)).broadcast(any());
+    }
+
+    // --- Produccion: el avance de la obra y los partes diarios (mto-production) ---------------------
+
+    private static final String[] PRODUCTION_READER = {"ROLE_PRODUCTION_READ", "ROLE_CONFIG_READ", "ROLE_NOTIFICATION_INBOX"};
+    private static final String[] PRODUCTION_FOREMAN = {"ROLE_PRODUCTION_READ", "ROLE_PRODUCTION_WRITE", "ROLE_CONFIG_READ"};
+    private static final String[] PRODUCTION_MANAGER = {"ROLE_PRODUCTION_READ", "ROLE_PRODUCTION_WRITE", "ROLE_PRODUCTION_SUPERVISE",
+            "ROLE_PRODUCTION_DELETE", "ROLE_CONFIG_READ"};
+    private static final UUID REPORT = UUID.fromString("5e6f7081-0000-4000-8000-000000000001");
+    private static final UUID PRODUCTION_TEAM = UUID.fromString("6f708192-0000-4000-8000-000000000002");
+    private static final UUID WIRE_RUN = UUID.fromString("708192a3-0000-4000-8000-000000000003");
+    private static final UUID ELEMENT1 = UUID.fromString("8192a3b4-0000-4000-8000-000000000001");
+    private static final UUID ELEMENT2 = UUID.fromString("8192a3b4-0000-4000-8000-000000000002");
+    private static final ActivityDto CONCRETE = new ActivityDto(UUID.randomUUID(), "FOUNDATION_CONCRETE", "Hormigonado de macizo", 30,
+            WorkScope.PROFILE, WorkApplicability.WITH_FOUNDATION, WorkUnit.UNIT, new BigDecimal("4"), true, 1L);
+    private static final ActivityDto STRINGING = new ActivityDto(UUID.randomUUID(), "MESSENGER_STRINGING", "Tendido de sustentador", 100,
+            WorkScope.WIRE_RUN, WorkApplicability.ALL, WorkUnit.METRE, new BigDecimal("5"), true, 1L);
+
+    private void stubProductionReferences() {
+        when(executionPackageClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(executionPackage(4L, "EP 4"), executionPackage(5L, "EP 5")), 0, 1000));
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(track(7L, "VIA 1", true, 4L, List.of()), track(8L, "VIA 2", true, 5L, List.of())), 0, 1000));
+        when(productionCatalogClient.activities()).thenReturn(List.of(CONCRETE, STRINGING));
+        TeamPersonDto yossi = new TeamPersonDto(PERSON1, "PER-000003", "Yossi Cohen", "y.cohen", "TEAM_LEADER");
+        TeamPersonDto dana = new TeamPersonDto(PERSON2, "PER-000004", "Dana Levi", null, "WORKER");
+        when(productionCatalogClient.teams(any(), any())).thenReturn(List.of(
+                new ProductionTeamDto(PRODUCTION_TEAM, "C-01", "Montaje 1", true, List.of(4L), yossi, List.of(yossi, dana))));
+    }
+
+    private static DailyReportDto productionReport(ReportStatus status) {
+        return new DailyReportDto(REPORT, "PR-000042", LocalDate.of(2026, 12, 3), WorkShift.NIGHT, status, PRODUCTION_TEAM, "C-01", "Montaje 1", 4L,
+                "Sin novedad", null, List.of(new ReportPersonDto(PERSON1, "PER-000003", "Yossi Cohen", "y.cohen", ReportPersonRole.LEADER,
+                        new BigDecimal("8")), new ReportPersonDto(PERSON2, "PER-000004", "Dana Levi", null, ReportPersonRole.LINEMAN, new BigDecimal("8"))),
+                new BigDecimal("16"), List.of(new ProgressEntryDto(ELEMENT1, "FOUNDATION_CONCRETE", "Hormigonado de macizo", WorkUnit.UNIT,
+                        new ProgressEntryDto.ElementRef(ELEMENT1, WorkElementType.PROFILE, "68-2.05", 7L, new BigDecimal("2050.000"), true), null,
+                        BigDecimal.ONE, null, null)),
+                status == ReportStatus.DRAFT ? null : Instant.parse("2026-12-04T06:00:00Z"), status == ReportStatus.DRAFT ? null : "produccion.encargado",
+                null, null, null, null, null, 3L);
+    }
+
+    /** Los ids de los botones de la columna de acciones de una fila (de la unica tabla, si no se dice cual). */
+    private static List<String> cellButtonIds(String gridId, int row) {
+        Grid<?> grid = gridId == null ? LocatorJ._get(Grid.class) : gridWithId(gridId);
+        return LocatorJ._find(GridKt._getCellComponent(grid, row, "actions"), Button.class).stream().map(button -> button.getId().orElse("")).toList();
+    }
+
+    private static List<String> buttonIds() {
+        return LocatorJ._find(Button.class).stream().map(button -> button.getId().orElse("")).filter(id -> !id.isEmpty()).toList();
+    }
+
+    /** El grupo Produccion, con el panel de avance como nodo, solo con production-read; un rol de realm no lo abre. */
+    @Test
+    void theProductionMenuNeedsTheClientRole() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        when(progressClient.summary(any())).thenReturn(new ProgressSummaryDto(null, null, BigDecimal.ZERO, null, null, List.of()));
+        UI.getCurrent().navigate(HomeView.class);
+        assertTrue(menuLabels().containsAll(List.of("Produccion", "Partes diarios", "Cantones", "Planificacion", "Rendimientos", "Actividades")),
+                menuLabels().toString());
+
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        UI.getCurrent().navigate(HomeView.class);
+        assertFalse(menuLabels().contains("Partes diarios"), menuLabels().toString());
+
+        loginAs("produccion.impostor", "ROLE_REALM_PRODUCTION_READ");
+        assertThrows(Throwable.class, () -> UI.getCurrent().navigate(ProductionRoutes.REPORTS));
+        verify(dailyReportClient, never()).search(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList());
+    }
+
+    /** Los codigos de produccion se dicen por lo que son, con el detalle del servicio y sin pedir recargar. */
+    @Test
+    void productionErrorsSayWhatBlocksTheOperation() {
+        assertEquals("El parte no admite ese cambio. Only a draft can be edited", UiErrors.message(maintenanceError(409, "RPT-001", "Only a draft can be edited")));
+        assertEquals("Ese avance no se puede registrar. Already recorded in PR-000040",
+                UiErrors.message(maintenanceError(409, "PRG-001", "Already recorded in PR-000040")));
+        assertEquals("Ya hay un canton con ese codigo en esa via.", UiErrors.message(maintenanceError(409, "WRN-409", "duplicate")));
+        assertEquals("Ese parte diario no existe.", UiErrors.message(maintenanceError(404, "RPT-404", "Daily report not found")));
+        assertTrue(UiErrors.message(maintenanceError(403, "SCP-403", "Team C-02 is outside your scope")).startsWith("Queda fuera de tu ambito."));
+    }
+
+    /** El panel pinta las cifras del servicio con los nombres de via y paquete, y el paquete elegido viaja. */
+    @Test
+    void theProgressPanelShowsTheFiguresOfTheServiceAndFiltersByPackage() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(progressClient.summary(any())).thenReturn(new ProgressSummaryDto(null, LocalDate.of(2026, 12, 4), new BigDecimal("0.3000"),
+                new BigDecimal("0.4000"), ProgressStatus.BEHIND, List.of(new ActivityProgressDto("FOUNDATION_CONCRETE", "Hormigonado de macizo", 30,
+                WorkScope.PROFILE, WorkUnit.UNIT, new BigDecimal("4"), new BigDecimal("2"), BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("0.5000"),
+                LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 31), new BigDecimal("0.5500"), ProgressStatus.BEHIND))));
+        when(progressClient.byTrack(any())).thenReturn(List.of(new TrackProgressSummaryDto(7L, 4L, new BigDecimal("0.5000"))));
+
+        UI.getCurrent().navigate(ProductionRoutes.PREFIX);
+        assertEquals("Avance total: 30 % · Previsto hoy: 40 % · Atrasada", spanText("progress-total"));
+        List<String> row = GridKt._getFormattedRow(gridWithId("progress-activities-grid"), 0);
+        assertEquals(List.of("Hormigonado de macizo", "Perfil", "1 de 2 ud", "1 ud"), row.subList(0, 4));
+        assertEquals(List.of("55 %", "01/11/2026 - 31/12/2026", "Atrasada"), row.subList(5, 8));
+        RouterLink track = (RouterLink) GridKt._getCellComponent(gridWithId("progress-tracks-grid"), 0, "track");
+        assertEquals("VIA 1 (EP 4)", track.getText());
+        assertEquals(ProductionRoutes.TRACKS + "/7", track.getHref());
+        assertEquals("EP 4", GridKt._getFormattedRow(gridWithId("progress-tracks-grid"), 0).get(1));
+
+        ComboBox<RefItem> executionPackage = comboWithId("progress-package");
+        LocatorJ._setValue(executionPackage, executionPackage.getListDataView().getItems().filter(item -> item.id() == 4L).findFirst().orElseThrow());
+        verify(progressClient).summary(4L);
+        verify(progressClient).byTrack(4L);
+    }
+
+    /** La tira de una via: sus postes en el orden del servicio, cada celda con su estado, todo escapado; y sus cantones con sus metros. */
+    @Test
+    void theStripOfATrackDrawsEachElementWithTheStateOfEachActivity() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(progressClient.track(7L)).thenReturn(new TrackProgressDto(7L, 4L, new BigDecimal("0.5000"), List.of(
+                new TrackProgressDto.Activity("FOUNDATION_CONCRETE", "Hormigonado <b>", WorkScope.PROFILE, WorkUnit.UNIT, null, null, null),
+                new TrackProgressDto.Activity("MESSENGER_STRINGING", "Tendido de sustentador", WorkScope.WIRE_RUN, WorkUnit.METRE, null, null, null)),
+                List.of(new TrackProgressDto.Element(ELEMENT1, WorkElementType.PROFILE, "68-2.05", new BigDecimal("2050.000"), 1, true,
+                                Map.of("FOUNDATION_CONCRETE", new TrackProgressDto.Cell(CellState.DONE, REPORT, "PR-000042", LocalDate.of(2026, 12, 3)))),
+                        new TrackProgressDto.Element(ELEMENT2, WorkElementType.PROFILE, "68-2.10", new BigDecimal("2100"), 2, true,
+                                Map.of("FOUNDATION_CONCRETE", new TrackProgressDto.Cell(CellState.PENDING, null, null, null)))),
+                List.of(new TrackProgressDto.WireRun(WIRE_RUN, "C-01", new BigDecimal("1000"), new BigDecimal("2200.5"), new BigDecimal("1200.500"), true,
+                        Map.of("MESSENGER_STRINGING", new TrackProgressDto.Metres(new BigDecimal("640.5"), new BigDecimal("100")))))));
+
+        UI.getCurrent().navigate(ProductionRoutes.TRACKS + "/7");
+        assertEquals("Avance: 50 % · Paquete: EP 4", spanText("track-progress-summary"));
+        String svg = LocatorJ._get(LocatorJ._get(Div.class, spec -> spec.withId("track-progress-strip-PROFILE")), Svg.class).getElement()
+                .getProperty("innerHTML");
+        assertTrue(svg.contains("<title>68-2.05 &middot; Hormigonado &lt;b&gt; &middot; Hecho &middot; PR-000042 (03/12/2026)</title>"), svg);
+        assertTrue(svg.contains("<title>68-2.10 &middot; Hormigonado &lt;b&gt; &middot; Pendiente</title>"), svg);
+        assertFalse(svg.contains("<b>"), "lo que manda el servicio se escapa antes de ser SVG");
+        assertTrue(svg.indexOf("68-2.05") < svg.indexOf("68-2.10"), "en el orden del servicio");
+        assertEquals(List.of("C-01", "1000 - 2200.5", "1200.5 m", "640.5 m (+100 en borrador)"),
+                GridKt._getFormattedRow(gridWithId("track-progress-wire-runs-grid"), 0));
+    }
+
+    /** La lista de partes se filtra en el servidor, el mas reciente primero; «Nuevo parte» solo con production-write. */
+    @Test
+    void theDailyReportsAreFilteredInTheServerAndCreatingNeedsWrite() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(dailyReportClient.search(any(ReportFilter.class), anyInt(), anyInt(), anyList())).thenReturn(page(List.of(new DailyReportSummaryDto(
+                REPORT, "PR-000042", LocalDate.of(2026, 12, 3), WorkShift.NIGHT, ReportStatus.SUBMITTED, PRODUCTION_TEAM, "C-01", "Montaje 1", 4L, 12L,
+                5L, new BigDecimal("40.00"), 3L)), 0, 20));
+
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS);
+        assertEquals(List.of("PR-000042", "03/12/2026", "Noche", "C-01 · Montaje 1", "EP 4", "12", "5", "40"),
+                GridKt._getFormattedRow(gridWithId("reports-grid"), 0).subList(0, 8));
+        assertEquals("1 parte", LocatorJ._find(Span.class).stream().map(Span::getText).filter("1 parte"::equals).findFirst().orElse(""));
+        assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("report-create")).isEmpty(), "sin production-write no se ofrece");
+
+        LocatorJ._setValue(LocatorJ._get(Select.class, spec -> spec.withId("reports-status")), ReportStatus.DRAFT);
+        GridKt._size(gridWithId("reports-grid"));
+        verify(dailyReportClient, atLeastOnce()).search(eq(new ReportFilter(null, null, null, ReportStatus.DRAFT, null, null, null)), eq(0), eq(20),
+                eq(List.of()));
+
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS);
+        LocatorJ._get(Button.class, spec -> spec.withId("report-create"));
+    }
+
+    /** El alta ofrece los paquetes del equipo (con uno solo, ese), exige lo evidente antes de llamar y abre la ficha creada. */
+    @Test
+    void aNewDailyReportTakesThePackageOfItsTeamAndOpensItsDetail() {
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        stubProductionReferences();
+        when(dailyReportClient.search(any(ReportFilter.class), anyInt(), anyInt(), anyList())).thenReturn(page(List.<DailyReportSummaryDto>of(), 0, 20));
+        when(dailyReportClient.create(any())).thenReturn(productionReport(ReportStatus.DRAFT));
+        when(dailyReportClient.findById(REPORT)).thenReturn(productionReport(ReportStatus.DRAFT));
+
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS);
+        click("report-create");
+        click(ReportEditorDialog.SAVE_ID);
+        verify(dailyReportClient, never()).create(any());
+        assertTrue(LocatorJ._get(DatePicker.class, spec -> spec.withId("report-date")).isInvalid());
+
+        LocatorJ._setValue(LocatorJ._get(DatePicker.class, spec -> spec.withId("report-date")), LocalDate.of(2026, 12, 3));
+        ComboBox<ProductionTeamDto> team = comboWithId("report-team");
+        LocatorJ._setValue(team, team.getListDataView().getItems().findFirst().orElseThrow());
+        ComboBox<RefItem> executionPackage = comboWithId("report-package");
+        assertEquals("EP 4", executionPackage.getValue().label(), "con un solo paquete no hay nada que elegir");
+        LocatorJ._setValue(LocatorJ._get(TextArea.class, spec -> spec.withId("report-incidents")), "Lluvia");
+        click(ReportEditorDialog.SAVE_ID);
+
+        verify(dailyReportClient).create(new com.alejandro.mtobackoffice.client.dto.production.DailyReportRequest(LocalDate.of(2026, 12, 3),
+                WorkShift.DAY, PRODUCTION_TEAM, 4L, null, "Lluvia"));
+        assertEquals("PR-000042", LocatorJ._get(H2.class).getText());
+    }
+
+    /** Un borrador ofrece lo suyo solo a quien escribe; enviar se confirma y pinta lo que devuelve el servicio. */
+    @Test
+    void aDraftReportIsEditedAndSubmittedOnlyWithWrite() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(dailyReportClient.findById(REPORT)).thenReturn(productionReport(ReportStatus.DRAFT));
+        when(dailyReportClient.submit(REPORT)).thenReturn(productionReport(ReportStatus.SUBMITTED));
+
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        assertEquals("Borrador", spanText("report-status"));
+        assertTrue(textOf("report-summary").contains("Equipo: C-01 · Montaje 1 · Paquete: EP 4 · Horas-persona: 16"), textOf("report-summary"));
+        assertEquals(List.of("Hormigonado de macizo", "Perfil 68-2.05 (kp 2050)", "VIA 1 (EP 4)", "1 ud", ""),
+                GridKt._getFormattedRow(gridWithId("report-entries-grid"), 0).subList(0, 5));
+        assertEquals(List.of("PER-000003 · Yossi Cohen", "Jefe de equipo", "8"), GridKt._getFormattedRow(gridWithId("report-people-grid"), 0));
+        assertEquals(List.of("report-history"), buttonIds().stream().filter(id -> id.startsWith("report-")).toList(), "quien solo lee, el historial");
+
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        assertTrue(buttonIds().containsAll(List.of("report-edit", "report-submit", "report-add-entries", "report-change-people")), buttonIds().toString());
+        assertFalse(buttonIds().contains("report-delete"), "borrar es production-delete");
+        click("report-submit");
+        ConfirmDialogKt._fireConfirm(LocatorJ._get(ConfirmDialog.class));
+        verify(dailyReportClient).submit(REPORT);
+        assertEquals("Enviado", spanText("report-status"));
+        assertFalse(buttonIds().contains("report-edit"), "uno enviado ya no se edita");
+        assertFalse(buttonIds().contains("report-approve"), "aprobar es de quien supervisa");
+    }
+
+    /** Registrar avance: una actividad, una via del paquete y varios elementos de una vez; el aviso de orden se dice y la linea queda. */
+    @Test
+    void progressIsRecordedOnSeveralElementsAtOnceAndTheOrderOnlyWarns() {
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        stubProductionReferences();
+        when(dailyReportClient.findById(REPORT)).thenReturn(productionReport(ReportStatus.DRAFT));
+        when(productionCatalogClient.enabledOnTrack(WorkElementType.PROFILE, 7L, 4L)).thenReturn(List.of(
+                new WorkElementDto(ELEMENT1, WorkElementType.PROFILE, "68-2.05", 7L, 4L, new BigDecimal("2050"), 1, true),
+                new WorkElementDto(ELEMENT2, WorkElementType.PROFILE, "68-2.10", 7L, 4L, new BigDecimal("2100"), 2, true)));
+        when(dailyReportClient.addEntries(eq(REPORT), any())).thenReturn(List.of(new ProgressEntryDto(ELEMENT2, "FOUNDATION_CONCRETE",
+                "Hormigonado de macizo", WorkUnit.UNIT, null, null, BigDecimal.ONE, null, "Hormigonado de macizo sin excavacion en 68-2.10")));
+
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        click("report-add-entries");
+        click(AddEntriesDialog.SAVE_ID);
+        verify(dailyReportClient, never()).addEntries(any(), any());
+        assertTrue(comboWithId("report-entry-activity").isInvalid());
+
+        LocatorJ._setValue(comboWithId("report-entry-activity"), CONCRETE);
+        ComboBox<RefItem> track = comboWithId("report-entry-track");
+        assertEquals(List.of(7L), track.getListDataView().getItems().map(RefItem::id).toList(), "solo las vias del paquete del parte");
+        LocatorJ._setValue(track, track.getListDataView().getItems().findFirst().orElseThrow());
+        MultiSelectComboBox<WorkElementDto> elements = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("report-entry-elements"));
+        assertEquals("Perfil", elements.getLabel());
+        LocatorJ._setValue(elements, Set.copyOf(elements.getListDataView().getItems().toList()));
+        click(AddEntriesDialog.SAVE_ID);
+
+        org.mockito.ArgumentCaptor<ProgressEntriesRequest> sent = org.mockito.ArgumentCaptor.forClass(ProgressEntriesRequest.class);
+        verify(dailyReportClient).addEntries(eq(REPORT), sent.capture());
+        assertEquals("FOUNDATION_CONCRETE", sent.getValue().activityCode());
+        assertEquals(Set.of(ELEMENT1, ELEMENT2), Set.copyOf(sent.getValue().elementIds()));
+        assertNull(sent.getValue().quantity());
+        NotificationsKt.expectNotifications("Registrado: 1 linea", "Hormigonado de macizo sin excavacion en 68-2.10");
+        verify(dailyReportClient, times(2)).findById(REPORT);
+    }
+
+    /** Unos metros sobre un canton se comprueban antes de llamar; lo que el servicio rechaza se dice con el dialogo abierto. */
+    @Test
+    void metresOnAWireRunAreCheckedBeforeCallingAndARefusalKeepsTheDialogOpen() {
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        stubProductionReferences();
+        when(dailyReportClient.findById(REPORT)).thenReturn(productionReport(ReportStatus.DRAFT));
+        WireRunDto run = new WireRunDto(WIRE_RUN, "C-01", 7L, 4L, new BigDecimal("1000"), new BigDecimal("2200.5"), new BigDecimal("1200.5"), null, true, 2L);
+        when(wireRunClient.enabledOnTrack(7L)).thenReturn(List.of(run));
+        when(dailyReportClient.addEntries(eq(REPORT), any())).thenThrow(maintenanceError(409, "PRG-001", "Over the length of the wire run"));
+
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        click("report-add-entries");
+        LocatorJ._setValue(comboWithId("report-entry-activity"), STRINGING);
+        ComboBox<RefItem> track = comboWithId("report-entry-track");
+        LocatorJ._setValue(track, track.getListDataView().getItems().findFirst().orElseThrow());
+        LocatorJ._setValue(comboWithId("report-entry-wire-run"), run);
+        BigDecimalField metres = LocatorJ._get(BigDecimalField.class, spec -> spec.withId("report-entry-metres"));
+        LocatorJ._setValue(metres, BigDecimal.ZERO);
+        click(AddEntriesDialog.SAVE_ID);
+        assertTrue(metres.isInvalid());
+        verify(dailyReportClient, never()).addEntries(any(), any());
+
+        LocatorJ._setValue(metres, new BigDecimal("5000"));
+        click(AddEntriesDialog.SAVE_ID);
+        verify(dailyReportClient).addEntries(REPORT, ProgressEntriesRequest.onWireRun("MESSENGER_STRINGING", WIRE_RUN, new BigDecimal("5000"), ""));
+        LocatorJ._get(NotificationsKt.getNotifications().getLast(), Span.class,
+                spec -> spec.withText("Ese avance no se puede registrar. Over the length of the wire run"));
+        LocatorJ._get(Button.class, spec -> spec.withId(AddEntriesDialog.SAVE_ID));
+    }
+
+    /** Uno enviado se aprueba o se rechaza con su motivo solo con supervise y write; supervisar sin escribir no basta. */
+    @Test
+    void aSubmittedReportIsApprovedOrRejectedOnlyWithSuperviseAndWrite() {
+        stubProductionReferences();
+        when(dailyReportClient.findById(REPORT)).thenReturn(productionReport(ReportStatus.SUBMITTED));
+        when(dailyReportClient.reject(eq(REPORT), any())).thenReturn(productionReport(ReportStatus.SUBMITTED));
+        when(dailyReportClient.approve(REPORT)).thenReturn(productionReport(ReportStatus.APPROVED));
+
+        loginAs("produccion.supervisor", "ROLE_PRODUCTION_READ", "ROLE_PRODUCTION_SUPERVISE");
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        assertFalse(buttonIds().contains("report-approve"));
+
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        assertTrue(buttonIds().containsAll(List.of("report-approve", "report-reject")), buttonIds().toString());
+        assertFalse(buttonIds().contains("report-delete"), "solo un borrador se borra");
+
+        click("report-reject");
+        click(RejectReportDialog.CONFIRM_ID);
+        verify(dailyReportClient, never()).reject(any(), any());
+        TextArea reason = LocatorJ._get(TextArea.class, spec -> spec.withId("report-reject-reason"));
+        assertTrue(reason.isInvalid());
+        LocatorJ._setValue(reason, " Faltan los macizos ");
+        click(RejectReportDialog.CONFIRM_ID);
+        verify(dailyReportClient).reject(REPORT, new RejectRequest("Faltan los macizos"));
+
+        click("report-approve");
+        ConfirmDialogKt._fireConfirm(LocatorJ._get(ConfirmDialog.class));
+        verify(dailyReportClient).approve(REPORT);
+        assertEquals("Aprobado", spanText("report-status"));
+        assertFalse(buttonIds().contains("report-approve"));
+    }
+
+    /** Quien trabajo viaja entero: se quita al ausente y se ajustan las horas; unas horas imposibles no llaman. */
+    @Test
+    void thePeopleOfAReportTravelWholeAndImpossibleHoursDoNotCall() {
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        stubProductionReferences();
+        when(dailyReportClient.findById(REPORT)).thenReturn(productionReport(ReportStatus.DRAFT));
+        when(dailyReportClient.replacePeople(eq(REPORT), any())).thenReturn(productionReport(ReportStatus.DRAFT));
+
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        click("report-change-people");
+        BigDecimalField hours = LocatorJ._get(BigDecimalField.class, spec -> spec.withId("report-person-hours-" + PERSON1));
+        LocatorJ._setValue(hours, new BigDecimal("30"));
+        click(ReportPeopleDialog.SAVE_ID);
+        assertTrue(hours.isInvalid());
+        assertEquals("Como mucho 24 horas", hours.getErrorMessage());
+        verify(dailyReportClient, never()).replacePeople(any(), any());
+
+        LocatorJ._setValue(hours, new BigDecimal("6.5"));
+        click("report-person-remove-" + PERSON2);
+        click(ReportPeopleDialog.SAVE_ID);
+        verify(dailyReportClient).replacePeople(REPORT, new ReportPeopleRequest(List.of(new ReportPeopleRequest.PersonHours(PERSON1, new BigDecimal("6.5")))));
+    }
+
+    /** Los cantones: escribirlos pide supervise y write; el alta comprueba lo evidente y la propuesta da de alta lo que no existe. */
+    @Test
+    void wireRunsAreWrittenBySupervisorsAndProposedFromTheAnchorages() {
+        stubProductionReferences();
+        WireRunDto run = new WireRunDto(WIRE_RUN, "C-01", 7L, 4L, new BigDecimal("1000"), new BigDecimal("2200.5"), new BigDecimal("1200.5"), null, true, 2L);
+        when(wireRunClient.find(any(), any(), any(), anyInt(), anyInt(), anyList())).thenReturn(page(List.of(run), 0, 50));
+        when(wireRunClient.create(any())).thenReturn(run);
+        when(wireRunClient.proposals(eq(7L), any())).thenReturn(List.of(
+                new WireRunProposalDto("C-02", 7L, new BigDecimal("2200.5"), new BigDecimal("3400"), new BigDecimal("1199.5"), "68-2.20", "68-3.40", false),
+                new WireRunProposalDto("C-01", 7L, new BigDecimal("1000"), new BigDecimal("2200.5"), new BigDecimal("1200.5"), "68-1.00", "68-2.20", true)));
+
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        UI.getCurrent().navigate(ProductionRoutes.WIRE_RUNS);
+        assertEquals(List.of("C-01", "VIA 1 (EP 4)", "1000", "2200.5", "1200.5 m", "", "Activo"), GridKt._getFormattedRow(gridWithId("wire-runs-grid"), 0).subList(0, 7));
+        assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("wire-run-create")).isEmpty());
+        assertEquals(List.of("wire-run-history-" + WIRE_RUN), cellButtonIds("wire-runs-grid", 0), "quien no supervisa, el historial");
+
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(ProductionRoutes.WIRE_RUNS);
+        GridKt._size(gridWithId("wire-runs-grid"));
+        click("wire-run-create");
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("wire-run-code")), "C-03");
+        ComboBox<RefItem> track = comboWithId("wire-run-track");
+        LocatorJ._setValue(track, track.getListDataView().getItems().filter(item -> item.id() == 7L).findFirst().orElseThrow());
+        LocatorJ._setValue(LocatorJ._get(BigDecimalField.class, spec -> spec.withId("wire-run-start-kp")), new BigDecimal("3400"));
+        BigDecimalField endKp = LocatorJ._get(BigDecimalField.class, spec -> spec.withId("wire-run-end-kp"));
+        LocatorJ._setValue(endKp, new BigDecimal("3000"));
+        click(WireRunEditorDialog.SAVE_ID);
+        assertTrue(endKp.isInvalid());
+        assertEquals("No puede ser anterior al kp inicial", endKp.getErrorMessage());
+        verify(wireRunClient, never()).create(any());
+        LocatorJ._setValue(endKp, new BigDecimal("4600.5"));
+        click(WireRunEditorDialog.SAVE_ID);
+        verify(wireRunClient).create(new WireRunRequest("C-03", 7L, new BigDecimal("3400"), new BigDecimal("4600.5"), null, null));
+
+        click("wire-runs-propose");
+        ComboBox<RefItem> proposalsTrack = comboWithId("wire-run-proposals-track");
+        LocatorJ._setValue(proposalsTrack, proposalsTrack.getListDataView().getItems().filter(item -> item.id() == 7L).findFirst().orElseThrow());
+        assertEquals(List.of("C-02", "68-2.20 (kp 2200.5)", "68-3.40 (kp 3400)", "1199.5 m"),
+                GridKt._getFormattedRow(gridWithId("wire-run-proposals-grid"), 0).subList(0, 4));
+        assertTrue(GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 1, "action") instanceof Span, "el que ya existe no se ofrece");
+        LocatorJ._click((Button) GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 0, "action"));
+        verify(wireRunClient).create(new WireRunRequest("C-02", 7L, new BigDecimal("2200.5"), new BigDecimal("3400"), new BigDecimal("1199.5"), null));
+    }
+
+    /** Un objetivo es de un paquete: se elige, se pone con su version y el fin no es anterior al inicio. */
+    @Test
+    void aTargetBelongsToAPackageAndItsEndIsNotBeforeItsStart() {
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        stubProductionReferences();
+        when(productionCatalogClient.targets(4L)).thenReturn(List.of(new TargetDto(UUID.randomUUID(), 4L, "FOUNDATION_CONCRETE", "Hormigonado de macizo",
+                LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 31), 2L)));
+
+        UI.getCurrent().navigate(ProductionRoutes.TARGETS);
+        assertEquals("Los objetivos son de un paquete de ejecucion: elige uno.", spanText("targets-hint"));
+        verify(productionCatalogClient, never()).targets(any());
+        ComboBox<RefItem> executionPackage = comboWithId("targets-package");
+        LocatorJ._setValue(executionPackage, executionPackage.getListDataView().getItems().filter(item -> item.id() == 4L).findFirst().orElseThrow());
+        assertEquals(List.of("Hormigonado de macizo", "Perfil", "01/11/2026", "31/12/2026", ""), GridKt._getFormattedRow(gridWithId("targets-grid"), 0).subList(0, 5));
+        assertEquals("Sin objetivo", GridKt._getFormattedRow(gridWithId("targets-grid"), 1).get(4));
+
+        LocatorJ._click((Button) LocatorJ._find(GridKt._getCellComponent(gridWithId("targets-grid"), 0, "actions"), Button.class).getFirst());
+        DatePicker end = LocatorJ._get(DatePicker.class, spec -> spec.withId("target-end"));
+        LocatorJ._setValue(end, LocalDate.of(2026, 10, 15));
+        click(TargetsView.SAVE_ID);
+        assertEquals("El fin no puede ser anterior al inicio", end.getErrorMessage());
+        verify(productionCatalogClient, never()).putTarget(any(), any(), any());
+        LocatorJ._setValue(end, LocalDate.of(2027, 1, 15));
+        click(TargetsView.SAVE_ID);
+        verify(productionCatalogClient).putTarget(4L, "FOUNDATION_CONCRETE", new TargetRequest(LocalDate.of(2026, 11, 1), LocalDate.of(2027, 1, 15), 2L));
+    }
+
+    /** Una actividad cambia su peso con la version leida, y solo con supervise y write. */
+    @Test
+    void anActivityChangesOnlyWhatMayChangeAndOnlyForSupervisors() {
+        stubProductionReferences();
+        when(productionCatalogClient.updateActivity(eq("FOUNDATION_CONCRETE"), any())).thenReturn(CONCRETE);
+
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        UI.getCurrent().navigate(ProductionRoutes.ACTIVITIES);
+        assertEquals(List.of("30", "Hormigonado de macizo", "FOUNDATION_CONCRETE", "Perfil", "ud", "Con cimentacion", "4", "Activa"),
+                GridKt._getFormattedRow(gridWithId("activities-grid"), 0).subList(0, 8));
+        assertEquals(List.of("activity-history-FOUNDATION_CONCRETE"), cellButtonIds("activities-grid", 0));
+
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(ProductionRoutes.ACTIVITIES);
+        GridKt._size(gridWithId("activities-grid"));
+        LocatorJ._click((Button) LocatorJ._find(GridKt._getCellComponent(gridWithId("activities-grid"), 0, "actions"), Button.class).get(1));
+        LocatorJ._setValue(LocatorJ._get(BigDecimalField.class, spec -> spec.withId("activity-weight")), new BigDecimal("6.5"));
+        click(ActivitiesView.SAVE_ID);
+
+        org.mockito.ArgumentCaptor<MergePatch<com.alejandro.mtobackoffice.client.dto.production.ActivityUpdateRequest>> patch = org.mockito.ArgumentCaptor.captor();
+        verify(productionCatalogClient).updateActivity(eq("FOUNDATION_CONCRETE"), patch.capture());
+        assertEquals(Map.of("weight", new BigDecimal("6.5"), "version", 1L), patch.getValue().body());
+    }
+
+    /** En Infraestructura > Vias, «Avance» lleva al avance de esa via, solo con production-read. */
+    @Test
+    void aTrackOffersItsProgressOnlyWithProductionRead() {
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(track(7L, "VIA 1", true, null, List.of())), 0, 50));
+        when(progressClient.track(7L)).thenReturn(new TrackProgressDto(7L, null, BigDecimal.ZERO, List.of(), List.of(), List.of()));
+
+        loginAs("config.lector", "ROLE_CONFIG_READ", "ROLE_REALM_PRODUCTION_READ");
+        UI.getCurrent().navigate("infraestructura/vias");
+        GridKt._size(LocatorJ._get(Grid.class));
+        assertFalse(cellButtonIds(null, 0).contains("progress-7"), "un rol de realm no lo da");
+
+        loginAs("produccion.lector", PRODUCTION_READER);
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate("infraestructura/vias");
+        LocatorJ._click((Button) LocatorJ._find(GridKt._getCellComponent(LocatorJ._get(Grid.class), 0, "actions"), Button.class).stream()
+                .filter(button -> button.getId().orElse("").equals("progress-7")).findFirst().orElseThrow());
+        verify(progressClient).track(7L);
+        assertEquals("Avance de VIA 1", LocatorJ._get(H2.class).getText());
+    }
+
+    /** Las rutas de produccion son las de mto-frontend. */
+    @Test
+    void theProductionRoutesAreTheOnesOfTheSpa() {
+        assertEquals(List.of("produccion", "produccion/vias", "produccion/partes", "produccion/cantones", "produccion/planificacion",
+                        "produccion/rendimientos", "produccion/actividades"),
+                List.of(ProductionRoutes.PREFIX, ProductionRoutes.TRACKS, ProductionRoutes.REPORTS, ProductionRoutes.WIRE_RUNS, ProductionRoutes.TARGETS,
+                        ProductionRoutes.PERFORMANCE, ProductionRoutes.ACTIVITIES));
     }
 }

@@ -6,14 +6,17 @@ import com.alejandro.mtobackoffice.client.configuration.MasterResource;
 import com.alejandro.mtobackoffice.client.configuration.StationClient;
 import com.alejandro.mtobackoffice.client.configuration.TrackClient;
 import com.alejandro.mtobackoffice.client.dto.master.TrackDto;
+import com.alejandro.mtobackoffice.configuration.security.ProductionRoles;
 import com.alejandro.mtobackoffice.configuration.security.SecurityRoles;
 import com.alejandro.mtobackoffice.ui.MainLayout;
+import com.alejandro.mtobackoffice.ui.production.ProductionRoutes;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.router.Menu;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.spring.security.AuthenticationContext;
 import jakarta.annotation.security.RolesAllowed;
 import tools.jackson.databind.ObjectMapper;
@@ -48,6 +51,8 @@ public class TracksView extends MasterView<TrackDto> {
 
     private final TrackClient tracks;
     private final ReferenceCatalog catalog;
+    /** Con production-read cada fila ofrece ademas «Avance»: el avance de la obra en esa via. */
+    private final boolean seesProgress;
     private final Select<EnabledFilter> state = EnabledFilter.select("Estado", "Todas", "Activas", "Inactivas");
 
     public TracksView(TrackClient client, ExecutionPackageClient packages, StationClient stations,
@@ -55,6 +60,7 @@ public class TracksView extends MasterView<TrackDto> {
         super(MasterResource.TRACKS, TrackDto.class, client, authentication, objectMapper);
         this.tracks = client;
         this.catalog = new ReferenceCatalog(packages, stations, client, companies);
+        this.seesProgress = authentication.hasRole(ProductionRoles.PRODUCTION_READ);
         state.addValueChangeListener(change -> refresh());
         init();
     }
@@ -91,6 +97,10 @@ public class TracksView extends MasterView<TrackDto> {
     @Override
     protected void addRowActions(TrackDto row, HorizontalLayout actions) {
         actions.add(rowButton("schematic-" + row.getId(), VaadinIcon.SPLINE_CHART, "Esquema", click -> openSchematic(row)));
+        if (seesProgress) {
+            actions.add(rowButton("progress-" + row.getId(), VaadinIcon.BAR_CHART, "Avance de la obra",
+                    click -> UI.getCurrent().navigate(ProductionRoutes.TRACKS + "/" + row.getId())));
+        }
     }
 
     @Override

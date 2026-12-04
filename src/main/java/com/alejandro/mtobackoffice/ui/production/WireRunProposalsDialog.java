@@ -1,0 +1,107 @@
+package com.alejandro.mtobackoffice.ui.production;
+
+import com.alejandro.mtobackoffice.client.dto.production.WireRunProposalDto;
+import com.alejandro.mtobackoffice.client.dto.production.WorkUnit;
+import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
+import com.alejandro.mtobackoffice.ui.master.Pickers;
+import com.alejandro.mtobackoffice.ui.master.RefItem;
+import com.alejandro.mtobackoffice.ui.support.Screens;
+import com.alejandro.mtobackoffice.ui.support.UiErrors;
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.combobox.ComboBox;
+import com.vaadin.flow.component.dialog.Dialog;
+import com.vaadin.flow.component.grid.Grid;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.orderedlayout.FlexComponent;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
+import com.vaadin.flow.component.textfield.TextField;
+import com.vaadin.flow.data.renderer.ComponentRenderer;
+import com.vaadin.flow.data.value.ValueChangeMode;
+
+import java.util.List;
+
+/**
+ * Los cantones que saldrian de los anclajes de una via: uno entre cada dos perfiles con anclaje
+ * consecutivos. Los calcula el servicio y no guarda nada; cada uno se da de alta con su boton, y el que ya
+ * existe no lo ofrece. Con un codigo de anclaje (AnMC, por ejemplo) solo cuentan los perfiles que lo llevan,
+ * para dejar fuera los anclajes de feeder. La longitud propuesta es la distancia entre los dos kp.
+ */
+public class WireRunProposalsDialog extends Dialog {
+
+    private final ProductionClients clients;
+    private final Runnable created;
+    private final ComboBox<RefItem> track;
+    private final TextField anchorageCode = new TextField("Codigo de anclaje");
+    private final Grid<WireRunProposalDto> grid = new Grid<>();
+
+    public WireRunProposalsDialog(ProductionClients clients, ProductionNames names, RefItem initialTrack, Runnable created) {
+        this.clients = clients;
+        this.created = created;
+        setHeaderTitle("Proponer cantones desde los anclajes");
+        setCloseOnOutsideClick(false);
+        setWidth("min(95vw, 900px)");
+
+        track = Pickers.reference("Via", names.tracks(null));
+        track.setId("wire-run-proposals-track");
+        track.setValue(initialTrack);
+        anchorageCode.setId("wire-run-proposals-anchorage");
+        anchorageCode.setPlaceholder("Todos");
+        anchorageCode.setHelperText("Por ejemplo AnMC");
+        anchorageCode.setValueChangeMode(ValueChangeMode.LAZY);
+        track.addValueChangeListener(change -> load());
+        anchorageCode.addValueChangeListener(change -> load());
+        HorizontalLayout filters = new HorizontalLayout(track, anchorageCode);
+        filters.setAlignItems(FlexComponent.Alignment.BASELINE);
+
+        grid.setId("wire-run-proposals-grid");
+        grid.addColumn(WireRunProposalDto::code).setHeader("Canton").setKey("code").setAutoWidth(true);
+        grid.addColumn(proposal -> proposal.startProfile() + " (kp " + ProductionFormats.number(proposal.startKp()) + ")").setHeader("Desde")
+                .setKey("from").setAutoWidth(true);
+        grid.addColumn(proposal -> proposal.endProfile() + " (kp " + ProductionFormats.number(proposal.endKp()) + ")").setHeader("Hasta")
+                .setKey("to").setAutoWidth(true);
+        grid.addColumn(proposal -> ProductionFormats.quantity(proposal.lengthM(), WorkUnit.METRE)).setHeader("Longitud").setKey("length")
+                .setAutoWidth(true);
+        grid.addColumn(new ComponentRenderer<>(this::action)).setHeader("").setKey("action").setAutoWidth(true).setFlexGrow(0);
+        grid.setAllRowsVisible(true);
+        add(filters, grid, new Span("La longitud propuesta es la distancia entre los dos kp: corrigela despues con la del hilo si no coincide."));
+        getFooter().add(new Button("Cerrar", click -> close()));
+        load();
+    }
+
+    private Component action(WireRunProposalDto proposal) {
+        if (proposal.alreadyExists()) {
+            Span exists = new Span("Ya existe");
+            exists.getElement().getThemeList().add("badge contrast");
+            return exists;
+        }
+        return Screens.rowButton("wire-run-proposal-create-" + proposal.code(), VaadinIcon.PLUS, "Dar de alta " + proposal.code(),
+                click -> create(proposal));
+    }
+
+    private void create(WireRunProposalDto proposal) {
+        try {
+            clients.wireRuns().create(proposal.toRequest());
+            Screens.success("Dado de alta el canton " + proposal.code());
+            created.run();
+        } catch (BackofficeApiException failure) {
+            UiErrors.show(failure);
+        }
+        load();
+    }
+
+    private void load() {
+        if (track.getValue() == null) {
+            grid.setItems(List.of());
+            return;
+        }
+        try {
+            String code = anchorageCode.getValue() == null || anchorageCode.getValue().isBlank() ? null : anchorageCode.getValue().trim();
+            grid.setItems(clients.wireRuns().proposals(track.getValue().id(), code));
+        } catch (BackofficeApiException failure) {
+            UiErrors.show(failure);
+            grid.setItems(List.of());
+        }
+    }
+}

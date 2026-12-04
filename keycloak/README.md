@@ -36,12 +36,13 @@ para que existan los roles que los demás nombran.
   registro `keycloak`). El puerto es el 8085 porque los demás están ocupados.
 - `post.logout.redirect.uris`: `http://localhost:8085/*`, para que «Salir» pueda volver a la
   aplicación después de cerrar la sesión de Keycloak (`end_session_endpoint`).
-- Ocho **audience mapper** (`oidc-audience-mapper`, `access.token.claim=true`), copiados de
+- Nueve **audience mapper** (`oidc-audience-mapper`, `access.token.claim=true`), copiados de
   `mto-frontend`: `mto-configuration-api`, `mto-stock-api`, `mto-maintenance-api`, `mto-users-api`,
-  `mto-notification-api`, `mto-gateway-api`, `mto-field-api` y `mto-resources-api` (personal,
-  organización y flota, con sus pantallas en `recursos/*`). Sin el de un servicio, ese servicio responde 401 a todo: su
+  `mto-notification-api`, `mto-gateway-api`, `mto-field-api`, `mto-resources-api` (personal,
+  organización y flota, con sus pantallas en `recursos/*`) y `mto-production-api` (el avance de la obra,
+  en `produccion/*`). Sin el de un servicio, ese servicio responde 401 a todo: su
   `JwtAudienceValidator` exige su `clientId` en `aud`.
-  `mto-platform/scripts/check_realm_consistency.py` comprueba que todo cliente de login lleve los ocho.
+  `mto-platform/scripts/check_realm_consistency.py` comprueba que todo cliente de login lleve los nueve.
 - Sin PKCE: es un cliente confidencial con secreto. Se puede añadir (`pkce.code.challenge.method`
   en el cliente y `withPkce()` en Spring), pero entonces hay que hacerlo en los dos sitios.
 

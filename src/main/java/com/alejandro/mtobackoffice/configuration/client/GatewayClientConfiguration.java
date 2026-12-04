@@ -21,6 +21,10 @@ import com.alejandro.mtobackoffice.client.maintenance.ReportClient;
 import com.alejandro.mtobackoffice.client.maintenance.ShiftClient;
 import com.alejandro.mtobackoffice.client.notification.NotificationClient;
 import com.alejandro.mtobackoffice.client.resources.AccessPointClient;
+import com.alejandro.mtobackoffice.client.production.DailyReportClient;
+import com.alejandro.mtobackoffice.client.production.ProductionCatalogClient;
+import com.alejandro.mtobackoffice.client.production.ProgressClient;
+import com.alejandro.mtobackoffice.client.production.WireRunClient;
 import com.alejandro.mtobackoffice.client.resources.InstrumentClient;
 import com.alejandro.mtobackoffice.client.resources.OrganizationClient;
 import com.alejandro.mtobackoffice.client.resources.ParkingSiteClient;
@@ -260,6 +264,26 @@ public class GatewayClientConfiguration {
     @Bean
     public ResourcesReportClient resourcesReportClient(RestClient gatewayRestClient) {
         return proxyFactory(gatewayRestClient).createClient(ResourcesReportClient.class);
+    }
+
+    @Bean
+    public ProgressClient progressClient(RestClient gatewayRestClient) {
+        return proxyFactory(gatewayRestClient).createClient(ProgressClient.class);
+    }
+
+    @Bean
+    public DailyReportClient dailyReportClient(RestClient gatewayRestClient) {
+        return proxyFactory(gatewayRestClient).createClient(DailyReportClient.class);
+    }
+
+    @Bean
+    public WireRunClient wireRunClient(RestClient gatewayRestClient) {
+        return proxyFactory(gatewayRestClient).createClient(WireRunClient.class);
+    }
+
+    @Bean
+    public ProductionCatalogClient productionCatalogClient(RestClient gatewayRestClient) {
+        return proxyFactory(gatewayRestClient).createClient(ProductionCatalogClient.class);
     }
 
     @Bean

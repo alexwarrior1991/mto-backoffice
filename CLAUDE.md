@@ -8,8 +8,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Aplicación **Spring Boot 4.1 / Java 25 + Vaadin Flow 25** que consume las APIs del dominio a través
 de `mto-gateway` con el token de la persona, servidor a servidor. Es un **cliente**: sin base de
 datos, sin broker, sin lógica de negocio. Lo que una pantalla necesita y la API no da bien se
-arregla en el servicio (`mto-configuration`, `mto-users`, `mto-stock`, `mto-maintenance`, `mto-notification` o
-`mto-resources`), no aquí. `README.md` es la referencia funcional y
+arregla en el servicio (`mto-configuration`, `mto-users`, `mto-stock`, `mto-maintenance`, `mto-notification`,
+`mto-resources` o `mto-production`), no aquí. `README.md` es la referencia funcional y
 operativa; `keycloak/README.md`, la del cliente OIDC en el realm.
 
 ⚠️ **Convive con `mto-frontend`**, la SPA en React del dominio: las dos aplicaciones se usan
@@ -67,9 +67,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   (claims → `ROLE_*` para los clientes de `app.keycloak.roles-client-ids`, más el sinónimo
   `ROLE_CLIENT_<CLIENTE>_*`), `BackofficeUser` (el usuario con las audiencias del access token, las del último),
   `CurrentPrincipal` (nombre del principal desde cualquier hilo, y el `sub` de la sesión: `subject()`), `PrincipalSessionRecorder`,
-  `SecurityRoles`, `UserRoles`, `StockRoles`, `MaintenanceRoles`, `NotificationRoles` y
-  `ResourcesRoles` (los permisos de `mto-configuration-api`, `mto-users-api`, `mto-stock-api`,
-  `mto-maintenance-api`, `mto-notification-api` y `mto-resources-api`), `SecurityAuthorityPrefixes`,
+  `SecurityRoles`, `UserRoles`, `StockRoles`, `MaintenanceRoles`, `NotificationRoles`,
+  `ResourcesRoles` y `ProductionRoles` (los permisos de `mto-configuration-api`, `mto-users-api`, `mto-stock-api`,
+  `mto-maintenance-api`, `mto-notification-api`, `mto-resources-api` y `mto-production-api`), `SecurityAuthorityPrefixes`,
   `JwtClaimNames`, `KeycloakProperties`.
 - `configuration/client` — `GatewayClientConfiguration` (un `RestClient` hacia el gateway con tres
   interceptores, `BearerTokenInterceptor`, `CorrelationIdInterceptor` y `TransportFailureInterceptor`, y `ApiErrorDecoder` como
@@ -143,6 +143,13 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `VehicleDocumentKind`, `InstrumentKind` y `AccessPointKind`, tolerantes; `AccessPointDto`, igual por
   id, y en una ubicación `trackAccessPoint` (`AccessPointSummaryDto {id, name, kind}`) junto al texto
   libre de siempre, `accessPoint`).
+  `client/production` (la API de `mto-production` bajo `/api/production`: `ProgressClient` —el resumen por
+  actividad, las vías, la tira de una vía y los rendimientos—, `DailyReportClient` —los partes, sus personas
+  enteras, sus líneas, enviar, aprobar y rechazar, y su historial—, `WireRunClient` —los cantones y su
+  propuesta desde los anclajes— y `ProductionCatalogClient` —las actividades por su código, los objetivos por
+  paquete y actividad, y los equipos y los elementos, de lectura—; DTO como records en
+  `client/dto/production`, con sus enumerados tolerantes: `ReportStatus`, `WorkShift`, `WorkScope`,
+  `WorkElementType`, `WorkUnit`, `WorkApplicability`, `ReportPersonRole`, `CellState` y `ProgressStatus`).
   Los DTO
   (`client/dto`): `LovDto` es un record con solo las claves que usa la UI (con `versionNumber`,
   que vuelve como se leyó) y `@JsonInclude(NON_NULL)`; los maestros (`client/dto/master`) son
@@ -163,7 +170,7 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `UnreachableApiException`, la llamada sin respuesta).
 - `ui` — `MainLayout` (AppLayout, con «Abrir en mto-frontend» en la barra; el menú lo dan las vistas anotadas con `@Menu`, filtradas por
   `AccessAnnotationChecker`; las rutas con prefijo conocido (`infraestructura/*`, `usuarios/*`,
-  `almacen/*`, `mantenimiento/*`, `recursos/*`, `notificaciones/*`, `actividad/*`) se agrupan por prefijo (`MainLayout.GROUPS`), una entrada cuya ruta es el propio prefijo es el
+  `almacen/*`, `mantenimiento/*`, `recursos/*`, `produccion/*`, `notificaciones/*`, `actividad/*`) se agrupan por prefijo (`MainLayout.GROUPS`), una entrada cuya ruta es el propio prefijo es el
   nodo del grupo, y los catálogos se listan a mano porque su vista lleva el recurso en la ruta),
   `ui/views/HomeView`,
   `ui/lov` (`LovCrudView` en `catalogos/:resource`, `LovEditorDialog` con `Binder` sobre el modelo
@@ -260,7 +267,14 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `FleetBoardView`, el tablero; `VehicleTypesView` y
   `ParkingSitesView` con sus editores; `ResourcesFormats` y `ResourcesHistory`; en `ui/maintenance`,
   `TaskGeneration`, la generación con `Prefer` y su seguimiento, y `ParkingRows`, dónde queda cada
-  vehículo al cerrar un turno), `ui/support` (`UiErrors`: excepción →
+  vehículo al cerrar un turno), `ui/production` (`ProductionRoutes`, las rutas bajo `produccion`;
+  `ProductionClients`; `ProductionNames`, los nombres de `mto-configuration`; `ProductionFormats`;
+  `ProgressView` en `produccion`, la entrada «Produccion» del menú y el nodo del grupo: el panel de avance;
+  `TrackProgressView` en `produccion/vias/:trackId` con `ProgressStripDrawing`, la tira de una vía en SVG y en
+  Java puro; `PerformanceView`; `DailyReportsView` con `ReportEditorDialog` sobre `ReportForm`, y
+  `DailyReportDetailView` en `produccion/partes/:reportId` con `AddEntriesDialog`, `ReportPeopleDialog` y
+  `RejectReportDialog`; `WireRunsView` con `WireRunEditorDialog` sobre `WireRunForm` y `WireRunProposalsDialog`;
+  `TargetsView`, la planificación; `ActivitiesView`, el catálogo), `ui/support` (`UiErrors`: excepción →
   `Notification`; `Screens`: los botones de fila, las confirmaciones, los avisos y la ficha que no se
   puede leer, que comparten mantenimiento y recursos; `Changes`: lo que cambió en un editor frente a
   lo leído, para un `MergePatch`, con los conjuntos comparados sin orden; `ServerValidation`: `errors[]` del servicio → campos del `Binder`;
@@ -324,11 +338,12 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
 - **Los roles de realm se emiten solo como `ROLE_REALM_*`, nunca como `ROLE_*`.** Los permisos que
   comprueban las vistas (`@RolesAllowed("CONFIG_READ")`, `@RolesAllowed("USERS_READ")`) son roles
   de **cliente** de `mto-configuration-api`, `mto-users-api`, `mto-stock-api`,
-  `mto-maintenance-api`, `mto-notification-api` y `mto-resources-api` (`app.keycloak.roles-client-ids`).
+  `mto-maintenance-api`, `mto-notification-api`, `mto-resources-api` y `mto-production-api`
+  (`app.keycloak.roles-client-ids`).
   Si un rol de realm se emitiera con `ROLE_`, quien administre el realm podría crear un rol llamado
   como un permiso y concederlo a cualquiera (`SecurityLayerTest`). El mapeo emite `ROLE_X` para
-  los seis clientes, así que sus nombres de rol no pueden solaparse (`config-*` y `lov-manage`,
-  `users-*`, `stock-*`, `maintenance-*`, `notification-*` y `resources-*`; `SecurityLayerTest` lo
+  los siete clientes, así que sus nombres de rol no pueden solaparse (`config-*` y `lov-manage`,
+  `users-*`, `stock-*`, `maintenance-*`, `notification-*`, `resources-*` y `production-*`; `SecurityLayerTest` lo
   comprueba), y además
   `ROLE_CLIENT_<CLIENTE>_X`.
 - **Sin descubrimiento OIDC en el arranque.** `KeycloakClientRegistrations` deriva los endpoints del
@@ -1057,6 +1072,34 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   - Un servicio anterior no manda `lockVersion` ni `audit` y no tiene esas rutas: con una sola versión
     leída sin `lockVersion` no se ofrece escribir nada (`InspectionTemplateDto.writable`). Una versión de
     un tipo de activo desconocido se lee y no abre nada.
+- **El avance de la obra es de `mto-production`, y aquí no se calcula nada**, como en mto-frontend
+  (`produccion/*`, con `production-read`).
+  - **El panel** (`ProgressView`) pinta lo que da el servicio: el total ponderado, cada actividad con lo hecho
+    de lo aplicable, lo previsto a hoy y si va adelantada, en plazo o atrasada, y cada vía con su enlace. Solo
+    cuenta lo de partes enviados o aprobados. El paquete elegido viaja como `executionPackageId`; «Actualizar»
+    lo vuelve a pedir, sin sondeo.
+  - **La tira de una vía** (`TrackProgressView`, `ProgressStripDrawing`) dibuja los elementos en el orden
+    físico del servicio, una tira por tipo y una fila por actividad: hecho, en un borrador o pendiente; sin
+    celda, la actividad no le aplica. **Todo texto se escapa** antes de ser SVG, como en el esquema de vía.
+    Debajo, los cantones con sus metros. Infraestructura > Vías ofrece «Avance» (`progress-<id>`) en cada fila
+    a quien tiene `production-read`.
+  - **Un parte** es de un equipo de construcción, una fecha y un turno, y de un paquete de los del equipo:
+    el alta solo ofrece esos, y con uno solo no hay nada que elegir. Solo un borrador se edita
+    (`production-write`): sus datos (merge-patch con la versión), quién trabajó (la lista entera, horas de 0
+    a 24, nunca vacía) y sus líneas. Enviar se confirma; uno enviado se aprueba o se rechaza con su motivo, que
+    lo devuelve a borrador (`production-supervise` **y** `production-write`, `hasAllRoles`); borrar un
+    borrador pide `production-delete`. Una transición pinta lo que devuelve el servicio y, si la rechaza,
+    relee. Lo que el estado no admite es el 409 `RPT-001`, y un parte de un equipo ajeno, el 403 `SCP-403`.
+  - **Registrar avance** (`AddEntriesDialog`) elige una actividad activa y una vía del paquete del parte, y
+    según sobre qué se mide, varios elementos de una vez (una unidad cada uno) o unos metros de un cantón
+    (mayores que cero, 9 enteros y 3 decimales). Que ya esté hecho, que no le aplique o que pase de la
+    longitud lo dice el servicio (409 `PRG-001`), con el diálogo abierto. El orden de montaje avisa y no
+    bloquea: la línea se guarda y su `warning` se notifica aparte. Quitar una línea es `production-write`.
+  - **Cantones, planificación y actividades** se escriben con `production-supervise` **y**
+    `production-write` (borrar un cantón y quitar un objetivo, con `production-delete`). Un cantón no cambia
+    de vía; sin longitud el servicio pone la distancia entre sus kp, y la propuesta desde los anclajes no
+    guarda nada: cada uno se da de alta con su botón. Un objetivo es de un paquete y una actividad, con su fin
+    no anterior a su inicio. De una actividad solo cambian su nombre, su orden, su peso y si está activa.
 - **Puestos y perfiles es un informe de `mto-resources`, y se lee.** `PositionDiscrepanciesView`
   (`recursos/discrepancias`, con `resources-read`) pide `GET /reports/position-discrepancies` al entrar y
   con «Actualizar»: cuándo se calculó, cuántas personas y cuántos usuarios con perfil de puesto, y cuatro
@@ -1322,4 +1365,4 @@ propias (sin desactivar, borrar ni «sacar a la persona», perfiles y roles leí
 como siempre; activarse sí, estando desactivado), el alta con el prefijo reservado rechazada en su campo
 sin llamar, y un `USR-SVC-403` que aun así llega, dicho con su mensaje y el diálogo abierto. Las plantillas de inspección también: en `ClientLayerTest`, la lista con `lockVersion` y `audit` (una versión de un servicio anterior sin ellas, y un tipo de activo nuevo, que no se escriben), el `POST` con la lista entera sin `version` ni lo vacío y `replacesVersion` solo si había activa, el `PATCH` con `lockVersion` y nunca `version`, y `CON-001`, `TPL-404` y los errores por campo con la ruta de su fila; en `ViewLayerTest`, los cuatro tipos con su activa y las versiones con quién las creó, las acciones solo con supervise y write (ni con uno solo, ni ante un servicio anterior, ni en un tipo desconocido), la versión nueva desde la activa (lo que se comprueba antes de llamar, quitar y bajar puntos, la lista entera con la versión que sustituye, la lista releída con la nueva elegida), desde una anterior y desde nada (los errores del servicio en su campo, en su fila o bajo la lista, el `VAL-001` y el `CON-001` con el diálogo abierto), y renombrar, activar y desactivar con su `lockVersion`, sus confirmaciones y la lista releída, también cuando el servicio dice que no. Todo corre en la JVM sin Docker. En un navegador, contra la plataforma entera, lo prueba el job `e2e` del
 CI: `mto-platform/scripts/e2e.sh` construye la imagen de este commit, usa la publicada de cada
-hermano y corre el e2e de Playwright de mto-frontend, que recorre las dos aplicaciones.
+hermano y corre el e2e de Playwright de mto-frontend, que recorre las dos aplicaciones. La producción también: en `ClientLayerTest`, el avance por paquete, por vía y por equipo (con lo nuevo como `UNKNOWN`), los partes (la lista con sus filtros y su desempate, el alta, el merge-patch, sus personas, sus líneas y cada transición), sus tres rechazos tipados (`RPT-001`, `PRG-001`, `SCP-403`) y los cantones, las actividades, los objetivos, los equipos y los elementos; en `SecurityLayerTest`, `ProductionRoles` frente al realm y un rol de realm que no abre el módulo; en `ViewLayerTest`, el menú y sus mensajes, el panel con sus cifras y su filtro, la tira de una vía con su texto escapado, la lista de partes, el alta con el paquete de su equipo, lo que ofrece un borrador y a quién, registrar avance sobre elementos y sobre un cantón (lo evidente antes de llamar, el aviso de orden, el rechazo con el diálogo abierto), aprobar y rechazar solo con los dos permisos, quién trabajó, los cantones con su propuesta, un objetivo, una actividad, «Avance» desde una vía y las rutas iguales a las de la SPA.

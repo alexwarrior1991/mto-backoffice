@@ -9,6 +9,7 @@ import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceRoutes;
 import com.alejandro.mtobackoffice.ui.master.MasterView;
 import com.alejandro.mtobackoffice.ui.notification.InboxBell;
 import com.alejandro.mtobackoffice.ui.notification.NotificationRoutes;
+import com.alejandro.mtobackoffice.ui.production.ProductionRoutes;
 import com.alejandro.mtobackoffice.ui.resources.ResourcesRoutes;
 import com.alejandro.mtobackoffice.ui.stock.StockRoutes;
 import com.alejandro.mtobackoffice.ui.support.SharedPolling;
@@ -176,6 +177,7 @@ public class MainLayout extends AppLayout implements AfterNavigationObserver {
             StockRoutes.PREFIX, new MenuGroup("Almacen", "storage"),
             MaintenanceRoutes.PREFIX, new MenuGroup("Mantenimiento", "wrench"),
             ResourcesRoutes.PREFIX, new MenuGroup("Recursos", "group"),
+            ProductionRoutes.PREFIX, new MenuGroup("Produccion", "factory"),
             NotificationRoutes.INBOX, new MenuGroup("Notificaciones", "bell"),
             NotificationRoutes.ACTIVITY, new MenuGroup("Actividad", "records"));
 

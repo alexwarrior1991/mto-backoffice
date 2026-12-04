@@ -47,8 +47,9 @@ class SecurityLayerTest {
     private static final String MAINTENANCE_CLIENT_ID = "mto-maintenance-api";
     private static final String NOTIFICATION_CLIENT_ID = "mto-notification-api";
     private static final String RESOURCES_CLIENT_ID = "mto-resources-api";
+    private static final String PRODUCTION_CLIENT_ID = "mto-production-api";
     private static final List<String> LISTED_CLIENTS = List.of(CLIENT_ID, USERS_CLIENT_ID, STOCK_CLIENT_ID, MAINTENANCE_CLIENT_ID,
-            NOTIFICATION_CLIENT_ID, RESOURCES_CLIENT_ID);
+            NOTIFICATION_CLIENT_ID, RESOURCES_CLIENT_ID, PRODUCTION_CLIENT_ID);
     private static final KeycloakProperties PROPERTIES = new KeycloakProperties("http://localhost:8082/realms/mto/",
             "mto-backoffice", "secret", LISTED_CLIENTS);
 
@@ -289,7 +290,10 @@ class SecurityLayerTest {
         Set<String> resources = Set.of(ResourcesRoles.RESOURCES_READ, ResourcesRoles.RESOURCES_WRITE, ResourcesRoles.RESOURCES_FLEET_WRITE,
                 ResourcesRoles.RESOURCES_LOCATION_WRITE, ResourcesRoles.RESOURCES_DELETE, ResourcesRoles.RESOURCES_TELEMATICS_WRITE);
 
-        List<Set<String>> sets = List.of(configuration, users, stock, maintenance, notification, resources);
+        Set<String> production = Set.of(ProductionRoles.PRODUCTION_READ, ProductionRoles.PRODUCTION_WRITE, ProductionRoles.PRODUCTION_SUPERVISE,
+                ProductionRoles.PRODUCTION_DELETE);
+
+        List<Set<String>> sets = List.of(configuration, users, stock, maintenance, notification, resources, production);
         for (int i = 0; i < sets.size(); i++) {
             for (int j = i + 1; j < sets.size(); j++) {
                 assertTrue(java.util.Collections.disjoint(sets.get(i), sets.get(j)), sets.get(i) + " / " + sets.get(j));
@@ -377,6 +381,29 @@ class SecurityLayerTest {
                 .stream().map(KeycloakRoleMapper::normalize).collect(Collectors.toSet());
 
         assertEquals(fromRealm, declared);
+    }
+
+    @Test
+    void productionRolesMatchTheClientRolesOfMtoProductionApiOnceNormalized() {
+        Set<String> declared = Set.of(ProductionRoles.PRODUCTION_READ, ProductionRoles.PRODUCTION_WRITE, ProductionRoles.PRODUCTION_SUPERVISE,
+                ProductionRoles.PRODUCTION_DELETE);
+        Set<String> fromRealm = Set.of("production-read", "production-write", "production-supervise", "production-delete")
+                .stream().map(KeycloakRoleMapper::normalize).collect(Collectors.toSet());
+
+        assertEquals(fromRealm, declared);
+    }
+
+    /** Los perfiles de produccion son composites: lo que abre el modulo es el rol de cliente, nunca uno de realm con su nombre. */
+    @Test
+    void aRealmRoleNamedLikeAProductionPermissionNeverOpensTheModule() {
+        Set<String> names = authorities(mapper.authorities(Map.of(
+                JwtClaimNames.REALM_ACCESS, Map.of(JwtClaimNames.ROLES, List.of("production-read", "mto-production-foreman")),
+                JwtClaimNames.RESOURCE_ACCESS, Map.of(PRODUCTION_CLIENT_ID, Map.of(JwtClaimNames.ROLES, List.of("production-write"))))));
+
+        assertTrue(names.contains("ROLE_REALM_PRODUCTION_READ"));
+        assertTrue(names.contains("ROLE_PRODUCTION_WRITE"));
+        assertTrue(names.contains("ROLE_CLIENT_MTO_PRODUCTION_API_PRODUCTION_WRITE"));
+        assertFalse(names.contains("ROLE_PRODUCTION_READ"));
     }
 
     /**
