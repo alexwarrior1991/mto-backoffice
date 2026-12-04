@@ -1,11 +1,17 @@
 package com.alejandro.mtobackoffice.ui.production;
 
+import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
+import com.alejandro.mtobackoffice.client.stock.WarehouseClient;
 import com.alejandro.mtobackoffice.configuration.security.SecurityRoles;
+import com.alejandro.mtobackoffice.configuration.security.StockRoles;
 import com.alejandro.mtobackoffice.ui.master.RefItem;
 import com.alejandro.mtobackoffice.ui.master.ReferenceCatalog;
 import com.vaadin.flow.spring.security.AuthenticationContext;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Los nombres de lo que mto-production solo guarda como id: las vias y los paquetes de ejecucion de
@@ -16,15 +22,19 @@ import java.util.List;
 public final class ProductionNames {
 
     private final ReferenceCatalog configuration;
+    /** Sin {@code stock-read} no se llama a mto-stock: el almacen de una linea de material se pinta como su id. */
+    private final WarehouseClient warehouses;
+    private final Map<UUID, String> warehouseNames = new HashMap<>();
 
-    private ProductionNames(ReferenceCatalog configuration) {
+    private ProductionNames(ReferenceCatalog configuration, WarehouseClient warehouses) {
         this.configuration = configuration;
+        this.warehouses = warehouses;
     }
 
     public static ProductionNames of(ProductionClients clients, AuthenticationContext authentication) {
         return new ProductionNames(authentication.hasRole(SecurityRoles.CONFIG_READ)
                 ? new ReferenceCatalog(clients.packages(), clients.stations(), clients.tracks(), clients.companies())
-                : null);
+                : null, authentication.hasRole(StockRoles.STOCK_READ) ? clients.warehouses() : null);
     }
 
     public String packageName(Long id) {
@@ -54,6 +64,24 @@ public final class ProductionNames {
             return List.of();
         }
         return packageId == null ? configuration.tracks() : configuration.tracksIn(packageId);
+    }
+
+    /** El almacen de una linea de material, pedido a mto-stock una vez por pantalla; sin poder leerlo, su id corto. */
+    public String warehouseName(UUID id) {
+        if (id == null) {
+            return "";
+        }
+        String fallback = "#" + id.toString().substring(0, 8);
+        if (warehouses == null) {
+            return fallback;
+        }
+        return warehouseNames.computeIfAbsent(id, key -> {
+            try {
+                return warehouses.findById(key).summary().label();
+            } catch (BackofficeApiException unreadable) {
+                return fallback;
+            }
+        });
     }
 
     private static String idOf(Long id) {

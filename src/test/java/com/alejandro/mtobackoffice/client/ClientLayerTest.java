@@ -5356,6 +5356,56 @@ class ClientLayerTest {
         server.verify();
     }
 
+    /**
+     * El material de un parte: se apunta con los ids del almacen y sin lo vacio, se quita y se vuelve a pedir su
+     * salida, que responde con la linea y como fue. El parte lo trae; uno de un servicio anterior, sin la clave,
+     * es un parte sin material. Un estado nuevo se lee como UNKNOWN y no abre nada.
+     */
+    @Test
+    void theMaterialOfAReportIsRecordedRemovedAndSyncedAndSaysHowItsOutputWent() {
+        org.springframework.test.json.JsonCompareMode strict = org.springframework.test.json.JsonCompareMode.STRICT;
+        String one = PRODUCTION + "/daily-reports/" + REPORT_ID;
+        String line = "{\"id\":\"" + WIRE_RUN_ID + "\",\"materialId\":\"" + PERSON_ID + "\",\"materialCode\":\"HA-25\",\"materialName\":\"Hormigon\","
+                + "\"unitOfMeasure\":\"m3\",\"warehouseId\":\"" + PRODUCTION_TEAM_ID + "\",\"quantity\":12.500000,";
+        server.expect(requestTo(one + "/materials")).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"materialId\":\"" + PERSON_ID + "\",\"warehouseId\":\"" + PRODUCTION_TEAM_ID + "\",\"quantity\":12.5}", strict))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(line + "\"stockStatus\":\"PENDING\"}"));
+        server.expect(requestTo(one + "/materials/" + WIRE_RUN_ID)).andExpect(method(HttpMethod.DELETE)).andRespond(withStatus(HttpStatus.NO_CONTENT));
+        server.expect(requestTo(one + "/materials/" + WIRE_RUN_ID + "/sync")).andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess(line + "\"stockStatus\":\"REJECTED\",\"stockErrorCode\":\"STK-001\",\"stockError\":\"Not enough stock\"}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(one)).andExpect(method(HttpMethod.GET)).andRespond(withSuccess("{\"id\":\"" + REPORT_ID
+                + "\",\"code\":\"PR-000042\",\"status\":\"SUBMITTED\",\"materials\":[" + line + "\"stockStatus\":\"SYNCED\"}," + line
+                + "\"stockStatus\":\"QUEUED\"}]}", MediaType.APPLICATION_JSON));
+
+        UUID id = UUID.fromString(REPORT_ID);
+        UUID lineId = UUID.fromString(WIRE_RUN_ID);
+        var added = asUser(() -> dailyReportClient.addMaterial(id, new com.alejandro.mtobackoffice.client.dto.production.MaterialUsageRequest(
+                UUID.fromString(PERSON_ID), UUID.fromString(PRODUCTION_TEAM_ID), new BigDecimal("12.5"), null)));
+        asUser(() -> {
+            dailyReportClient.removeMaterial(id, lineId);
+            return null;
+        });
+        var synced = asUser(() -> dailyReportClient.syncMaterial(id, lineId));
+        var report = asUser(() -> dailyReportClient.findById(id));
+
+        assertEquals("HA-25 · Hormigon", added.materialLabel());
+        assertTrue(added.isOutstanding());
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.MaterialSyncStatus.REJECTED, synced.stockStatus());
+        assertEquals("Not enough stock", synced.stockError());
+        assertTrue(report.sendsMaterials());
+        assertFalse(report.materials().getFirst().isOutstanding(), "lo que ya salio no se quita ni se vuelve a pedir");
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.MaterialSyncStatus.UNKNOWN, report.materials().get(1).stockStatus());
+        assertFalse(report.materials().get(1).isOutstanding(), "un estado desconocido no abre nada");
+        assertTrue(asUserReportWithoutMaterials().materials().isEmpty(), "un servicio anterior no manda la clave");
+        server.verify();
+    }
+
+    private com.alejandro.mtobackoffice.client.dto.production.DailyReportDto asUserReportWithoutMaterials() {
+        return new com.alejandro.mtobackoffice.client.dto.production.DailyReportDto(null, "PR-1", null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null);
+    }
+
     /** Un parte repetido, un elemento ya hecho y un parte fuera del ambito llegan tipados con su codigo. */
     @Test
     void theRefusalsOfProductionAreTypedWithTheirCode() {

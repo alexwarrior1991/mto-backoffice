@@ -160,6 +160,7 @@ import com.alejandro.mtobackoffice.ui.resources.ResourcesRoutes;
 import com.alejandro.mtobackoffice.ui.production.ProductionRoutes;
 import com.alejandro.mtobackoffice.ui.production.ActivitiesView;
 import com.alejandro.mtobackoffice.ui.production.AddEntriesDialog;
+import com.alejandro.mtobackoffice.ui.production.AddMaterialDialog;
 import com.alejandro.mtobackoffice.ui.production.RejectReportDialog;
 import com.alejandro.mtobackoffice.ui.production.ReportEditorDialog;
 import com.alejandro.mtobackoffice.ui.production.ReportPeopleDialog;
@@ -170,6 +171,7 @@ import com.alejandro.mtobackoffice.client.dto.production.ActivityProgressDto;
 import com.alejandro.mtobackoffice.client.dto.production.CellState;
 import com.alejandro.mtobackoffice.client.dto.production.DailyReportDto;
 import com.alejandro.mtobackoffice.client.dto.production.DailyReportSummaryDto;
+import com.alejandro.mtobackoffice.client.dto.production.MaterialSyncStatus;
 import com.alejandro.mtobackoffice.client.dto.production.ProductionTeamDto;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressEntriesRequest;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressEntryDto;
@@ -13215,12 +13217,16 @@ class ViewLayerTest {
     }
 
     private static DailyReportDto productionReport(ReportStatus status) {
+        return productionReport(status, List.of());
+    }
+
+    private static DailyReportDto productionReport(ReportStatus status, List<com.alejandro.mtobackoffice.client.dto.production.MaterialUsageDto> materials) {
         return new DailyReportDto(REPORT, "PR-000042", LocalDate.of(2026, 12, 3), WorkShift.NIGHT, status, PRODUCTION_TEAM, "C-01", "Montaje 1", 4L,
                 "Sin novedad", null, List.of(new ReportPersonDto(PERSON1, "PER-000003", "Yossi Cohen", "y.cohen", ReportPersonRole.LEADER,
                         new BigDecimal("8")), new ReportPersonDto(PERSON2, "PER-000004", "Dana Levi", null, ReportPersonRole.LINEMAN, new BigDecimal("8"))),
                 new BigDecimal("16"), List.of(new ProgressEntryDto(ELEMENT1, "FOUNDATION_CONCRETE", "Hormigonado de macizo", WorkUnit.UNIT,
                         new ProgressEntryDto.ElementRef(ELEMENT1, WorkElementType.PROFILE, "68-2.05", 7L, new BigDecimal("2050.000"), true), null,
-                        BigDecimal.ONE, null, null)),
+                        BigDecimal.ONE, null, null)), materials,
                 status == ReportStatus.DRAFT ? null : Instant.parse("2026-12-04T06:00:00Z"), status == ReportStatus.DRAFT ? null : "produccion.encargado",
                 null, null, null, null, null, 3L);
     }
@@ -13522,6 +13528,91 @@ class ViewLayerTest {
         click("report-person-remove-" + PERSON2);
         click(ReportPeopleDialog.SAVE_ID);
         verify(dailyReportClient).replacePeople(REPORT, new ReportPeopleRequest(List.of(new ReportPeopleRequest.PersonHours(PERSON1, new BigDecimal("6.5")))));
+    }
+
+    private static com.alejandro.mtobackoffice.client.dto.production.MaterialUsageDto materialLine(UUID id, MaterialSyncStatus status, String error) {
+        return new com.alejandro.mtobackoffice.client.dto.production.MaterialUsageDto(id, MAT1, "HA-25", "Hormigon HA-25", "m3", WH1, new BigDecimal("12.500000"), null, status,
+                error == null ? null : "STK-001", error, 0L);
+    }
+
+    /**
+     * El material se apunta en el borrador con el material y el almacen de mto-stock (solo con stock-read), y una
+     * cantidad que no vale no llama. En un borrador nada ha salido: la linea se quita, no se sincroniza.
+     */
+    @Test
+    void theMaterialOfADraftIsRecordedWithTheMaterialAndWarehouseOfStock() {
+        stubProductionReferences();
+        UUID line = UUID.randomUUID();
+        when(dailyReportClient.findById(REPORT)).thenReturn(productionReport(ReportStatus.DRAFT, List.of(materialLine(line, MaterialSyncStatus.PENDING, null))));
+        when(warehouseClient.findById(WH1)).thenReturn(warehouse(WH1, "ALM-1", "Almacen central", true));
+        when(dailyReportClient.addMaterial(eq(REPORT), any())).thenReturn(materialLine(UUID.randomUUID(), MaterialSyncStatus.PENDING, null));
+
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        assertEquals(List.of("HA-25 · Hormigon HA-25", "#" + WH1.toString().substring(0, 8), "12.5 m3", "", "Pendiente"),
+                GridKt._getFormattedRow(gridWithId("report-materials-grid"), 0).subList(0, 5), "sin stock-read, el almacen es su id");
+        verify(warehouseClient, never()).findById(any());
+        assertFalse(buttonIds().contains("report-add-material"), "sin stock-read no hay donde buscar el material");
+
+        loginAs("produccion.encargado", "ROLE_PRODUCTION_READ", "ROLE_PRODUCTION_WRITE", "ROLE_CONFIG_READ", "ROLE_STOCK_READ");
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        assertEquals("ALM-1 - Almacen central", GridKt._getFormattedRow(gridWithId("report-materials-grid"), 0).get(1));
+        assertEquals(List.of("report-material-remove-" + line), cellButtonIds("report-materials-grid", 0), "en un borrador se quita, no se sincroniza");
+
+        click("report-add-material");
+        click(AddMaterialDialog.SAVE_ID);
+        verify(dailyReportClient, never()).addMaterial(any(), any());
+        assertTrue(comboWithId("report-material-material").isInvalid());
+        LocatorJ._setValue(comboWithId("report-material-material"), new MaterialSummaryDto(MAT1, "HA-25", "Hormigon HA-25", "m3", true));
+        LocatorJ._setValue(comboWithId("report-material-warehouse"), new WarehouseSummaryDto(WH1, "ALM-1", "Almacen central", true));
+        BigDecimalField quantity = LocatorJ._get(BigDecimalField.class, spec -> spec.withId("report-material-quantity"));
+        assertEquals("En m3", quantity.getHelperText());
+        LocatorJ._setValue(quantity, BigDecimal.ZERO);
+        click(AddMaterialDialog.SAVE_ID);
+        assertTrue(quantity.isInvalid());
+        verify(dailyReportClient, never()).addMaterial(any(), any());
+        LocatorJ._setValue(quantity, new BigDecimal("3.75"));
+        click(AddMaterialDialog.SAVE_ID);
+        verify(dailyReportClient).addMaterial(REPORT,
+                new com.alejandro.mtobackoffice.client.dto.production.MaterialUsageRequest(MAT1, WH1, new BigDecimal("3.75"), null));
+
+        LocatorJ._click((Button) LocatorJ._find(GridKt._getCellComponent(gridWithId("report-materials-grid"), 0, "actions"), Button.class).getFirst());
+        verify(dailyReportClient).removeMaterial(REPORT, line);
+    }
+
+    /**
+     * En un parte enviado, la linea que el almacen rechazo dice por que y se vuelve a pedir; si sigue sin salir, se
+     * avisa con su motivo. Lo que ya salio no ofrece nada, y quien solo lee, tampoco.
+     */
+    @Test
+    void aRejectedMaterialLineSaysWhyAndIsAskedAgainAndWhatAlreadyLeftOffersNothing() {
+        stubProductionReferences();
+        UUID rejected = UUID.randomUUID();
+        UUID synced = UUID.randomUUID();
+        when(dailyReportClient.findById(REPORT)).thenReturn(productionReport(ReportStatus.SUBMITTED, List.of(
+                materialLine(rejected, MaterialSyncStatus.REJECTED, "Not enough stock: available 2, requested 12.5"),
+                materialLine(synced, MaterialSyncStatus.SYNCED, null))));
+        when(dailyReportClient.syncMaterial(REPORT, rejected)).thenReturn(materialLine(rejected, MaterialSyncStatus.REJECTED, "Not enough stock"));
+
+        loginAs("produccion.lector", PRODUCTION_READER);
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        assertEquals("Rechazada: Not enough stock: available 2, requested 12.5", GridKt._getFormattedRow(gridWithId("report-materials-grid"), 0).get(4));
+        assertEquals("En el almacen", GridKt._getFormattedRow(gridWithId("report-materials-grid"), 1).get(4));
+        assertFalse(gridWithId("report-materials-grid").getColumnByKey("actions").isVisible(), "quien solo lee no sincroniza");
+
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        assertEquals(List.of("report-material-sync-" + rejected), cellButtonIds("report-materials-grid", 0));
+        assertEquals(List.of(), cellButtonIds("report-materials-grid", 1), "lo que ya salio no ofrece nada");
+        assertFalse(buttonIds().contains("report-add-material"), "solo un borrador apunta material");
+
+        LocatorJ._click((Button) LocatorJ._find(GridKt._getCellComponent(gridWithId("report-materials-grid"), 0, "actions"), Button.class).getFirst());
+        verify(dailyReportClient).syncMaterial(REPORT, rejected);
+        NotificationsKt.expectNotifications("El almacen no ha hecho la salida: Rechazada: Not enough stock");
+        // La ficha de cada sesion y, tras sincronizar, otra vez: lo que dice la linea es lo del servicio.
+        verify(dailyReportClient, times(3)).findById(REPORT);
     }
 
     /** Los cantones: escribirlos pide supervise y write; el alta comprueba lo evidente y la propuesta da de alta lo que no existe. */

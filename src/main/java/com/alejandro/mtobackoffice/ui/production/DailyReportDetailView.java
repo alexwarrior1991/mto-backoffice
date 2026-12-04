@@ -1,11 +1,13 @@
 package com.alejandro.mtobackoffice.ui.production;
 
 import com.alejandro.mtobackoffice.client.dto.production.DailyReportDto;
+import com.alejandro.mtobackoffice.client.dto.production.MaterialUsageDto;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressEntryDto;
 import com.alejandro.mtobackoffice.client.dto.production.ReportPersonDto;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.NotFoundApiException;
 import com.alejandro.mtobackoffice.configuration.security.ProductionRoles;
+import com.alejandro.mtobackoffice.configuration.security.StockRoles;
 import com.alejandro.mtobackoffice.ui.MainLayout;
 import com.alejandro.mtobackoffice.ui.support.Formats;
 import com.alejandro.mtobackoffice.ui.support.RevisionsDialog;
@@ -47,6 +49,10 @@ import java.util.function.Supplier;
  * {@code production-delete}. Solo se ofrece lo que el estado admite; decide el servicio (409 {@code RPT-001}),
  * y que el parte sea del ambito de quien escribe, tambien (403 {@code SCP-403}). Es el enlace de los avisos
  * de mto-notification ({@code /produccion/partes/{id}}).
+ *
+ * <p>El material gastado se apunta en el borrador (con {@code stock-read}, para buscarlo en el almacen) y sale de
+ * mto-stock al enviar el parte: cada linea dice como fue su salida, y la que quedo sin respuesta o rechazada se
+ * vuelve a pedir con su boton. Lo que ya salio no se quita.</p>
  */
 @Route(value = ProductionRoutes.REPORTS + "/:" + DailyReportDetailView.REPORT_ID_PARAMETER, layout = MainLayout.class)
 @RolesAllowed(ProductionRoles.PRODUCTION_READ)
@@ -59,6 +65,8 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
     private final boolean canWrite;
     private final boolean canSupervise;
     private final boolean canDelete;
+    /** Con stock-read se puede buscar el material y el almacen de una linea: sin el, no se ofrece apuntar. */
+    private final boolean readsStock;
 
     private final H2 title = new H2();
     private final HorizontalLayout heading = new HorizontalLayout(title);
@@ -67,6 +75,8 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
     private final HorizontalLayout buttons = new HorizontalLayout();
     private final HorizontalLayout entriesBar = new HorizontalLayout();
     private final HorizontalLayout peopleBar = new HorizontalLayout();
+    private final HorizontalLayout materialsBar = new HorizontalLayout();
+    private final Grid<MaterialUsageDto> materials = new Grid<>();
     private final Grid<ProgressEntryDto> entries = new Grid<>();
     private final Grid<ReportPersonDto> people = new Grid<>();
     private DailyReportDto report;
@@ -81,6 +91,7 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
         this.canWrite = authentication.hasRole(ProductionRoles.PRODUCTION_WRITE);
         this.canSupervise = authentication.hasAllRoles(ProductionRoles.PRODUCTION_SUPERVISE, ProductionRoles.PRODUCTION_WRITE);
         this.canDelete = authentication.hasRole(ProductionRoles.PRODUCTION_DELETE);
+        this.readsStock = authentication.hasRole(StockRoles.STOCK_READ);
         setSizeFull();
 
         heading.setAlignItems(FlexComponent.Alignment.BASELINE);
@@ -91,6 +102,7 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
         buttons.getStyle().set("flex-wrap", "wrap");
         entriesBar.setAlignItems(FlexComponent.Alignment.BASELINE);
         peopleBar.setAlignItems(FlexComponent.Alignment.BASELINE);
+        materialsBar.setAlignItems(FlexComponent.Alignment.BASELINE);
 
         entries.setId("report-entries-grid");
         entries.addColumn(ProgressEntryDto::activityName).setHeader("Actividad").setKey("activity").setAutoWidth(true);
@@ -102,13 +114,23 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
         entries.addColumn(new ComponentRenderer<>(this::entryActions)).setHeader("").setKey("actions").setAutoWidth(true).setFlexGrow(0);
         entries.setAllRowsVisible(true);
 
+        materials.setId("report-materials-grid");
+        materials.addColumn(MaterialUsageDto::materialLabel).setHeader("Material").setKey("material").setAutoWidth(true);
+        materials.addColumn(line -> names.warehouseName(line.warehouseId())).setHeader("Almacen").setKey("warehouse").setAutoWidth(true);
+        materials.addColumn(line -> (ProductionFormats.number(line.quantity()) + " " + (line.unitOfMeasure() == null ? "" : line.unitOfMeasure()))
+                .trim()).setHeader("Cantidad").setKey("quantity").setAutoWidth(true);
+        materials.addColumn(line -> line.notes() == null ? "" : line.notes()).setHeader("Notas").setKey("notes").setAutoWidth(true);
+        materials.addColumn(DailyReportDetailView::stockState).setHeader("Salida del almacen").setKey("stock").setAutoWidth(true);
+        materials.addColumn(new ComponentRenderer<>(this::materialActions)).setHeader("").setKey("actions").setAutoWidth(true).setFlexGrow(0);
+        materials.setAllRowsVisible(true);
+
         people.setId("report-people-grid");
         people.addColumn(ReportPersonDto::label).setHeader("Persona").setKey("person").setAutoWidth(true);
         people.addColumn(person -> person.role() == null ? "" : person.role().label()).setHeader("Como").setKey("role").setAutoWidth(true);
         people.addColumn(person -> ProductionFormats.number(person.hours())).setHeader("Horas").setKey("hours").setAutoWidth(true);
         people.setAllRowsVisible(true);
 
-        add(heading, summary, rejection, buttons, entriesBar, entries, peopleBar, people);
+        add(heading, summary, rejection, buttons, entriesBar, entries, materialsBar, materials, peopleBar, people);
     }
 
     @Override
@@ -195,6 +217,16 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
             add.setId("report-add-entries");
             entriesBar.add(add);
         }
+        materialsBar.removeAll();
+        materialsBar.add(new H3("Material gastado"), new Span(loaded.materials().size() == 1 ? "1 linea" : loaded.materials().size() + " lineas"));
+        if (editable && readsStock) {
+            Button material = new Button("Apuntar material", VaadinIcon.PACKAGE.create(),
+                    click -> new AddMaterialDialog(loaded, clients, this::reload).open());
+            material.setId("report-add-material");
+            materialsBar.add(material);
+        }
+        materials.setItems(loaded.materials());
+        materials.getColumnByKey("actions").setVisible(canWrite);
         peopleBar.removeAll();
         peopleBar.add(new H3("Quien trabajo"), new Span(loaded.people().size() == 1 ? "1 persona" : loaded.people().size() + " personas"));
         if (editable) {
@@ -241,6 +273,59 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
             delete.addThemeVariants(ButtonVariant.LUMO_ERROR);
             buttons.add(delete);
         }
+    }
+
+    /** Como fue la salida de una linea; si el almacen dijo que no, con su motivo. */
+    static String stockState(MaterialUsageDto line) {
+        String state = line.stockStatus() == null ? "" : line.stockStatus().label();
+        return line.stockError() == null || line.stockError().isBlank() ? state : state + ": " + line.stockError();
+    }
+
+    /**
+     * Lo que admite una linea de material, y solo a quien escribe: quitarla de un borrador mientras no haya
+     * salido del almacen, y volver a pedir su salida en un parte enviado o aprobado. Lo que ya salio, nada.
+     */
+    private Component materialActions(MaterialUsageDto line) {
+        HorizontalLayout actions = new HorizontalLayout();
+        actions.setSpacing(false);
+        if (!canWrite || !line.isOutstanding()) {
+            return actions;
+        }
+        if (report.sendsMaterials()) {
+            actions.add(Screens.rowButton("report-material-sync-" + line.id(), VaadinIcon.REFRESH, "Volver a pedir la salida al almacen",
+                    click -> syncMaterial(line)));
+        } else if (report.isDraft()) {
+            Button remove = Screens.rowButton("report-material-remove-" + line.id(), VaadinIcon.TRASH, "Quitar " + line.materialLabel(),
+                    click -> removeMaterial(line));
+            remove.addThemeVariants(ButtonVariant.LUMO_ERROR);
+            actions.add(remove);
+        }
+        return actions;
+    }
+
+    private void syncMaterial(MaterialUsageDto line) {
+        try {
+            MaterialUsageDto synced = clients.reports().syncMaterial(report.id(), line.id());
+            if (synced.isOutstanding()) {
+                Notification.show("El almacen no ha hecho la salida: " + stockState(synced), 8000, Notification.Position.BOTTOM_START)
+                        .addThemeVariants(NotificationVariant.LUMO_WARNING);
+            } else {
+                Screens.success("Material sacado del almacen");
+            }
+        } catch (BackofficeApiException failure) {
+            UiErrors.show(failure);
+        }
+        reload();
+    }
+
+    private void removeMaterial(MaterialUsageDto line) {
+        try {
+            clients.reports().removeMaterial(report.id(), line.id());
+            Screens.success("Material quitado");
+        } catch (BackofficeApiException failure) {
+            UiErrors.show(failure);
+        }
+        reload();
     }
 
     private Component entryActions(ProgressEntryDto entry) {

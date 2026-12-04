@@ -8,6 +8,8 @@ import com.alejandro.mtobackoffice.client.dto.production.DailyReportDto;
 import com.alejandro.mtobackoffice.client.dto.production.DailyReportRequest;
 import com.alejandro.mtobackoffice.client.dto.production.DailyReportSummaryDto;
 import com.alejandro.mtobackoffice.client.dto.production.DailyReportUpdateRequest;
+import com.alejandro.mtobackoffice.client.dto.production.MaterialUsageDto;
+import com.alejandro.mtobackoffice.client.dto.production.MaterialUsageRequest;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressEntriesRequest;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressEntryDto;
 import com.alejandro.mtobackoffice.client.dto.production.RejectRequest;
@@ -34,7 +36,8 @@ import java.util.UUID;
  * Los partes diarios de mto-production. Solo un borrador se edita ({@code production-write}); un parte por
  * equipo, fecha y turno (409 {@code RPT-001}); un elemento se hace una vez por actividad y los metros de un
  * canton no pasan de su longitud (409 {@code PRG-001}); quien figura en un equipo solo escribe los partes de
- * los suyos (403 {@code SCP-403}). Aprobar y rechazar piden ademas {@code production-supervise}.
+ * los suyos (403 {@code SCP-403}). Aprobar y rechazar piden ademas {@code production-supervise}. El material
+ * gastado sale de mto-stock al enviar el parte; lo que falle queda en su linea y se reintenta con {@code sync}.
  */
 @HttpExchange("/api/production/daily-reports")
 public interface DailyReportClient {
@@ -86,6 +89,18 @@ public interface DailyReportClient {
     /** Quitar una linea es {@code production-write}, no {@code production-delete}. */
     @DeleteExchange("/{id}/entries/{entryId}")
     void removeEntry(@PathVariable("id") UUID id, @PathVariable("entryId") UUID entryId);
+
+    /** Apunta en un borrador el material gastado: 201. Nada sale del almacen hasta enviar el parte. */
+    @PostExchange("/{id}/materials")
+    MaterialUsageDto addMaterial(@PathVariable("id") UUID id, @RequestBody MaterialUsageRequest request);
+
+    /** Quita una linea de material de un borrador; 409 {@code RPT-001} si su material ya salio del almacen. */
+    @DeleteExchange("/{id}/materials/{lineId}")
+    void removeMaterial(@PathVariable("id") UUID id, @PathVariable("lineId") UUID lineId);
+
+    /** Vuelve a pedir al almacen la salida de una linea. Siempre 200: la linea dice como fue. */
+    @PostExchange("/{id}/materials/{lineId}/sync")
+    MaterialUsageDto syncMaterial(@PathVariable("id") UUID id, @PathVariable("lineId") UUID lineId);
 
     @PostExchange("/{id}/submit")
     DailyReportDto submit(@PathVariable("id") UUID id);
