@@ -23,10 +23,11 @@ import com.vaadin.flow.data.value.ValueChangeMode;
 import java.util.List;
 
 /**
- * Los cantones que saldrian de los anclajes de una via: uno entre cada dos perfiles con anclaje
- * consecutivos. Los calcula el servicio y no guarda nada; cada uno se da de alta con su boton, y el que ya
- * existe no lo ofrece. Con un codigo de anclaje (AnMC, por ejemplo) solo cuentan los perfiles que lo llevan,
- * para dejar fuera los anclajes de feeder. La longitud propuesta es la distancia entre los dos kp.
+ * Los cantones que saldrian de los anclajes de una via, como en mto-frontend. Los calcula el servicio siguiendo
+ * el diseno del OCS y no guarda nada; cada uno se da de alta con su boton, y el que ya existe no lo ofrece. Sin
+ * codigo de anclaje cuentan los de la catenaria (sustentador e hilo de contacto, que son los que delimitan un
+ * canton); con uno (AnFW, por ejemplo), los perfiles que lo llevan. Uno que el diseno no admite tal cual (mas de
+ * 1.400 m) se propone igual, marcado «Revisar» con el motivo del servicio.
  */
 public class WireRunProposalsDialog extends Dialog {
 
@@ -47,8 +48,8 @@ public class WireRunProposalsDialog extends Dialog {
         track.setId("wire-run-proposals-track");
         track.setValue(initialTrack);
         anchorageCode.setId("wire-run-proposals-anchorage");
-        anchorageCode.setPlaceholder("Todos");
-        anchorageCode.setHelperText("Por ejemplo AnMC");
+        anchorageCode.setPlaceholder("Los de la catenaria");
+        anchorageCode.setHelperText("Otro, por ejemplo AnFW");
         anchorageCode.setValueChangeMode(ValueChangeMode.LAZY);
         track.addValueChangeListener(change -> load());
         anchorageCode.addValueChangeListener(change -> load());
@@ -65,7 +66,9 @@ public class WireRunProposalsDialog extends Dialog {
                 .setAutoWidth(true);
         grid.addColumn(new ComponentRenderer<>(this::action)).setHeader("").setKey("action").setAutoWidth(true).setFlexGrow(0);
         grid.setAllRowsVisible(true);
-        add(filters, grid, new Span("La longitud propuesta es la distancia entre los dos kp: corrigela despues con la del hilo si no coincide."));
+        add(filters, grid, new Span("Dos cantones consecutivos se solapan: cada uno va del primer anclaje de un solape al segundo del siguiente. "
+                + "En las estaciones no se proponen: dalos de alta a mano. La longitud es la distancia entre los dos kp: corrigela con "
+                + "la del hilo si no coincide."));
         getFooter().add(new Button("Cerrar", click -> close()));
         load();
     }
@@ -75,6 +78,17 @@ public class WireRunProposalsDialog extends Dialog {
             Span exists = new Span("Ya existe");
             exists.getElement().getThemeList().add("badge contrast");
             return exists;
+        }
+        if (proposal.warning() != null && !proposal.warning().isBlank()) {
+            // Se propone igual, marcado: el motivo del servicio, en el tooltip.
+            Span review = new Span("Revisar");
+            review.setId("wire-run-proposal-review-" + proposal.code());
+            review.getElement().getThemeList().add("badge warning");
+            review.getElement().setAttribute("title", proposal.warning());
+            HorizontalLayout both = new HorizontalLayout(review, Screens.rowButton("wire-run-proposal-create-" + proposal.code(), VaadinIcon.PLUS,
+                    "Dar de alta " + proposal.code(), click -> create(proposal)));
+            both.setAlignItems(FlexComponent.Alignment.CENTER);
+            return both;
         }
         return Screens.rowButton("wire-run-proposal-create-" + proposal.code(), VaadinIcon.PLUS, "Dar de alta " + proposal.code(),
                 click -> create(proposal));

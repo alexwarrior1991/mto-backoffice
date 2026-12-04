@@ -13624,8 +13624,10 @@ class ViewLayerTest {
         when(wireRunClient.find(any(), any(), any(), anyInt(), anyInt(), anyList())).thenReturn(page(List.of(run), 0, 50));
         when(wireRunClient.create(any())).thenReturn(run);
         when(wireRunClient.proposals(eq(7L), any())).thenReturn(List.of(
-                new WireRunProposalDto("C-02", 7L, new BigDecimal("2200.5"), new BigDecimal("3400"), new BigDecimal("1199.5"), "68-2.20", "68-3.40", false),
-                new WireRunProposalDto("C-01", 7L, new BigDecimal("1000"), new BigDecimal("2200.5"), new BigDecimal("1200.5"), "68-1.00", "68-2.20", true)));
+                new WireRunProposalDto("C-02", 7L, new BigDecimal("2200.5"), new BigDecimal("3400"), new BigDecimal("1199.5"), "68-2.20", "68-3.40", false, null),
+                new WireRunProposalDto("C-01", 7L, new BigDecimal("1000"), new BigDecimal("2200.5"), new BigDecimal("1200.5"), "68-1.00", "68-2.20", true, null),
+                new WireRunProposalDto("C-03", 7L, new BigDecimal("3400"), new BigDecimal("5000"), new BigDecimal("1600"), "68-3.40", "68-5.00", false,
+                        "Supera los 1.400 m de longitud maxima de canton del diseno")));
 
         loginAs("produccion.encargado", PRODUCTION_FOREMAN);
         UI.getCurrent().navigate(ProductionRoutes.WIRE_RUNS);
@@ -13658,6 +13660,11 @@ class ViewLayerTest {
         assertEquals(List.of("C-02", "68-2.20 (kp 2200.5)", "68-3.40 (kp 3400)", "1199.5 m"),
                 GridKt._getFormattedRow(gridWithId("wire-run-proposals-grid"), 0).subList(0, 4));
         assertTrue(GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 1, "action") instanceof Span, "el que ya existe no se ofrece");
+        // El que el diseno no admite tal cual se propone igual, marcado «Revisar» con el motivo del servicio.
+        Span review = LocatorJ._get(GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 2, "action"), Span.class);
+        assertEquals("Revisar", review.getText());
+        assertEquals("Supera los 1.400 m de longitud maxima de canton del diseno", review.getElement().getAttribute("title"));
+        assertEquals(1, LocatorJ._find(GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 2, "action"), Button.class).size());
         LocatorJ._click((Button) GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 0, "action"));
         verify(wireRunClient).create(new WireRunRequest("C-02", 7L, new BigDecimal("2200.5"), new BigDecimal("3400"), new BigDecimal("1199.5"), null));
     }

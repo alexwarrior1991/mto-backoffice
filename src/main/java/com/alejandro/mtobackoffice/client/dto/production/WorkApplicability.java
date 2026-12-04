@@ -9,8 +9,9 @@ import java.util.List;
 public enum WorkApplicability {
     ALL("Todos"),
     WITH_FOUNDATION("Con cimentacion"),
-    WITH_ANCHORAGE("Con anclaje"),
+    WITH_ANCHORAGE("Con macizo de anclaje"),
     WITH_PORTAL("Con portico"),
+    WITH_TENSIONING("Donde se ancla la catenaria"),
     UNKNOWN(ClientEnums.UNKNOWN_LABEL);
 
     private final String label;
