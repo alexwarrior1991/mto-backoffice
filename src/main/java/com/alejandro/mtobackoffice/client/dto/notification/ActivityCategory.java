@@ -18,6 +18,7 @@ public enum ActivityCategory {
     STOCK("Almacen"),
     FIELD("Campo"),
     RESOURCES("Recursos"),
+    PRODUCTION("Produccion"),
     SYSTEM("Sistema"),
     UNKNOWN(ClientEnums.UNKNOWN_LABEL);
 

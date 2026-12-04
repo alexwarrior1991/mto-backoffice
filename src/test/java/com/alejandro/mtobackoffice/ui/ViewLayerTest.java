@@ -9370,7 +9370,8 @@ class ViewLayerTest {
         List<ActivityCategory> offered = category.getListDataView().getItems().toList();
         assertFalse(offered.contains(ActivityCategory.ACCESS), "los accesos van por su pantalla; aqui el servicio los rechaza: " + offered);
         assertFalse(offered.contains(ActivityCategory.UNKNOWN), offered.toString());
-        assertTrue(offered.containsAll(List.of(ActivityCategory.USERS, ActivityCategory.FIELD, ActivityCategory.RESOURCES, ActivityCategory.SYSTEM)), offered.toString());
+        assertTrue(offered.containsAll(List.of(ActivityCategory.USERS, ActivityCategory.FIELD, ActivityCategory.RESOURCES, ActivityCategory.PRODUCTION,
+                ActivityCategory.SYSTEM)), offered.toString());
 
         clearInvocations(notificationClient);
         LocatorJ._setValue(LocatorJ._get(ComboBox.class, spec -> spec.withId("activity-severity")), ActivitySeverity.CRITICAL);
