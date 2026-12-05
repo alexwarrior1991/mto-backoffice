@@ -427,6 +427,15 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   manuales**: el **correo de prueba** y el **aviso general**, que se confirma antes de enviarse porque
   llega a personas de verdad. Sus errores se dicen por lo que son (`SRC-404`, `SRC-409`, `SRC-503`,
   `DLV-404`, `DLV-409`, `NTF-422`), con el diálogo abierto.
+- **Fase 11**: el módulo **Producción** sobre `mto-production` (`produccion/*`), a la par con mto-frontend:
+  el avance de la obra de catenaria. El **panel** (el total ponderado, cada actividad con lo hecho de lo
+  aplicable y lo previsto a hoy, y cada vía), la **tira de una vía** (cada poste con el estado de cada
+  actividad, y sus cantones con sus metros; también desde «Avance» en *Infraestructura › Vías*), los
+  **partes diarios** de los equipos de construcción (quién trabajó y qué se hizo; enviar, aprobar y
+  rechazar con su motivo), los **cantones** con su propuesta desde los anclajes, la **planificación** por
+  paquete y actividad, los **rendimientos** por equipo y el **catálogo de actividades**. Las cifras son del
+  servicio, que solo cuenta lo de partes enviados o aprobados. Usuarios de desarrollo: `produccion.lector`,
+  `produccion.encargado` y `produccion.responsable` (los declara `mto-production`).
 
 | Acción sobre un trabajo | Roles de cliente de `mto-configuration-api` |
 |---|---|
@@ -518,6 +527,16 @@ así que quien los tiene ve también Infraestructura, Catálogos, Trabajos, Alma
 lectura; con `resources-read` elige además la dotación, los vehículos y los instrumentos de un turno y
 nombra los sitios donde se dejaron.
 
+Las pantallas de producción (fase 11) siguen los permisos de `mto-production-api`, y ninguno implica otro:
+
+| Acción en producción | Roles de cliente de `mto-production-api` |
+|---|---|
+| Ver el avance, la tira de una vía, los partes, los cantones, la planificación, los rendimientos, las actividades y los historiales | `production-read` |
+| Nombres y desplegables de vías y paquetes | además, `config-read` de `mto-configuration-api` |
+| Partes diarios: alta, modificación, quién trabajó, registrar y quitar líneas, enviar | `production-write` |
+| Aprobar y rechazar un parte; cantones, objetivos y actividades: alta y modificación | `production-supervise` **y** `production-write` |
+| Borrar un parte en borrador o un cantón; quitar un objetivo | `production-delete` |
+
 Las pantallas de recursos (fase 10) siguen los permisos de `mto-resources-api`, y ninguno implica otro:
 
 | Acción en recursos | Roles de cliente de `mto-resources-api` |
@@ -591,9 +610,9 @@ ve la campana y su bandeja. El registro lo ven los responsables de cada módulo
 `usuarios.responsable` y `notificacion.auditor`. Qué perfil concede cada rol lo declara cada
 servicio en su parcial del realm.
 
-La pantalla **Inicio** muestra el principal, las autoridades y las ocho audiencias del access token
+La pantalla **Inicio** muestra el principal, las autoridades y las nueve audiencias del access token
 (`mto-configuration-api`, `mto-stock-api`, `mto-maintenance-api`, `mto-users-api`, `mto-notification-api`,
-`mto-resources-api`, `mto-field-api`, `mto-gateway-api`):
+`mto-resources-api`, `mto-production-api`, `mto-field-api`, `mto-gateway-api`):
 si falta una, el servicio correspondiente responderá 401 aunque la persona tenga permisos.
 
 Con `dev` el secreto del cliente ya viene puesto (`mto-backoffice-secret`, el que fija
@@ -605,7 +624,7 @@ Con `dev` el secreto del cliente ya viene puesto (`mto-backoffice-secret`, el qu
 | `KEYCLOAK_ISSUER_URI` | Realm que emite los tokens | `http://auth.mto.local:8082/realms/mto` |
 | `KEYCLOAK_CLIENT_ID` | Cliente confidencial de esta aplicación | `mto-backoffice` |
 | `KEYCLOAK_CLIENT_SECRET` | Su secreto | vacío (`dev`: el local; `prod`: obligatorio) |
-| `KEYCLOAK_ROLES_CLIENT_IDS` | Clientes cuyos roles del access token son los permisos (lista por comas) | `mto-configuration-api,mto-users-api,mto-stock-api,mto-maintenance-api,mto-notification-api,mto-resources-api` |
+| `KEYCLOAK_ROLES_CLIENT_IDS` | Clientes cuyos roles del access token son los permisos (lista por comas) | `mto-configuration-api,mto-users-api,mto-stock-api,mto-maintenance-api,mto-notification-api,mto-resources-api,mto-production-api` |
 | `MTO_GATEWAY_URL` | El gateway | `http://localhost:8090` |
 | `MTO_FRONTEND_URL` | La SPA `mto-frontend`, para «Abrir en mto-frontend» (vacío: la barra no lo ofrece) | vacío (`dev`: `http://localhost:4200`) |
 | `MTO_GATEWAY_CONNECT_TIMEOUT` / `MTO_GATEWAY_READ_TIMEOUT` | Timeouts del cliente HTTP hacia el gateway. El de lectura va por encima de los 15 s que el gateway da a los servicios, para que su 503/504 (con `Retry-After`) llegue antes que el corte de aquí | `2s` / `20s` |

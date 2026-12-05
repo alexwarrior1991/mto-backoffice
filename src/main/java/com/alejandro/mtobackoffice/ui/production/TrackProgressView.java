@@ -1,0 +1,138 @@
+package com.alejandro.mtobackoffice.ui.production;
+
+import com.alejandro.mtobackoffice.client.dto.production.TrackProgressDto;
+import com.alejandro.mtobackoffice.client.dto.production.WorkElementType;
+import com.alejandro.mtobackoffice.client.dto.production.WorkUnit;
+import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
+import com.alejandro.mtobackoffice.client.error.NotFoundApiException;
+import com.alejandro.mtobackoffice.configuration.security.ProductionRoles;
+import com.alejandro.mtobackoffice.ui.MainLayout;
+import com.alejandro.mtobackoffice.ui.support.Screens;
+import com.alejandro.mtobackoffice.ui.support.UiErrors;
+import com.vaadin.flow.component.Svg;
+import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.grid.Grid;
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.H2;
+import com.vaadin.flow.component.html.H3;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.router.BeforeEnterEvent;
+import com.vaadin.flow.router.BeforeEnterObserver;
+import com.vaadin.flow.router.HasDynamicTitle;
+import com.vaadin.flow.router.Route;
+import com.vaadin.flow.spring.security.AuthenticationContext;
+import jakarta.annotation.security.RolesAllowed;
+
+import java.util.List;
+
+/**
+ * El avance de una via, como en mto-frontend: sus elementos en el orden fisico que da el servicio con el
+ * estado de cada actividad, una tira por tipo de elemento (perfiles, mensulas, seccionadores, aisladores), y
+ * sus cantones con los metros de cada actividad. Aqui no se calcula nada: lo que hay, lo que cuenta y lo que
+ * aplica lo dice mto-production. Se llega desde el panel y desde «Avance» en Infraestructura > Vias.
+ */
+@Route(value = ProductionRoutes.TRACKS + "/:" + TrackProgressView.TRACK_ID_PARAMETER, layout = MainLayout.class)
+@RolesAllowed(ProductionRoles.PRODUCTION_READ)
+public class TrackProgressView extends VerticalLayout implements BeforeEnterObserver, HasDynamicTitle {
+
+    public static final String TRACK_ID_PARAMETER = "trackId";
+    static final String LEGEND = "Verde: hecho · Amarillo: en un parte en borrador · Gris: pendiente · Sin celda: la actividad no le aplica";
+
+    private final ProductionClients clients;
+    private final ProductionNames names;
+    private final H2 title = new H2();
+    private final Span summary = new Span();
+    private final VerticalLayout content = new VerticalLayout();
+    private String trackName = "";
+
+    public TrackProgressView(ProductionClients clients, AuthenticationContext authentication) {
+        this.clients = clients;
+        this.names = ProductionNames.of(clients, authentication);
+        setSizeFull();
+        summary.setId("track-progress-summary");
+        content.setPadding(false);
+        Button back = new Button("Volver al avance", VaadinIcon.ARROW_LEFT.create(), click -> UI.getCurrent().navigate(ProgressView.class));
+        back.setId("track-progress-back");
+        add(title, summary, back, content);
+    }
+
+    @Override
+    public void beforeEnter(BeforeEnterEvent event) {
+        load(event.getRouteParameters().get(TRACK_ID_PARAMETER).orElse(""));
+    }
+
+    @Override
+    public String getPageTitle() {
+        return "Avance de " + trackName;
+    }
+
+    private void load(String id) {
+        content.removeAll();
+        Screens.clearLoadFailure(this);
+        try {
+            Long trackId = Long.valueOf(id);
+            trackName = names.trackName(trackId);
+            title.setText("Avance de " + trackName);
+            show(clients.progress().track(trackId));
+        } catch (NumberFormatException | NotFoundApiException missing) {
+            title.setText("Avance de una via");
+            summary.setText("No existe la via " + id + " en Produccion.");
+        } catch (BackofficeApiException failure) {
+            UiErrors.show(failure);
+            Screens.showLoadFailure(this, "el avance de la via", failure, () -> UI.getCurrent().navigate(ProgressView.class), () -> load(id));
+        }
+    }
+
+    private void show(TrackProgressDto progress) {
+        summary.setText(ProductionFormats.join("Avance: " + ProductionFormats.percent(progress.ratio()),
+                progress.executionPackageId() == null ? null : "Paquete: " + names.packageName(progress.executionPackageId())));
+        if (progress.elements().isEmpty() && progress.wireRuns().isEmpty()) {
+            content.add(new Span("Esta via no tiene elementos ni cantones en Produccion: republica sus perfiles desde Trabajos."));
+            return;
+        }
+        Span legend = new Span(LEGEND);
+        legend.setId("track-progress-legend");
+        content.add(legend);
+        for (WorkElementType type : WorkElementType.selectable()) {
+            List<TrackProgressDto.Element> elements = progress.elementsOf(type);
+            List<TrackProgressDto.Activity> activities = progress.activitiesOn(type);
+            if (elements.isEmpty() || activities.isEmpty()) {
+                continue;
+            }
+            content.add(new H3(type.label() + " (" + elements.size() + ")"));
+            Div holder = new Div(new Svg(ProgressStripDrawing.svg("Tira de avance: " + type.label(), elements, activities)));
+            holder.setId("track-progress-strip-" + type.name());
+            holder.getStyle().set("overflow-x", "auto").set("max-width", "100%");
+            content.add(holder);
+        }
+        content.add(new H3("Cantones"), wireRuns(progress));
+    }
+
+    /** Los cantones con los metros de cada actividad que se mide sobre ellos: los que cuentan y, aparte, los de un borrador. */
+    private Grid<TrackProgressDto.WireRun> wireRuns(TrackProgressDto progress) {
+        Grid<TrackProgressDto.WireRun> grid = new Grid<>();
+        grid.setId("track-progress-wire-runs-grid");
+        grid.addColumn(TrackProgressDto.WireRun::code).setHeader("Canton").setKey("code").setAutoWidth(true);
+        grid.addColumn(run -> ProductionFormats.number(run.startKp()) + " - " + ProductionFormats.number(run.endKp())).setHeader("KP")
+                .setKey("kp").setAutoWidth(true);
+        grid.addColumn(run -> ProductionFormats.quantity(run.lengthM(), WorkUnit.METRE)).setHeader("Longitud").setKey("length").setAutoWidth(true);
+        for (TrackProgressDto.Activity activity : progress.wireRunActivities()) {
+            grid.addColumn(run -> metres(run.metres().get(activity.code()))).setHeader(activity.name()).setKey(activity.code()).setAutoWidth(true);
+        }
+        grid.setItems(progress.wireRuns());
+        grid.setAllRowsVisible(true);
+        return grid;
+    }
+
+    static String metres(TrackProgressDto.Metres metres) {
+        if (metres == null) {
+            return "";
+        }
+        String done = ProductionFormats.quantity(metres.done() == null ? java.math.BigDecimal.ZERO : metres.done(), WorkUnit.METRE);
+        return metres.draft() == null || metres.draft().signum() == 0 ? done
+                : done + " (+" + ProductionFormats.number(metres.draft()) + " en borrador)";
+    }
+}

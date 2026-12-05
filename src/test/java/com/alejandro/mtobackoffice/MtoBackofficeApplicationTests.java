@@ -30,6 +30,10 @@ import com.alejandro.mtobackoffice.client.resources.OrganizationClient;
 import com.alejandro.mtobackoffice.client.resources.ParkingSiteClient;
 import com.alejandro.mtobackoffice.client.resources.PersonClient;
 import com.alejandro.mtobackoffice.client.resources.QualificationTypeClient;
+import com.alejandro.mtobackoffice.client.production.DailyReportClient;
+import com.alejandro.mtobackoffice.client.production.ProductionCatalogClient;
+import com.alejandro.mtobackoffice.client.production.ProgressClient;
+import com.alejandro.mtobackoffice.client.production.WireRunClient;
 import com.alejandro.mtobackoffice.client.resources.ResourcesReportClient;
 import com.alejandro.mtobackoffice.client.resources.VehicleClient;
 import com.alejandro.mtobackoffice.client.resources.VehicleTypeClient;
@@ -121,9 +125,13 @@ class MtoBackofficeApplicationTests {
                 ResourcesReportClient.class, ResourcesClients.class)) {
             assertNotNull(context.getBean(resourcesClient), resourcesClient.getSimpleName());
         }
+        for (Class<?> productionClient : List.of(ProgressClient.class, DailyReportClient.class, WireRunClient.class,
+                ProductionCatalogClient.class, com.alejandro.mtobackoffice.ui.production.ProductionClients.class)) {
+            assertNotNull(context.getBean(productionClient), productionClient.getSimpleName());
+        }
         assertEquals(List.of("mto-configuration-api", "mto-users-api", "mto-stock-api", "mto-maintenance-api", "mto-notification-api",
-                        "mto-resources-api"),
-                context.getBean(KeycloakProperties.class).rolesClientIds(), "los seis clientes cuyos roles son permisos");
+                        "mto-resources-api", "mto-production-api"),
+                context.getBean(KeycloakProperties.class).rolesClientIds(), "los siete clientes cuyos roles son permisos");
         ClientRegistration keycloak = context.getBean(ClientRegistrationRepository.class).findByRegistrationId("keycloak");
         assertNotNull(keycloak);
         assertEquals("http://localhost:8082/realms/mto/protocol/openid-connect/token", keycloak.getProviderDetails().getTokenUri());

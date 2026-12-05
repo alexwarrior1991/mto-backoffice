@@ -50,6 +50,16 @@ public final class UiErrors {
             "ABS-404", "Esa ausencia ya no existe.",
             "REP-404", "Esa reparacion ya no existe.");
 
+    /** Los 404 de mto-production, cada uno dicho por lo que es. */
+    private static final Map<String, String> PRODUCTION_MISSING = Map.of(
+            "RPT-404", "Ese parte diario no existe.",
+            "PRG-404", "Esa linea ya no esta en el parte: puede que otra persona la haya quitado.",
+            "WRN-404", "Ese canton no existe.",
+            "WAC-404", "Esa actividad no existe.",
+            "TGT-404", "Esa actividad no tiene objetivo en ese paquete.",
+            "ELM-404", "Ese elemento no existe o aun no ha llegado desde Infraestructura.",
+            "PTM-404", "Ese equipo de construccion no existe o aun no ha llegado desde Recursos.");
+
     private UiErrors() {
     }
 
@@ -141,6 +151,8 @@ public final class UiErrors {
             // los documentos y los instrumentos. Se dice que es, sin el detalle del servicio, que nombra ids.
             case NotFoundApiException missing when missing.getProblem().code() != null
                     && RESOURCES_MISSING.containsKey(missing.getProblem().code()) -> RESOURCES_MISSING.get(missing.getProblem().code());
+            case NotFoundApiException missing when missing.getProblem().code() != null
+                    && PRODUCTION_MISSING.containsKey(missing.getProblem().code()) -> PRODUCTION_MISSING.get(missing.getProblem().code());
             case NotFoundApiException ignored -> "No se ha encontrado lo que se pedia."
                     + detail(exception);
             // mto-maintenance: la inspeccion no casa con su checklist (un OK con items defectuosos, un
@@ -223,6 +235,14 @@ public final class UiErrors {
                     "El vehiculo ya tiene un documento de ese tipo: para renovarlo, cambia su caducidad.";
             // mto-resources: dos ausencias de una persona no se solapan, y una reparacion solo admite lo que
             // su estado deja (abrir una planificada, cerrar una abierta...). Recargar no lo arregla.
+            // mto-production: el estado de un parte (solo un borrador se edita, uno por equipo, fecha y turno) y lo
+            // que ya esta hecho (un elemento una vez por actividad, los metros de un canton). El detalle dice cual.
+            case ConflictApiException report when "RPT-001".equals(report.getProblem().code()) ->
+                    "El parte no admite ese cambio." + detail(exception);
+            case ConflictApiException progress when "PRG-001".equals(progress.getProblem().code()) ->
+                    "Ese avance no se puede registrar." + detail(exception);
+            case ConflictApiException duplicated when "WRN-409".equals(duplicated.getProblem().code()) ->
+                    "Ya hay un canton con ese codigo en esa via.";
             case ConflictApiException absence when "ABS-001".equals(absence.getProblem().code()) ->
                     "La persona ya esta ausente en esas fechas: cambia esa ausencia en vez de anadir otra." + detail(exception);
             case ConflictApiException repair when "REP-001".equals(repair.getProblem().code()) ->
