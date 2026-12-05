@@ -112,9 +112,9 @@ public final class SchematicDrawing {
                 .append("\" viewBox=\"0 0 ").append(width).append(' ').append(HEIGHT)
                 .append("\" role=\"img\" aria-label=\"Esquema de la via ").append(esc(schematic.trackName())).append("\">");
         out.append("<style>"
-                + ".track{stroke:#263238;stroke-width:4}"
-                + ".pole{stroke:#455a64;stroke-width:3}"
-                + ".base{fill:#455a64}"
+                + ".track{stroke:#495057;stroke-width:3}"
+                + ".pole{fill:#ced4da;stroke:#495057;stroke-width:1.5}"
+                + ".base{fill:#adb5bd;stroke:#495057;stroke-width:1.5}"
                 + ".arm{stroke:#1565c0;stroke-width:2.5;fill:none}"
                 + ".wire{fill:#1565c0}"
                 + ".code{font:600 12px sans-serif;fill:#263238;text-anchor:middle}"
@@ -129,6 +129,11 @@ public final class SchematicDrawing {
                 + ".ins-label{font:600 10px sans-serif;fill:#c62828;text-anchor:middle}"
                 + "</style>");
         int lineStart = MARGIN / 3;
+        // La via: el carril y, debajo, el balasto con sus traviesas, como en el mapa de produccion.
+        out.append("<defs><pattern id=\"schematic-sleepers\" width=\"14\" height=\"7\" patternUnits=\"userSpaceOnUse\">"
+                + "<rect width=\"14\" height=\"7\" fill=\"#dee2e6\"/><rect x=\"4\" width=\"6\" height=\"7\" fill=\"#adb5bd\"/></pattern></defs>");
+        out.append("<rect x=\"").append(lineStart).append("\" y=\"").append(LINE_Y + 2).append("\" width=\"").append(width - 2 * lineStart)
+                .append("\" height=\"7\" fill=\"url(#schematic-sleepers)\"/>");
         line(out, "track", lineStart, LINE_Y, width - lineStart, LINE_Y);
         out.append("<text class=\"name\" x=\"").append(lineStart).append("\" y=\"").append(LINE_Y - 8).append("\">")
                 .append(esc(schematic.trackName())).append("</text>");
@@ -144,8 +149,10 @@ public final class SchematicDrawing {
 
     private static void pole(StringBuilder out, ProfileNode profile, double x) {
         out.append("<g id=\"pole-").append(profile.id()).append("\"><title>").append(esc(poleTitle(profile))).append("</title>");
-        line(out, "pole", x, POLE_TOP, x, LINE_Y);
-        out.append("<circle class=\"base\" cx=\"").append(fmt(x)).append("\" cy=\"").append(LINE_Y).append("\" r=\"4\"/>");
+        // El poste, como en el mapa de produccion: su macizo a ras de via y su mastil encima.
+        out.append("<rect class=\"base\" x=\"").append(fmt(x - 10)).append("\" y=\"").append(LINE_Y - 2).append("\" width=\"20\" height=\"13\" rx=\"2\"/>");
+        out.append("<rect class=\"pole\" x=\"").append(fmt(x - 3)).append("\" y=\"").append(POLE_TOP).append("\" width=\"6\" height=\"")
+                .append(LINE_Y - POLE_TOP - 2).append("\" rx=\"1\"/>");
 
         int direction = armDirection(profile);
         List<CantileverArm> arms = profile.cantilevers();
