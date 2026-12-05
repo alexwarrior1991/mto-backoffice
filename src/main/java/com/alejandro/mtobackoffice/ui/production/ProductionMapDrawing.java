@@ -66,8 +66,104 @@ public final class ProductionMapDrawing {
         };
     }
 
+    /** Lo que separa como poco dos postes con su codigo debajo: mas juntos, el segundo no lo lleva. */
+    static final int LABEL_GAP = 58;
+    /** El dibujo a escala de KP mas ancho que se pinta: mas alla, la escala se encoge. */
+    static final int MAX_SCALED_WIDTH = 40000;
+
+    /**
+     * El marco comun de varias vias que se dibujan alineadas por su KP: donde empieza y acaba la kilometracion de
+     * todas (sus postes y sus cantones) y cuantos pixeles es un metro. La escala sale del vano mas habitual, que
+     * queda a la distancia de siempre entre dos postes, y se encoge si el dibujo saldria demasiado ancho.
+     */
+    public record Frame(double originKp, double endKp, double scale) {
+
+        /** Nulo si ninguna via tiene un KP con el que medir. */
+        public static Frame of(List<TrackMapDto> maps) {
+            List<Double> kps = new ArrayList<>();
+            List<Double> lengths = new ArrayList<>();
+            for (TrackMapDto map : maps) {
+                map.poles().forEach(pole -> add(kps, pole.kp()));
+                for (TrackMapDto.WireRun run : map.wireRuns()) {
+                    add(kps, run.startKp());
+                    add(kps, run.endKp());
+                }
+                map.spans().stream().filter(span -> span.lengthM() != null && span.lengthM().signum() > 0)
+                        .forEach(span -> lengths.add(span.lengthM().doubleValue()));
+            }
+            if (kps.isEmpty()) {
+                return null;
+            }
+            double origin = kps.stream().mapToDouble(Double::doubleValue).min().orElse(0);
+            double end = kps.stream().mapToDouble(Double::doubleValue).max().orElse(0);
+            lengths.sort(Double::compare);
+            double typical = lengths.isEmpty() ? 50 : lengths.get(lengths.size() / 2);
+            double scale = STEP / typical;
+            return new Frame(origin, end, end > origin ? Math.min(scale, MAX_SCALED_WIDTH / (end - origin)) : scale);
+        }
+
+        private static void add(List<Double> kps, BigDecimal kp) {
+            if (kp != null) {
+                kps.add(kp.doubleValue());
+            }
+        }
+
+        double x(BigDecimal kp) {
+            return MARGIN + (kp.doubleValue() - originKp) * scale;
+        }
+    }
+
+    /**
+     * El eje de un dibujo: donde va cada poste y cada cosa. Sin marco, los postes a distancia uniforme y todo en
+     * la posicion que dio el servicio. Con marco (varias vias alineadas, o una via sin postes, que solo tiene los
+     * KP de sus cantones), cada cosa en su KP, a la escala comun: un poste sin KP, a medio paso del anterior.
+     */
+    static final class Axis {
+        final Frame frame;
+        final double width;
+        final double[] poleXs;
+
+        Axis(TrackMapDto map, Frame given) {
+            frame = given != null ? given : map.poles().isEmpty() ? Frame.of(List.of(map)) : null;
+            poleXs = new double[map.poles().size()];
+            for (int index = 0; index < poleXs.length; index++) {
+                BigDecimal kp = map.poles().get(index).kp();
+                poleXs[index] = frame == null ? x(index) : kp != null ? frame.x(kp) : index == 0 ? MARGIN : poleXs[index - 1] + STEP / 2.0;
+            }
+            width = frame == null ? MARGIN * 2 + Math.max(poleXs.length - 1, 0) * (double) STEP
+                    : MARGIN * 2 + Math.max(frame.endKp() - frame.originKp(), 0) * frame.scale();
+        }
+
+        boolean byKp() {
+            return frame != null;
+        }
+
+        /** Los dos extremos de la banda de un canton; nulo si no se puede situar. */
+        double[] band(TrackMapDto.WireRun run) {
+            if (frame != null) {
+                return run.startKp() == null || run.endKp() == null ? null : new double[]{frame.x(run.startKp()), frame.x(run.endKp())};
+            }
+            return run.startPosition() == null || run.endPosition() == null ? null : new double[]{x(run.startPosition()), x(run.endPosition())};
+        }
+
+        /** Donde va un equipo: en su poste, o donde cae suelto sobre el eje; nulo si no se puede situar. */
+        Double device(TrackMapDto.Device device, List<TrackMapDto.Pole> poles) {
+            if (device.poleId() != null) {
+                for (int index = 0; index < poles.size(); index++) {
+                    if (device.poleId().equals(poles.get(index).id())) {
+                        return poleXs[index];
+                    }
+                }
+            }
+            if (frame != null) {
+                return device.kp() == null ? null : frame.x(device.kp());
+            }
+            return device.position() == null ? null : x(device.position());
+        }
+    }
+
     static int width(TrackMapDto map) {
-        return MARGIN * 2 + Math.max(map.poles().size() - 1, 0) * STEP;
+        return (int) Math.ceil(new Axis(map, null).width);
     }
 
     static int poleTop(TrackMapDto map) {
@@ -93,46 +189,60 @@ public final class ProductionMapDrawing {
 
     /** @param patternId el id del patron de las traviesas, unico en la pagina: varias vias se dibujan juntas */
     public static String svg(String label, TrackMapDto map, String patternId) {
-        int width = width(map);
+        return svg(label, map, patternId, null);
+    }
+
+    /** @param frame el marco comun de las vias alineadas por KP; nulo para el eje uniforme */
+    public static String svg(String label, TrackMapDto map, String patternId, Frame frame) {
+        Axis axis = new Axis(map, frame);
+        int width = (int) Math.ceil(axis.width);
         int height = height(map);
         int poleTop = poleTop(map);
         int messengerY = poleTop + 10;
         int contactY = poleTop + 38;
         int groundY = poleTop + 96;
         StringBuilder svg = new StringBuilder(1024 + map.poles().size() * 1400);
-        svg.append("<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"").append(esc(label)).append("\" width=\"").append(width)
+        svg.append("<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"").append(esc(label)).append("\" data-axis=\"")
+                .append(axis.byKp() ? "kp" : "uniform").append("\" width=\"").append(width)
                 .append("\" height=\"").append(height).append("\" viewBox=\"0 0 ").append(width).append(' ').append(height).append("\">")
                 .append("<defs><pattern id=\"").append(esc(patternId)).append("\" width=\"14\" height=\"7\" patternUnits=\"userSpaceOnUse\">")
                 .append("<rect width=\"14\" height=\"7\" fill=\"#dee2e6\"/><rect x=\"4\" width=\"6\" height=\"7\" fill=\"#adb5bd\"/></pattern></defs>")
                 .append("<text x=\"8\" y=\"14\" ").append(SANS).append(" font-size=\"11\" fill=\"currentColor\" opacity=\"0.6\">")
                 .append(map.wireRuns().isEmpty() ? "Sin cantones dados de alta en esta via" : "Cantones").append("</text>");
         for (TrackMapDto.WireRun run : map.wireRuns()) {
-            band(svg, run, messengerY);
+            band(svg, run, axis.band(run), messengerY);
         }
         svg.append("<rect x=\"0\" y=\"").append(groundY + 2).append("\" width=\"").append(width)
                 .append("\" height=\"7\" fill=\"url(#").append(esc(patternId)).append(")\"/><line x1=\"0\" y1=\"").append(groundY).append("\" x2=\"").append(width)
                 .append("\" y2=\"").append(groundY).append("\" stroke=\"#495057\" stroke-width=\"3\"/>");
         for (TrackMapDto.Span span : map.spans()) {
             if (span.index() >= 0 && span.index() + 1 < map.poles().size()) {
-                span(svg, span, map.poles().get(span.index()), map.poles().get(span.index() + 1), messengerY, contactY, groundY);
+                span(svg, span, map.poles().get(span.index()), map.poles().get(span.index() + 1), axis.poleXs[span.index()],
+                        axis.poleXs[span.index() + 1], messengerY, contactY, groundY);
             }
         }
+        // A escala de KP dos postes pueden quedar muy juntos: el segundo no lleva su codigo debajo, para no pisarse.
+        double lastLabel = Double.NEGATIVE_INFINITY;
         for (int index = 0; index < map.poles().size(); index++) {
-            pole(svg, map.poles().get(index), x(index), poleTop, messengerY, contactY, groundY);
+            boolean labelled = axis.poleXs[index] - lastLabel >= LABEL_GAP;
+            if (labelled) {
+                lastLabel = axis.poleXs[index];
+            }
+            pole(svg, map.poles().get(index), axis.poleXs[index], labelled, poleTop, messengerY, contactY, groundY);
         }
         List<Integer> slots = slots(map.devices());
         for (int index = 0; index < map.devices().size(); index++) {
-            device(svg, map.devices().get(index), slots.get(index), poleTop, messengerY, contactY);
+            device(svg, map.devices().get(index), axis.device(map.devices().get(index), map.poles()), slots.get(index), poleTop, messengerY, contactY);
         }
         return svg.append("</svg>").toString();
     }
 
-    private static void band(StringBuilder svg, TrackMapDto.WireRun run, int messengerY) {
-        if (run.startPosition() == null || run.endPosition() == null) {
+    private static void band(StringBuilder svg, TrackMapDto.WireRun run, double[] ends, int messengerY) {
+        if (ends == null) {
             return;
         }
-        double from = Math.min(x(run.startPosition()), x(run.endPosition()));
-        double bandWidth = Math.max(Math.max(x(run.startPosition()), x(run.endPosition())) - from, 6);
+        double from = Math.min(ends[0], ends[1]);
+        double bandWidth = Math.max(Math.max(ends[0], ends[1]) - from, 6);
         int y = BANDS_TOP + run.lane() * (LANE_HEIGHT + LANE_GAP);
         Colors colors = colors(run.state());
         double filled = bandWidth * ProductionFormats.fraction(run.ratio());
@@ -153,10 +263,8 @@ public final class ProductionMapDrawing {
                 .append(" font-size=\"11\" font-weight=\"600\" fill=\"#212529\" text-anchor=\"middle\">").append(esc(text)).append("</text></g>");
     }
 
-    private static void span(StringBuilder svg, TrackMapDto.Span span, TrackMapDto.Pole from, TrackMapDto.Pole to, int messengerY, int contactY,
-                             int groundY) {
-        double fromX = x(span.index());
-        double toX = x(span.index() + 1);
+    private static void span(StringBuilder svg, TrackMapDto.Span span, TrackMapDto.Pole from, TrackMapDto.Pole to, double fromX, double toX,
+                             int messengerY, int contactY, int groundY) {
         boolean none = span.state() == null;
         Colors colors = colors(span.state());
         String dash = none ? " stroke-dasharray=\"5 5\"" : "";
@@ -178,7 +286,7 @@ public final class ProductionMapDrawing {
         // Un rectangulo que no se ve, para que todo el vano diga su titulo y no solo sus hilos.
         svg.append("<rect x=\"").append(n(fromX)).append("\" y=\"").append(messengerY).append("\" width=\"").append(n(toX - fromX)).append("\" height=\"")
                 .append(contactY - messengerY).append("\" fill=\"transparent\"/>");
-        if (span.lengthM() != null) {
+        if (span.lengthM() != null && Math.abs(toX - fromX) >= 44) {
             svg.append("<text x=\"").append(n((fromX + toX) / 2)).append("\" y=\"").append(groundY + 62).append("\" ").append(SANS)
                     .append(" font-size=\"9\" fill=\"currentColor\" opacity=\"0.6\" text-anchor=\"middle\">")
                     .append(esc(ProductionFormats.quantity(span.lengthM(), WorkUnit.METRE))).append("</text>");
@@ -186,7 +294,8 @@ public final class ProductionMapDrawing {
         svg.append("</g>");
     }
 
-    private static void pole(StringBuilder svg, TrackMapDto.Pole pole, double x, int poleTop, int messengerY, int contactY, int groundY) {
+    private static void pole(StringBuilder svg, TrackMapDto.Pole pole, double x, boolean labelled, int poleTop, int messengerY, int contactY,
+                             int groundY) {
         double mast = x - MAST_OFFSET;
         TrackMapDto.Part foundation = pole.part(WorkStage.FOUNDATION);
         TrackMapDto.Part own = pole.part(WorkStage.POLE);
@@ -238,10 +347,13 @@ public final class ProductionMapDrawing {
                     .append(arms.size()).append("</text>");
         }
         svg.append("<circle cx=\"").append(n(x)).append("\" cy=\"").append(messengerY).append("\" r=\"2.5\" fill=\"#495057\"/><circle cx=\"").append(n(x))
-                .append("\" cy=\"").append(contactY).append("\" r=\"2.5\" fill=\"#495057\"/><text x=\"").append(n(x - MAST_OFFSET / 2.0)).append("\" y=\"")
-                .append(groundY + 30).append("\" ").append(SANS).append(" font-size=\"11\" font-weight=\"600\" fill=\"currentColor\" text-anchor=\"middle\">")
-                .append(esc(pole.code())).append("</text>");
-        if (pole.kp() != null) {
+                .append("\" cy=\"").append(contactY).append("\" r=\"2.5\" fill=\"#495057\"/>");
+        if (labelled) {
+            svg.append("<text x=\"").append(n(x - MAST_OFFSET / 2.0)).append("\" y=\"")
+                    .append(groundY + 30).append("\" ").append(SANS).append(" font-size=\"11\" font-weight=\"600\" fill=\"currentColor\" text-anchor=\"middle\">")
+                    .append(esc(pole.code())).append("</text>");
+        }
+        if (labelled && pole.kp() != null) {
             svg.append("<text x=\"").append(n(x - MAST_OFFSET / 2.0)).append("\" y=\"").append(groundY + 44)
                     .append("\" font-family=\"monospace\" font-size=\"10\" fill=\"currentColor\" opacity=\"0.75\" text-anchor=\"middle\">")
                     .append(esc(ProductionFormats.number(pole.kp()))).append("</text>");
@@ -249,8 +361,8 @@ public final class ProductionMapDrawing {
         svg.append("</g>");
     }
 
-    private static void device(StringBuilder svg, TrackMapDto.Device device, int slot, int poleTop, int messengerY, int contactY) {
-        if (device.position() == null) {
+    private static void device(StringBuilder svg, TrackMapDto.Device device, Double at, int slot, int poleTop, int messengerY, int contactY) {
+        if (at == null) {
             return;
         }
         Colors colors = colors(device.part() == null ? null : device.part().state());
@@ -260,14 +372,14 @@ public final class ProductionMapDrawing {
                 .append("\"><title>").append(esc(deviceTitle(device))).append("</title>");
         String text = "\" " + SANS + " font-size=\"9\" font-weight=\"600\" fill=\"currentColor\" text-anchor=\"middle\">";
         if (device.type() == WorkElementType.SECTION_INSULATOR) {
-            double x = x(device.position()) + slot * 14;
+            double x = at + slot * 14;
             svg.append("<rect x=\"").append(n(x - 5)).append("\" y=\"").append(contactY - 7).append("\" width=\"10\" height=\"14\" rx=\"2\" fill=\"")
                     .append(fill).append("\" stroke=\"").append(colors.stroke()).append("\" stroke-width=\"1.5\"/><text x=\"").append(n(x)).append("\" y=\"")
                     .append(contactY + 19).append(text).append(esc(device.code())).append("</text></g>");
             return;
         }
         // Un seccionador: un rombo encima de la catenaria, sobre su poste o donde cae su kp.
-        double x = x(device.position()) + (device.poleId() == null ? 0 : 12);
+        double x = at + (device.poleId() == null ? 0 : 12);
         int y = poleTop - 14 - slot * 26;
         svg.append("<line x1=\"").append(n(x)).append("\" y1=\"").append(y + 7).append("\" x2=\"").append(n(x)).append("\" y2=\"").append(messengerY)
                 .append("\" stroke=\"").append(colors.stroke()).append("\" stroke-width=\"1\"/><path d=\"M").append(n(x)).append(' ').append(y - 7)

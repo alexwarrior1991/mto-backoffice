@@ -5244,7 +5244,11 @@ class ClientLayerTest {
                         + "\"ratio\":1,\"state\":\"DONE\"},{\"code\":\"DROPPERS\",\"name\":\"Pendolado\",\"done\":80,\"draft\":20,"
                         + "\"ratio\":0.0666,\"state\":\"IN_PROGRESS\"}]}]}", MediaType.APPLICATION_JSON));
 
+        server.expect(requestTo(PRODUCTION + "/progress/tracks?executionPackageId=4&stationId=2")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"trackId\":7,\"executionPackageId\":4,\"ratio\":0.5}]", MediaType.APPLICATION_JSON));
+
         var map = asUser(() -> progressClient.map(7L));
+        assertEquals(7L, asUser(() -> progressClient.byTrackOfStation(4L, 2L)).getFirst().trackId(), "las vias de una estacion");
 
         var stage = com.alejandro.mtobackoffice.client.dto.production.WorkStage.class;
         var state = com.alejandro.mtobackoffice.client.dto.production.MapState.class;

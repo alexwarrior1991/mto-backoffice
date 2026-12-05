@@ -13508,6 +13508,50 @@ class ViewLayerTest {
         assertTrue(LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("map-tracks")).getValue().isEmpty());
     }
 
+    /**
+     * Con una estacion se dibujan todas sus vias; «Alinear por KP» las pone a escala con el mismo origen y el mismo
+     * ancho; y una via que solo tiene cantones tambien se dibuja, por su KP. Como en mto-frontend.
+     */
+    @Test
+    void theProductionMapShowsTheTracksOfAStationTogetherAndAlignsThemByKp() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(station(2L, "ESTACION SUR", 4L)), 0, 1000));
+        when(progressClient.byTrack(4L)).thenReturn(List.of(new TrackProgressSummaryDto(7L, 4L, new BigDecimal("0.5000"))));
+        when(progressClient.byTrackOfStation(4L, 2L)).thenReturn(List.of(new TrackProgressSummaryDto(7L, 4L, new BigDecimal("0.5000")),
+                new TrackProgressSummaryDto(8L, 4L, BigDecimal.ZERO)));
+        TrackMapDto.WireRun run = productionMap().wireRuns().getFirst();
+        when(progressClient.map(7L)).thenReturn(productionMap());
+        // La via 8 no tiene postes: solo un canton, que el servicio no pudo situar sobre ningun eje.
+        when(progressClient.map(8L)).thenReturn(new TrackMapDto(8L, 4L, BigDecimal.ZERO, List.of(), List.of(), List.of(), List.of(),
+                List.of(new TrackMapDto.WireRun(PERSON1, "C-08", new BigDecimal("2000"), new BigDecimal("2150"), new BigDecimal("150"), null, null, 0,
+                        true, BigDecimal.ZERO, MapState.PENDING, run.activities()))));
+
+        UI.getCurrent().navigate(ProductionMapView.class, ProductionMapView.query(4L, List.of()));
+        assertTrue(LocatorJ._find(Div.class, spec -> spec.withId("map-drawing-8")).isEmpty());
+
+        ComboBox<RefItem> station = comboWithId("map-station");
+        LocatorJ._setValue(station, station.getListDataView().getItems().findFirst().orElseThrow());
+        verify(progressClient).byTrackOfStation(4L, 2L);
+        assertEquals(Map.of("executionPackageId", List.of("4"), "stationId", List.of("2")),
+                UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters());
+        assertEquals("Todas las de la estacion", LocatorJ._get(Button.class, spec -> spec.withId("map-all")).getText());
+        assertTrue(mapSvg(7).contains("data-axis=\"uniform\""));
+        assertTrue(mapSvg(8).contains("data-axis=\"kp\"") && mapSvg(8).contains(">C-08"), mapSvg(8));
+
+        LocatorJ._setValue(LocatorJ._get(Checkbox.class, spec -> spec.withId("map-align")), true);
+        assertEquals(List.of("kp"), UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters().get("align"));
+        assertTrue(mapSvg(7).contains("data-axis=\"kp\"") && mapSvg(8).contains("data-axis=\"kp\""));
+        // El marco comun: KP de 1000 (el canton C-01) a 2150, con el vano habitual, 50 m, a un paso.
+        ProductionMapDrawing.Frame frame = ProductionMapDrawing.Frame.of(List.of(productionMap()));
+        assertEquals(1000.0, frame.originKp());
+        assertEquals(2150.0, frame.endKp());
+        assertEquals(ProductionMapDrawing.STEP / 50.0, frame.scale(), 0.0001);
+        String width = "width=\"" + (int) Math.ceil(ProductionMapDrawing.MARGIN * 2 + 1150 * frame.scale()) + "\"";
+        assertTrue(mapSvg(7).contains(width) && mapSvg(8).contains(width), "las dos, del mismo ancho");
+        assertNull(ProductionMapDrawing.Frame.of(List.of(new TrackMapDto(1L, null, null, null, null, null, null, null))));
+    }
+
     /** La tira de una via y el avance por via enlazan su mapa, con su paquete. */
     @Test
     void theStripOfATrackAndTheProgressByTrackLinkToItsMap() {

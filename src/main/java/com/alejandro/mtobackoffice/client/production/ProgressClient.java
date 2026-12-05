@@ -28,6 +28,11 @@ public interface ProgressClient {
     @GetExchange("/progress/tracks")
     List<TrackProgressSummaryDto> byTrack(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId);
 
+    /** Las vias de una estacion (las que tienen en ella algun perfil), con su avance. */
+    @GetExchange("/progress/tracks")
+    List<TrackProgressSummaryDto> byTrackOfStation(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId,
+                                                   @RequestParam("stationId") Long stationId);
+
     /** La tira de una via: sus elementos en el orden fisico y sus cantones. */
     @GetExchange("/tracks/{trackId}/progress")
     TrackProgressDto track(@PathVariable("trackId") Long trackId);
