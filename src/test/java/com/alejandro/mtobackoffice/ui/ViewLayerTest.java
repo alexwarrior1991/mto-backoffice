@@ -157,6 +157,8 @@ import com.alejandro.mtobackoffice.ui.resources.QualificationTypeEditorDialog;
 import com.alejandro.mtobackoffice.ui.resources.QualificationTypesView;
 import com.alejandro.mtobackoffice.ui.resources.ResourcesPickers;
 import com.alejandro.mtobackoffice.ui.resources.ResourcesRoutes;
+import com.alejandro.mtobackoffice.ui.production.ProductionMapDrawing;
+import com.alejandro.mtobackoffice.ui.production.ProductionMapView;
 import com.alejandro.mtobackoffice.ui.production.ProductionRoutes;
 import com.alejandro.mtobackoffice.ui.production.ActivitiesView;
 import com.alejandro.mtobackoffice.ui.production.AddEntriesDialog;
@@ -167,6 +169,9 @@ import com.alejandro.mtobackoffice.ui.production.ReportPeopleDialog;
 import com.alejandro.mtobackoffice.ui.production.TargetsView;
 import com.alejandro.mtobackoffice.ui.production.WireRunEditorDialog;
 import com.alejandro.mtobackoffice.client.dto.production.ActivityDto;
+import com.alejandro.mtobackoffice.client.dto.production.WorkStage;
+import com.alejandro.mtobackoffice.client.dto.production.TrackMapDto;
+import com.alejandro.mtobackoffice.client.dto.production.MapState;
 import com.alejandro.mtobackoffice.client.dto.production.ActivityProgressDto;
 import com.alejandro.mtobackoffice.client.dto.production.CellState;
 import com.alejandro.mtobackoffice.client.dto.production.DailyReportDto;
@@ -13248,7 +13253,7 @@ class ViewLayerTest {
         loginAs("produccion.lector", PRODUCTION_READER);
         when(progressClient.summary(any())).thenReturn(new ProgressSummaryDto(null, null, BigDecimal.ZERO, null, null, List.of()));
         UI.getCurrent().navigate(HomeView.class);
-        assertTrue(menuLabels().containsAll(List.of("Produccion", "Partes diarios", "Cantones", "Planificacion", "Rendimientos", "Actividades")),
+        assertTrue(menuLabels().containsAll(List.of("Produccion", "Mapa", "Partes diarios", "Cantones", "Planificacion", "Rendimientos", "Actividades")),
                 menuLabels().toString());
 
         loginAs("config.lector", "ROLE_CONFIG_READ");
@@ -13332,6 +13337,242 @@ class ViewLayerTest {
         assertEquals(ProductionRoutes.REPORTS + "/" + REPORT, report.getHref());
         LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("track-progress-refresh")));
         verify(progressClient, times(2)).track(7L);
+    }
+
+    private static TrackMapDto.Part mapPart(MapState state, int total, int done, int draft, String... pending) {
+        return new TrackMapDto.Part(state, total, done, draft, List.of(pending));
+    }
+
+    /** El mapa de la via 7 tal como lo da el servicio: tres postes, dos vanos (uno sin canton), un canton a medias y dos equipos. */
+    private static TrackMapDto productionMap() {
+        return new TrackMapDto(7L, 4L, new BigDecimal("0.4000"),
+                List.of(new TrackMapDto.Stage(WorkStage.FOUNDATION, BigDecimal.ONE, MapState.DONE),
+                        new TrackMapDto.Stage(WorkStage.WIRING, new BigDecimal("0.5335"), MapState.IN_PROGRESS)),
+                List.of(new TrackMapDto.Pole(ELEMENT1, "68-2.05 <b>", new BigDecimal("2050.000"), true, true, false, 2, MapState.IN_PROGRESS, Map.of(
+                                "FOUNDATION", mapPart(MapState.DONE, 3, 3, 0),
+                                "POLE", mapPart(MapState.IN_PROGRESS, 3, 1, 1, "Vestido de poste", "Puesta a tierra"),
+                                "CANTILEVER", mapPart(MapState.IN_PROGRESS, 6, 3, 0, "Montaje de mensulas"),
+                                "COMMISSIONING", mapPart(MapState.UNKNOWN, 1, 0, 0)),
+                                List.of(new TrackMapDto.Cantilever(PERSON1, "C1 <i>", true, mapPart(MapState.DONE, 3, 3, 0)),
+                                        new TrackMapDto.Cantilever(PERSON2, "C2", true, mapPart(MapState.PENDING, 3, 0, 0, "Montaje de mensulas")))),
+                        new TrackMapDto.Pole(ELEMENT2, "68-2.10", new BigDecimal("2100"), true, false, true, 0, MapState.PENDING,
+                                Map.of("POLE", mapPart(MapState.PENDING, 3, 0, 0, "Izado de poste")), null),
+                        new TrackMapDto.Pole(PERSON1, "68-2.15", new BigDecimal("2150"), false, false, false, 0, MapState.DONE,
+                                Map.of("FOUNDATION", mapPart(MapState.DONE, 1, 1, 0)), List.of())),
+                List.of(new TrackMapDto.Span(0, new BigDecimal("50.000"), MapState.IN_PROGRESS, List.of("C-01")),
+                        new TrackMapDto.Span(1, new BigDecimal("50"), null, List.of())),
+                List.of(new TrackMapDto.Device(PERSON2, WorkElementType.DISCONNECTOR, "S-12", new BigDecimal("2050"), BigDecimal.ZERO, ELEMENT1, true,
+                                mapPart(MapState.DONE, 1, 1, 0)),
+                        new TrackMapDto.Device(REPORT, WorkElementType.SECTION_INSULATOR, "SI-3", new BigDecimal("2075"), new BigDecimal("0.500"), null, true,
+                                mapPart(MapState.PENDING, 1, 0, 0, "Aisladores de seccion y agujas"))),
+                List.of(new TrackMapDto.WireRun(WIRE_RUN, "C-01", new BigDecimal("1000"), new BigDecimal("2100"), new BigDecimal("1200.500"),
+                        new BigDecimal("-0.500"), BigDecimal.ONE, 0, true, new BigDecimal("0.5335"), MapState.IN_PROGRESS, List.of(
+                        new TrackMapDto.WireActivity("MESSENGER_STRINGING", "Tendido de sustentador", new BigDecimal("1200.5"), BigDecimal.ZERO,
+                                BigDecimal.ONE, MapState.DONE),
+                        new TrackMapDto.WireActivity("DROPPERS", "Pendolado", new BigDecimal("80"), new BigDecimal("20"), new BigDecimal("0.0666"),
+                                MapState.IN_PROGRESS)))));
+    }
+
+    private static String mapSvg(long trackId) {
+        return LocatorJ._get(LocatorJ._get(Div.class, spec -> spec.withId("map-drawing-" + trackId)), Svg.class).getElement().getProperty("innerHTML");
+    }
+
+    /**
+     * El mapa abre con la primera via y la dibuja como la da el servicio, igual que mto-frontend: cada poste por
+     * partes, cada vano con su tendido (a trazos el que no cubre ningun canton), cada canton con su avance y cada
+     * equipo en su sitio, con todo texto escapado.
+     */
+    @Test
+    void theProductionMapDrawsEachPoleByPartsEachSpanAndEachWireRunAsTheServiceGivesThem() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(progressClient.byTrack(any())).thenReturn(List.of(new TrackProgressSummaryDto(7L, 4L, new BigDecimal("0.5000")),
+                new TrackProgressSummaryDto(8L, 5L, BigDecimal.ZERO)));
+        when(progressClient.map(7L)).thenReturn(productionMap());
+
+        UI.getCurrent().navigate(ProductionRoutes.MAP);
+
+        verify(progressClient).byTrack(null);
+        verify(progressClient).map(7L);
+        assertEquals("Paquete: EP 4 · 3 postes · 2 vanos · 1 canton · 2 equipos", spanText("map-summary-7"));
+        assertEquals("Avance de la via: 40 %", spanText("map-total-7"));
+        assertEquals(ProductionMapView.LEGEND, spanText("map-legend"));
+        MultiSelectComboBox<RefItem> tracks = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("map-tracks"));
+        assertEquals(List.of("VIA 1 (EP 4) · 50 %"), tracks.getValue().stream().map(RefItem::label).toList());
+        assertEquals(List.of(7L, 8L), tracks.getListDataView().getItems().map(RefItem::id).toList());
+
+        String svg = mapSvg(7);
+        assertFalse(svg.contains("<i>"));
+        assertTrue(svg.contains("aria-label=\"Mapa de produccion de VIA 1 (EP 4)\""), svg);
+        assertFalse(svg.contains("<b>"), "lo que manda el servicio se escapa antes de ser SVG");
+        // Los postes, en el orden del servicio; de cada uno solo las partes que le aplican, cada una con su estado.
+        List<String> poles = List.of(svg.split("<g data-kind=\"pole\"")).subList(1, 4);
+        assertTrue(poles.get(0).startsWith(" data-state=\"IN_PROGRESS\" opacity=\"1\"><title>68-2.05 &lt;b&gt; &middot; KP 2050 &middot; En curso "
+                + "&middot; anclaje de catenaria &middot; 2 mensulas\nCimentacion: 3 de 3\nPoste: 1 de 3 (1 en borrador). Falta: Vestido de poste, "
+                + "Puesta a tierra\nMensulas: 3 de 6. Falta: Montaje de mensulas\nMensula C1 &lt;i&gt;: 3 de 3\n"
+                + "Mensula C2: 0 de 3. Falta: Montaje de mensulas</title>"), poles.get(0));
+        assertTrue(poles.get(0).contains("data-part=\"FOUNDATION\" data-state=\"DONE\""));
+        assertTrue(poles.get(0).contains("data-part=\"POLE\" data-state=\"IN_PROGRESS\""));
+        // Una doble mensula: las dos, una a una y cada una con su estado, y su «×2».
+        assertTrue(poles.get(0).indexOf("data-part=\"CANTILEVER\" data-state=\"DONE\"") > 0
+                && poles.get(0).indexOf("data-part=\"CANTILEVER\" data-state=\"DONE\"") < poles.get(0).indexOf("data-part=\"CANTILEVER\" data-state=\"PENDING\""));
+        assertTrue(poles.get(0).contains("data-kind=\"cantilever-count\"") && poles.get(0).contains(">×2</text>"), poles.get(0));
+        assertFalse(poles.get(1).contains("cantilever-count"));
+        assertTrue(poles.get(0).contains("data-kind=\"anchorage\""));
+        assertFalse(poles.get(1).contains("data-part=\"FOUNDATION\""), "un poste sin cimentacion no tiene macizo");
+        assertFalse(poles.get(1).contains("data-part=\"CANTILEVER\""));
+        assertTrue(poles.get(1).contains("data-kind=\"portal\""));
+        assertTrue(poles.get(2).startsWith(" data-state=\"DONE\" opacity=\"0.45\""), "lo retirado en el origen, apagado");
+        assertTrue(poles.get(2).contains("retirado en el origen"));
+
+        // Los vanos: el que cubre un canton, con su tendido y sus pendolas; el que no, a trazos y sin ellas.
+        List<String> spans = List.of(svg.split("<g data-kind=\"span\"")).subList(1, 3);
+        assertTrue(spans.get(0).startsWith(" data-state=\"IN_PROGRESS\"><title>Vano 68-2.05 &lt;b&gt; - 68-2.10 &middot; 50 m &middot; "
+                + "Tendido: En curso (C-01)</title>"), spans.get(0));
+        assertEquals(3, spans.get(0).split("data-kind=\"dropper\"").length - 1);
+        assertTrue(spans.get(1).contains("Sin canton dado de alta"));
+        assertTrue(spans.get(1).contains("stroke-dasharray=\"5 5\""));
+        assertFalse(spans.get(1).substring(0, spans.get(1).indexOf("</g>")).contains("data-kind=\"dropper\""));
+
+        assertTrue(svg.contains("<g data-kind=\"wire-run\" data-state=\"IN_PROGRESS\""));
+        assertTrue(svg.contains("Canton C-01 &middot; KP 1000 a 2100 &middot; 1200.5 m &middot; En curso (53.35 %)\n"
+                + "Tendido de sustentador: 1200.5 de 1200.5 m (100 %)\nPendolado: 80 de 1200.5 m (6.66 %) &middot; 20 m en borrador</title>"), svg);
+        assertTrue(svg.contains(">C-01 &middot; 53.35 %</text>"));
+        assertTrue(svg.contains("<g data-kind=\"device\" data-type=\"DISCONNECTOR\" data-state=\"DONE\""));
+        assertTrue(svg.contains("<g data-kind=\"device\" data-type=\"SECTION_INSULATOR\" data-state=\"PENDING\""));
+        assertTrue(svg.contains("Falta: Aisladores de seccion y agujas"));
+        // Tres postes a distancia uniforme: el ancho sale del numero de postes, no de sus kp.
+        assertTrue(svg.contains("width=\"" + (ProductionMapDrawing.MARGIN * 2 + 2 * ProductionMapDrawing.STEP) + "\""));
+
+        assertEquals(List.of("C-01", "1000 - 2100", "1200.5 m", "53.35 %", "En curso", "Pendolado"),
+                GridKt._getFormattedRow(gridWithId("map-wire-runs-grid-7"), 0));
+        RouterLink detail = LocatorJ._get(RouterLink.class, spec -> spec.withId("map-detail-7"));
+        assertEquals(ProductionRoutes.TRACKS + "/7", detail.getHref());
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("map-refresh")));
+        verify(progressClient, times(2)).map(7L);
+
+        // Un estado que esta aplicacion no conoce se pinta como «sin nada», y dos seccionadores del mismo poste no se pisan.
+        assertEquals(ProductionMapDrawing.NONE, ProductionMapDrawing.colors(MapState.UNKNOWN));
+        assertEquals(ProductionMapDrawing.NONE, ProductionMapDrawing.colors(null));
+        assertEquals(List.of(0, 1, 0), ProductionMapDrawing.slots(List.of(
+                new TrackMapDto.Device(ELEMENT1, WorkElementType.DISCONNECTOR, "A", null, new BigDecimal("3"), ELEMENT1, true, null),
+                new TrackMapDto.Device(ELEMENT2, WorkElementType.DISCONNECTOR, "B", null, new BigDecimal("3.000"), ELEMENT1, true, null),
+                new TrackMapDto.Device(REPORT, WorkElementType.SECTION_INSULATOR, "C", null, new BigDecimal("3"), null, true, null))));
+    }
+
+    /**
+     * El paquete y la via viajan en la URL, como en mto-frontend; un mapa que no llega se dice en su sitio con
+     * «Reintentar»; elegir otra via la lleva a la URL, y otro paquete olvida la via.
+     */
+    @Test
+    void theProductionMapTakesItsPackageAndTrackFromTheUrlAndSaysWhenItCannotBeRead() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(progressClient.byTrack(4L)).thenReturn(List.of(new TrackProgressSummaryDto(7L, 4L, new BigDecimal("0.5000")),
+                new TrackProgressSummaryDto(8L, 4L, BigDecimal.ZERO)));
+        when(progressClient.byTrack(5L)).thenReturn(List.of());
+        when(progressClient.map(8L)).thenThrow(maintenanceError(500, "APP-500", "boom")).thenReturn(productionMap());
+        when(progressClient.map(7L)).thenReturn(productionMap());
+
+        UI.getCurrent().navigate(ProductionMapView.class, ProductionMapView.query(4L, 8L));
+
+        verify(progressClient).byTrack(4L);
+        verify(progressClient, never()).map(7L);
+        assertTrue(spanText("map-failure-8").startsWith("No se ha podido leer el mapa de la via"), spanText("map-failure-8"));
+        ComboBox<RefItem> executionPackage = comboWithId("map-package");
+        assertEquals(4L, executionPackage.getValue().id());
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("map-retry-8")));
+        assertTrue(mapSvg(8).contains("Mapa de produccion de VIA 2"), mapSvg(8));
+
+        // Otra via mas: las dos juntas, una debajo de otra y cada una con su patron, y las dos en la URL.
+        MultiSelectComboBox<RefItem> tracks = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("map-tracks"));
+        LocatorJ._setValue(tracks, new java.util.LinkedHashSet<>(tracks.getListDataView().getItems().toList()));
+        verify(progressClient).map(7L);
+        assertEquals(Map.of("executionPackageId", List.of("4"), "trackId", List.of("8,7")),
+                UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters());
+        assertTrue(mapSvg(7).contains("id=\"production-map-sleepers-7\"") && mapSvg(8).contains("id=\"production-map-sleepers-8\""));
+        assertEquals(1, LocatorJ._find(Span.class, spec -> spec.withId("map-legend")).size());
+
+        // «Todas las del paquete» las pone en el orden del servicio; lo que no es un id en la URL se ignora.
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("map-all")));
+        assertEquals(List.of("7,8"), UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters().get("trackId"));
+        UI.getCurrent().navigate(ProductionRoutes.MAP, QueryParameters.simple(Map.of("executionPackageId", "4", "trackId", "7,x,7")));
+        assertTrue(LocatorJ._find(Div.class, spec -> spec.withId("map-drawing-8")).isEmpty());
+        assertFalse(LocatorJ._find(Div.class, spec -> spec.withId("map-drawing-7")).isEmpty());
+
+        LocatorJ._setValue(executionPackage, executionPackage.getListDataView().getItems().filter(item -> item.id() == 5L).findFirst().orElseThrow());
+        verify(progressClient).byTrack(5L);
+        assertEquals(Map.of("executionPackageId", List.of("5")), UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters());
+        assertEquals("Todavia no hay nada que construir en este paquete: republica los perfiles en Trabajos.", spanText("map-empty"));
+        assertTrue(LocatorJ._find(Div.class, spec -> spec.withId("map-drawing-7")).isEmpty());
+        assertTrue(LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("map-tracks")).getValue().isEmpty());
+    }
+
+    /**
+     * Con una estacion se dibujan todas sus vias; «Alinear por KP» las pone a escala con el mismo origen y el mismo
+     * ancho; y una via que solo tiene cantones tambien se dibuja, por su KP. Como en mto-frontend.
+     */
+    @Test
+    void theProductionMapShowsTheTracksOfAStationTogetherAndAlignsThemByKp() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(station(2L, "ESTACION SUR", 4L)), 0, 1000));
+        when(progressClient.byTrack(4L)).thenReturn(List.of(new TrackProgressSummaryDto(7L, 4L, new BigDecimal("0.5000"))));
+        when(progressClient.byTrackOfStation(4L, 2L)).thenReturn(List.of(new TrackProgressSummaryDto(7L, 4L, new BigDecimal("0.5000")),
+                new TrackProgressSummaryDto(8L, 4L, BigDecimal.ZERO)));
+        TrackMapDto.WireRun run = productionMap().wireRuns().getFirst();
+        when(progressClient.map(7L)).thenReturn(productionMap());
+        // La via 8 no tiene postes: solo un canton, que el servicio no pudo situar sobre ningun eje.
+        when(progressClient.map(8L)).thenReturn(new TrackMapDto(8L, 4L, BigDecimal.ZERO, List.of(), List.of(), List.of(), List.of(),
+                List.of(new TrackMapDto.WireRun(PERSON1, "C-08", new BigDecimal("2000"), new BigDecimal("2150"), new BigDecimal("150"), null, null, 0,
+                        true, BigDecimal.ZERO, MapState.PENDING, run.activities()))));
+
+        UI.getCurrent().navigate(ProductionMapView.class, ProductionMapView.query(4L, List.of()));
+        assertTrue(LocatorJ._find(Div.class, spec -> spec.withId("map-drawing-8")).isEmpty());
+
+        ComboBox<RefItem> station = comboWithId("map-station");
+        LocatorJ._setValue(station, station.getListDataView().getItems().findFirst().orElseThrow());
+        verify(progressClient).byTrackOfStation(4L, 2L);
+        assertEquals(Map.of("executionPackageId", List.of("4"), "stationId", List.of("2")),
+                UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters());
+        assertEquals("Todas las de la estacion", LocatorJ._get(Button.class, spec -> spec.withId("map-all")).getText());
+        assertTrue(mapSvg(7).contains("data-axis=\"uniform\""));
+        assertTrue(mapSvg(8).contains("data-axis=\"kp\"") && mapSvg(8).contains(">C-08"), mapSvg(8));
+
+        LocatorJ._setValue(LocatorJ._get(Checkbox.class, spec -> spec.withId("map-align")), true);
+        assertEquals(List.of("kp"), UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters().get("align"));
+        assertTrue(mapSvg(7).contains("data-axis=\"kp\"") && mapSvg(8).contains("data-axis=\"kp\""));
+        // El marco comun: KP de 1000 (el canton C-01) a 2150, con el vano habitual, 50 m, a un paso.
+        ProductionMapDrawing.Frame frame = ProductionMapDrawing.Frame.of(List.of(productionMap()));
+        assertEquals(1000.0, frame.originKp());
+        assertEquals(2150.0, frame.endKp());
+        assertEquals(ProductionMapDrawing.STEP / 50.0, frame.scale(), 0.0001);
+        String width = "width=\"" + (int) Math.ceil(ProductionMapDrawing.MARGIN * 2 + 1150 * frame.scale()) + "\"";
+        assertTrue(mapSvg(7).contains(width) && mapSvg(8).contains(width), "las dos, del mismo ancho");
+        assertNull(ProductionMapDrawing.Frame.of(List.of(new TrackMapDto(1L, null, null, null, null, null, null, null))));
+    }
+
+    /** La tira de una via y el avance por via enlazan su mapa, con su paquete. */
+    @Test
+    void theStripOfATrackAndTheProgressByTrackLinkToItsMap() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(progressClient.summary(any())).thenReturn(new ProgressSummaryDto(null, null, BigDecimal.ZERO, null, null, List.of()));
+        when(progressClient.byTrack(any())).thenReturn(List.of(new TrackProgressSummaryDto(7L, 4L, new BigDecimal("0.5000"))));
+        when(progressClient.track(7L)).thenReturn(new TrackProgressDto(7L, 4L, null, List.of(), List.of(), List.of()));
+        when(progressClient.map(7L)).thenReturn(productionMap());
+
+        UI.getCurrent().navigate(ProductionRoutes.PREFIX);
+        RouterLink link = (RouterLink) GridKt._getCellComponent(gridWithId("progress-tracks-grid"), 0, "map");
+        assertTrue(link.getHref().startsWith(ProductionRoutes.MAP + "?"), link.getHref());
+        assertTrue(link.getHref().contains("executionPackageId=4") && link.getHref().contains("trackId=7"), link.getHref());
+
+        UI.getCurrent().navigate(ProductionRoutes.TRACKS + "/7");
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("track-progress-map")));
+        assertEquals(ProductionRoutes.MAP, UI.getCurrent().getActiveViewLocation().getPath());
+        assertEquals(Map.of("executionPackageId", List.of("4"), "trackId", List.of("7")),
+                UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters());
+        verify(progressClient).map(7L);
     }
 
     /** Rendimientos se consulta al pulsar, no al entrar ni con cada filtro, y unas fechas al reves no se piden: como en mto-frontend. */
@@ -13782,9 +14023,9 @@ class ViewLayerTest {
     /** Las rutas de produccion son las de mto-frontend. */
     @Test
     void theProductionRoutesAreTheOnesOfTheSpa() {
-        assertEquals(List.of("produccion", "produccion/vias", "produccion/partes", "produccion/cantones", "produccion/planificacion",
+        assertEquals(List.of("produccion", "produccion/mapa", "produccion/vias", "produccion/partes", "produccion/cantones", "produccion/planificacion",
                         "produccion/rendimientos", "produccion/actividades"),
-                List.of(ProductionRoutes.PREFIX, ProductionRoutes.TRACKS, ProductionRoutes.REPORTS, ProductionRoutes.WIRE_RUNS, ProductionRoutes.TARGETS,
+                List.of(ProductionRoutes.PREFIX, ProductionRoutes.MAP, ProductionRoutes.TRACKS, ProductionRoutes.REPORTS, ProductionRoutes.WIRE_RUNS, ProductionRoutes.TARGETS,
                         ProductionRoutes.PERFORMANCE, ProductionRoutes.ACTIVITIES));
     }
 }

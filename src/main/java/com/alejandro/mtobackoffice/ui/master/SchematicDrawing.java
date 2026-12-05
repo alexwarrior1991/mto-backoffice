@@ -102,6 +102,18 @@ public final class SchematicDrawing {
         return xOf(profiles.size() - 1) + STEP / 2.0;
     }
 
+    /** Lo que cuelga el hilo de contacto bajo el sustentador, y la flecha del sustentador en mitad del vano. */
+    static final int WIRE_DROP = 14;
+    static final int WIRE_SAG = 5;
+
+    /**
+     * Por donde pasa la catenaria en un poste: por el extremo de su primera mensula, del lado al que sale; un
+     * poste sin mensulas, por su cabeza. Es solo dibujo: la catenaria une los postes en el orden en que llegan.
+     */
+    static double wireX(ProfileNode profile, int index) {
+        return profile.cantilevers().isEmpty() ? xOf(index) : xOf(index) + armDirection(profile) * ARM_LENGTH;
+    }
+
     /** El SVG entero, listo para {@code innerHTML}. */
     public static String svg(TrackSchematicDto schematic) {
         List<ProfileNode> profiles = schematic.profiles();
@@ -112,10 +124,13 @@ public final class SchematicDrawing {
                 .append("\" viewBox=\"0 0 ").append(width).append(' ').append(HEIGHT)
                 .append("\" role=\"img\" aria-label=\"Esquema de la via ").append(esc(schematic.trackName())).append("\">");
         out.append("<style>"
-                + ".track{stroke:#263238;stroke-width:4}"
-                + ".pole{stroke:#455a64;stroke-width:3}"
-                + ".base{fill:#455a64}"
-                + ".arm{stroke:#1565c0;stroke-width:2.5;fill:none}"
+                + ".track{stroke:#495057;stroke-width:3}"
+                + ".pole{fill:#ced4da;stroke:#495057;stroke-width:1.5}"
+                + ".base{fill:#adb5bd;stroke:#495057;stroke-width:1.5}"
+                + ".messenger{stroke:#78909c;stroke-width:1.5}"
+                + ".contact{stroke:#546e7a;stroke-width:2}"
+                + ".dropper{stroke:#90a4ae;stroke-width:1}"
+                + ".arm{stroke:#1565c0;stroke-width:2.5;fill:none;stroke-linecap:round}"
                 + ".wire{fill:#1565c0}"
                 + ".code{font:600 12px sans-serif;fill:#263238;text-anchor:middle}"
                 + ".small{font:10px sans-serif;fill:#546e7a;text-anchor:middle}"
@@ -129,9 +144,29 @@ public final class SchematicDrawing {
                 + ".ins-label{font:600 10px sans-serif;fill:#c62828;text-anchor:middle}"
                 + "</style>");
         int lineStart = MARGIN / 3;
+        // La via: el carril y, debajo, el balasto con sus traviesas, como en el mapa de produccion.
+        out.append("<defs><pattern id=\"schematic-sleepers\" width=\"14\" height=\"7\" patternUnits=\"userSpaceOnUse\">"
+                + "<rect width=\"14\" height=\"7\" fill=\"#dee2e6\"/><rect x=\"4\" width=\"6\" height=\"7\" fill=\"#adb5bd\"/></pattern></defs>");
+        out.append("<rect x=\"").append(lineStart).append("\" y=\"").append(LINE_Y + 2).append("\" width=\"").append(width - 2 * lineStart)
+                .append("\" height=\"7\" fill=\"url(#schematic-sleepers)\"/>");
         line(out, "track", lineStart, LINE_Y, width - lineStart, LINE_Y);
         out.append("<text class=\"name\" x=\"").append(lineStart).append("\" y=\"").append(LINE_Y - 8).append("\">")
                 .append(esc(schematic.trackName())).append("</text>");
+        // La catenaria, de poste a poste, como en mto-frontend: el sustentador con su flecha, el hilo de contacto y sus pendolas.
+        out.append("<g data-kind=\"catenary\" fill=\"none\">");
+        for (int i = 0; i + 1 < profiles.size(); i++) {
+            double fromX = wireX(profiles.get(i), i);
+            double toX = wireX(profiles.get(i + 1), i + 1);
+            double y = POLE_TOP + 18;
+            out.append("<path class=\"messenger\" d=\"M").append(fmt(fromX)).append(' ').append(fmt(y)).append(" Q").append(fmt((fromX + toX) / 2))
+                    .append(' ').append(fmt(y + WIRE_SAG * 2)).append(' ').append(fmt(toX)).append(' ').append(fmt(y)).append("\"/>");
+            line(out, "contact", fromX, y + WIRE_DROP, toX, y + WIRE_DROP);
+            for (double fraction : new double[]{0.25, 0.5, 0.75}) {
+                double x = fromX + (toX - fromX) * fraction;
+                line(out, "dropper", x, y + WIRE_SAG * 4 * fraction * (1 - fraction), x, y + WIRE_DROP);
+            }
+        }
+        out.append("</g>");
         for (int i = 0; i < profiles.size(); i++) {
             pole(out, profiles.get(i), xOf(i));
         }
@@ -144,8 +179,10 @@ public final class SchematicDrawing {
 
     private static void pole(StringBuilder out, ProfileNode profile, double x) {
         out.append("<g id=\"pole-").append(profile.id()).append("\"><title>").append(esc(poleTitle(profile))).append("</title>");
-        line(out, "pole", x, POLE_TOP, x, LINE_Y);
-        out.append("<circle class=\"base\" cx=\"").append(fmt(x)).append("\" cy=\"").append(LINE_Y).append("\" r=\"4\"/>");
+        // El poste, como en el mapa de produccion: su macizo a ras de via y su mastil encima.
+        out.append("<rect class=\"base\" x=\"").append(fmt(x - 10)).append("\" y=\"").append(LINE_Y - 2).append("\" width=\"20\" height=\"13\" rx=\"2\"/>");
+        out.append("<rect class=\"pole\" x=\"").append(fmt(x - 3)).append("\" y=\"").append(POLE_TOP).append("\" width=\"6\" height=\"")
+                .append(LINE_Y - POLE_TOP - 2).append("\" rx=\"1\"/>");
 
         int direction = armDirection(profile);
         List<CantileverArm> arms = profile.cantilevers();

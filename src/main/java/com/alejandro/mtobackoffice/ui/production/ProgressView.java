@@ -101,6 +101,12 @@ public class ProgressView extends VerticalLayout {
         tracks.addColumn(row -> row.executionPackageId() == null ? "" : names.packageName(row.executionPackageId())).setHeader("Paquete")
                 .setKey("package").setAutoWidth(true);
         tracks.addColumn(new ComponentRenderer<>(row -> bar(row.ratio()))).setHeader("Avance").setKey("progress").setWidth("220px").setFlexGrow(0);
+        tracks.addColumn(new ComponentRenderer<>(row -> {
+            RouterLink link = new RouterLink("Ver mapa", ProductionMapView.class);
+            link.setQueryParameters(ProductionMapView.query(row.executionPackageId(), row.trackId()));
+            link.setId("progress-map-" + row.trackId());
+            return link;
+        })).setHeader("Mapa").setKey("map").setAutoWidth(true);
         tracks.setAllRowsVisible(true);
         return tracks;
     }

@@ -2,6 +2,7 @@ package com.alejandro.mtobackoffice.client.production;
 
 import com.alejandro.mtobackoffice.client.dto.production.ProgressSummaryDto;
 import com.alejandro.mtobackoffice.client.dto.production.TeamPerformanceDto;
+import com.alejandro.mtobackoffice.client.dto.production.TrackMapDto;
 import com.alejandro.mtobackoffice.client.dto.production.TrackProgressDto;
 import com.alejandro.mtobackoffice.client.dto.production.TrackProgressSummaryDto;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -27,9 +28,18 @@ public interface ProgressClient {
     @GetExchange("/progress/tracks")
     List<TrackProgressSummaryDto> byTrack(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId);
 
+    /** Las vias de una estacion (las que tienen en ella algun perfil), con su avance. */
+    @GetExchange("/progress/tracks")
+    List<TrackProgressSummaryDto> byTrackOfStation(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId,
+                                                   @RequestParam("stationId") Long stationId);
+
     /** La tira de una via: sus elementos en el orden fisico y sus cantones. */
     @GetExchange("/tracks/{trackId}/progress")
     TrackProgressDto track(@PathVariable("trackId") Long trackId);
+
+    /** El mapa de produccion de una via, ya calculado: postes por partes, vanos, equipos y cantones. */
+    @GetExchange("/tracks/{trackId}/map")
+    TrackMapDto map(@PathVariable("trackId") Long trackId);
 
     /** Los rendimientos por equipo y actividad. Las fechas llevan {@code @DateTimeFormat}: sin el saldrian con el formato de la maquina. */
     @GetExchange("/progress/teams")

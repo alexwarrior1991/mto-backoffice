@@ -58,6 +58,22 @@ public final class ProductionNames {
         return configuration == null ? new RefItem(id, idOf(id)) : configuration.packageRef(id).orElse(new RefItem(id, idOf(id)));
     }
 
+    /** Las estaciones: las de un paquete si se dice, o todas; vacio sin {@code config-read}. */
+    public List<RefItem> stations(Long packageId) {
+        if (configuration == null) {
+            return List.of();
+        }
+        return packageId == null ? configuration.stations() : configuration.stationsIn(packageId);
+    }
+
+    /** Una estacion para un desplegable: con su nombre, o con el id si no se sabe nombrar. */
+    public RefItem stationRef(Long id) {
+        if (id == null) {
+            return null;
+        }
+        return configuration == null ? new RefItem(id, idOf(id)) : configuration.stationRef(id).orElse(new RefItem(id, idOf(id)));
+    }
+
     /** Las vias: las de un paquete si se dice, o todas; vacio sin {@code config-read}. */
     public List<RefItem> tracks(Long packageId) {
         if (configuration == null) {
