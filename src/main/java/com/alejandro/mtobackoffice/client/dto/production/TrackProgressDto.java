@@ -22,6 +22,26 @@ public record TrackProgressDto(Long trackId, Long executionPackageId, BigDecimal
     public record Activity(String code, String name, WorkScope scope, WorkUnit unit, BigDecimal total, BigDecimal done, BigDecimal ratio) {
     }
 
+    /** Un parte que aparece en alguna celda de la via. */
+    public record ReportRef(UUID id, String code, LocalDate date) {
+    }
+
+    /** Los partes de las celdas de la via, cada uno una vez y el mas reciente primero: lo que se ofrece como enlace bajo las tiras. */
+    public List<ReportRef> reports() {
+        Map<UUID, ReportRef> found = new java.util.LinkedHashMap<>();
+        for (Element element : elements) {
+            for (Cell cell : element.cells().values()) {
+                if (cell != null && cell.reportId() != null) {
+                    found.putIfAbsent(cell.reportId(), new ReportRef(cell.reportId(), cell.reportCode(), cell.reportDate()));
+                }
+            }
+        }
+        return found.values().stream()
+                .sorted(java.util.Comparator.comparing(ReportRef::date, java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder()))
+                        .thenComparing(ReportRef::code, java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
+                .toList();
+    }
+
     /** Lo que hay registrado en una celda; pendiente, sin parte. */
     public record Cell(CellState state, UUID reportId, String reportCode, LocalDate reportDate) {
     }

@@ -18,11 +18,14 @@ import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.router.BeforeEnterEvent;
 import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.Route;
+import com.vaadin.flow.router.RouteParameters;
+import com.vaadin.flow.router.RouterLink;
 import com.vaadin.flow.spring.security.AuthenticationContext;
 import jakarta.annotation.security.RolesAllowed;
 
@@ -47,6 +50,7 @@ public class TrackProgressView extends VerticalLayout implements BeforeEnterObse
     private final Span summary = new Span();
     private final VerticalLayout content = new VerticalLayout();
     private String trackName = "";
+    private String trackId = "";
 
     public TrackProgressView(ProductionClients clients, AuthenticationContext authentication) {
         this.clients = clients;
@@ -56,7 +60,10 @@ public class TrackProgressView extends VerticalLayout implements BeforeEnterObse
         content.setPadding(false);
         Button back = new Button("Volver al avance", VaadinIcon.ARROW_LEFT.create(), click -> UI.getCurrent().navigate(ProgressView.class));
         back.setId("track-progress-back");
-        add(title, summary, back, content);
+        // Como en mto-frontend: se vuelve a pedir a mano, sin sondeo.
+        Button refresh = new Button("Actualizar", VaadinIcon.REFRESH.create(), click -> load(trackId));
+        refresh.setId("track-progress-refresh");
+        add(title, summary, new HorizontalLayout(back, refresh), content);
     }
 
     @Override
@@ -70,6 +77,7 @@ public class TrackProgressView extends VerticalLayout implements BeforeEnterObse
     }
 
     private void load(String id) {
+        trackId = id;
         content.removeAll();
         Screens.clearLoadFailure(this);
         try {
@@ -93,6 +101,7 @@ public class TrackProgressView extends VerticalLayout implements BeforeEnterObse
             content.add(new Span("Esta via no tiene elementos ni cantones en Produccion: republica sus perfiles desde Trabajos."));
             return;
         }
+        content.add(activities(progress));
         Span legend = new Span(LEGEND);
         legend.setId("track-progress-legend");
         content.add(legend);
@@ -108,7 +117,34 @@ public class TrackProgressView extends VerticalLayout implements BeforeEnterObse
             holder.getStyle().set("overflow-x", "auto").set("max-width", "100%");
             content.add(holder);
         }
+        List<TrackProgressDto.ReportRef> reports = progress.reports();
+        if (!reports.isEmpty()) {
+            // Una celda de la tira no se puede pulsar (es SVG volcado tal cual): sus partes, como enlaces.
+            HorizontalLayout links = new HorizontalLayout();
+            links.setId("track-progress-reports");
+            links.getStyle().set("flex-wrap", "wrap");
+            for (TrackProgressDto.ReportRef report : reports) {
+                RouterLink link = new RouterLink(ProductionFormats.join(report.code(), ProductionFormats.date(report.date())),
+                        DailyReportDetailView.class, new RouteParameters(DailyReportDetailView.REPORT_ID_PARAMETER, report.id().toString()));
+                link.setId("track-progress-report-" + report.id());
+                links.add(link);
+            }
+            content.add(new H3("Partes con avance en sus elementos"), links);
+        }
         content.add(new H3("Cantones"), wireRuns(progress));
+    }
+
+    /** El avance de la via por actividad, con las cifras del servicio. */
+    private Grid<TrackProgressDto.Activity> activities(TrackProgressDto progress) {
+        Grid<TrackProgressDto.Activity> grid = new Grid<>();
+        grid.setId("track-progress-activities-grid");
+        grid.addColumn(TrackProgressDto.Activity::name).setHeader("Actividad").setKey("activity").setAutoWidth(true);
+        grid.addColumn(activity -> ProductionFormats.doneOfTotal(activity.done(), activity.total(), activity.unit())).setHeader("Hecho")
+                .setKey("done").setAutoWidth(true);
+        grid.addColumn(activity -> ProductionFormats.percent(activity.ratio())).setHeader("Avance").setKey("progress").setAutoWidth(true);
+        grid.setItems(progress.activities());
+        grid.setAllRowsVisible(true);
+        return grid;
     }
 
     /** Los cantones con los metros de cada actividad que se mide sobre ellos: los que cuentan y, aparte, los de un borrador. */

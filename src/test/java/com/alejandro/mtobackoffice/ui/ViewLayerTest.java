@@ -13323,6 +13323,44 @@ class ViewLayerTest {
         assertTrue(svg.indexOf("68-2.05") < svg.indexOf("68-2.10"), "en el orden del servicio");
         assertEquals(List.of("C-01", "1000 - 2200.5", "1200.5 m", "640.5 m (+100 en borrador)"),
                 GridKt._getFormattedRow(gridWithId("track-progress-wire-runs-grid"), 0));
+
+        // Como en mto-frontend: el avance por actividad, los partes de sus celdas como enlaces (una celda no se
+        // puede pulsar) y «Actualizar», que lo vuelve a pedir.
+        assertEquals("Hormigonado <b>", GridKt._getFormattedRow(gridWithId("track-progress-activities-grid"), 0).get(0));
+        RouterLink report = LocatorJ._get(RouterLink.class, spec -> spec.withId("track-progress-report-" + REPORT));
+        assertEquals("PR-000042 · 03/12/2026", report.getText());
+        assertEquals(ProductionRoutes.REPORTS + "/" + REPORT, report.getHref());
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("track-progress-refresh")));
+        verify(progressClient, times(2)).track(7L);
+    }
+
+    /** Rendimientos se consulta al pulsar, no al entrar ni con cada filtro, y unas fechas al reves no se piden: como en mto-frontend. */
+    @Test
+    void thePerformanceIsAskedForWhenConsultingAndNeverWithItsDatesBackwards() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(progressClient.teams(any(), any(), any())).thenReturn(List.of(new com.alejandro.mtobackoffice.client.dto.production.TeamPerformanceDto(
+                UUID.randomUUID(), "EQ-C1", "Montaje 1", "FOUNDATION_CONCRETE", "Hormigonado de macizo", WorkUnit.UNIT, new BigDecimal("12"), 3L,
+                new BigDecimal("4"), new BigDecimal("96"), new BigDecimal("0.125"))));
+
+        UI.getCurrent().navigate(ProductionRoutes.PERFORMANCE);
+        verify(progressClient, never()).teams(any(), any(), any());
+        DatePicker from = LocatorJ._get(DatePicker.class, spec -> spec.withId("performance-from"));
+        DatePicker to = LocatorJ._get(DatePicker.class, spec -> spec.withId("performance-to"));
+        LocatorJ._setValue(from, LocalDate.of(2026, 12, 10));
+        LocatorJ._setValue(to, LocalDate.of(2026, 12, 1));
+        verify(progressClient, never()).teams(any(), any(), any());
+
+        Button consult = LocatorJ._get(Button.class, spec -> spec.withId("performance-consult"));
+        LocatorJ._click(consult);
+        verify(progressClient, never()).teams(any(), any(), any());
+        assertTrue(to.isInvalid());
+
+        LocatorJ._setValue(to, LocalDate.of(2026, 12, 31));
+        LocatorJ._click(consult);
+        verify(progressClient).teams(null, LocalDate.of(2026, 12, 10), LocalDate.of(2026, 12, 31));
+        assertFalse(to.isInvalid());
+        assertEquals("EQ-C1 · Montaje 1", GridKt._getFormattedRow(gridWithId("performance-grid"), 0).get(0));
     }
 
     /** La lista de partes se filtra en el servidor, el mas reciente primero; «Nuevo parte» solo con production-write. */
