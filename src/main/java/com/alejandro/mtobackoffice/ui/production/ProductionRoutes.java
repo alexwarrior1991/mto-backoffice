@@ -8,6 +8,10 @@ package com.alejandro.mtobackoffice.ui.production;
 public final class ProductionRoutes {
 
     public static final String PREFIX = "produccion";
+    /** El mapa de produccion; el paquete y la via viajan en la query, como en mto-frontend. */
+    public static final String MAP = PREFIX + "/mapa";
+    public static final String PACKAGE_PARAMETER = "executionPackageId";
+    public static final String TRACK_PARAMETER = "trackId";
     public static final String TRACKS = PREFIX + "/vias";
     public static final String REPORTS = PREFIX + "/partes";
     public static final String WIRE_RUNS = PREFIX + "/cantones";

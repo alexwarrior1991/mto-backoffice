@@ -5217,6 +5217,59 @@ class ClientLayerTest {
     }
 
     /**
+     * El mapa de produccion de una via se pide a su ruta y llega ya calculado: los postes con sus partes por fase
+     * (una fase nueva no rompe la lectura), los vanos (sin estado, el que no cubre ningun canton), los equipos y
+     * los cantones con sus posiciones y su carril. Un estado nuevo se lee como UNKNOWN.
+     */
+    @Test
+    void theProductionMapOfATrackIsReadAsTheServiceWorksItOut() {
+        server.expect(requestTo(PRODUCTION + "/tracks/7/map")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"trackId\":7,\"executionPackageId\":4,\"ratio\":0.4,"
+                        + "\"stages\":[{\"stage\":\"FOUNDATION\",\"ratio\":1,\"state\":\"DONE\"},"
+                        + "{\"stage\":\"COMMISSIONING\",\"ratio\":0.1,\"state\":\"BLOCKED\"}],"
+                        + "\"poles\":[{\"id\":\"" + WIRE_RUN_ID + "\",\"code\":\"68-2.05\",\"kp\":2050.000,\"enabled\":true,\"anchorage\":true,"
+                        + "\"portal\":false,\"cantilevers\":1,\"state\":\"IN_PROGRESS\",\"somethingNew\":1,\"parts\":{"
+                        + "\"FOUNDATION\":{\"state\":\"DONE\",\"total\":3,\"done\":3,\"draft\":0,\"pending\":[]},"
+                        + "\"POLE\":{\"state\":\"IN_PROGRESS\",\"total\":3,\"done\":1,\"draft\":1,\"pending\":[\"Vestido de poste\"]},"
+                        + "\"COMMISSIONING\":{\"state\":\"PENDING\",\"total\":1,\"done\":0,\"draft\":0}}},"
+                        + "{\"id\":\"" + REPORT_ID + "\",\"code\":\"68-2.10\",\"enabled\":false,\"state\":null,\"parts\":{}}],"
+                        + "\"spans\":[{\"index\":0,\"lengthM\":50.000,\"state\":null,\"wireRuns\":[]}],"
+                        + "\"devices\":[{\"id\":\"" + REPORT_ID + "\",\"type\":\"SECTION_INSULATOR\",\"code\":\"SI-3\",\"kp\":2075,\"position\":0.500,"
+                        + "\"poleId\":null,\"enabled\":true,\"part\":{\"state\":\"PENDING\",\"total\":1,\"done\":0,\"draft\":0,\"pending\":[\"Aisladores\"]}}],"
+                        + "\"wireRuns\":[{\"id\":\"" + WIRE_RUN_ID + "\",\"code\":\"C-01\",\"startKp\":1000,\"endKp\":2100,\"lengthM\":1200.5,"
+                        + "\"startPosition\":-0.500,\"endPosition\":1.000,\"lane\":2,\"enabled\":true,\"ratio\":0.5335,\"state\":\"IN_PROGRESS\","
+                        + "\"activities\":[{\"code\":\"MESSENGER_STRINGING\",\"name\":\"Tendido de sustentador\",\"done\":1200.5,\"draft\":0,"
+                        + "\"ratio\":1,\"state\":\"DONE\"},{\"code\":\"DROPPERS\",\"name\":\"Pendolado\",\"done\":80,\"draft\":20,"
+                        + "\"ratio\":0.0666,\"state\":\"IN_PROGRESS\"}]}]}", MediaType.APPLICATION_JSON));
+
+        var map = asUser(() -> progressClient.map(7L));
+
+        var stage = com.alejandro.mtobackoffice.client.dto.production.WorkStage.class;
+        var state = com.alejandro.mtobackoffice.client.dto.production.MapState.class;
+        assertEquals(Enum.valueOf(stage, "FOUNDATION"), map.stages().getFirst().stage());
+        assertEquals(Enum.valueOf(stage, "UNKNOWN"), map.stages().get(1).stage(), "una fase nueva se lee como desconocida");
+        assertEquals(Enum.valueOf(state, "UNKNOWN"), map.stages().get(1).state());
+        var pole = map.poles().getFirst();
+        assertTrue(pole.hasAnchorage());
+        assertFalse(pole.hasPortal());
+        assertEquals(Enum.valueOf(state, "DONE"), pole.part(Enum.valueOf(stage, "FOUNDATION")).state());
+        assertEquals(List.of("Vestido de poste"), pole.part(Enum.valueOf(stage, "POLE")).pending());
+        assertEquals(1, pole.part(Enum.valueOf(stage, "POLE")).draft());
+        assertNull(pole.part(Enum.valueOf(stage, "CANTILEVER")), "lo que no le aplica no esta");
+        assertEquals(3, pole.parts().size(), "la fase que no se conoce se lee, y no se pinta");
+        assertFalse(map.poles().get(1).isEnabled());
+        assertNull(map.poles().get(1).state());
+        assertNull(map.spans().getFirst().state(), "un vano que no cubre ningun canton");
+        assertEquals(0, new BigDecimal("0.5").compareTo(map.devices().getFirst().position()));
+        assertNull(map.devices().getFirst().poleId());
+        var run = map.wireRuns().getFirst();
+        assertEquals(0, new BigDecimal("-0.5").compareTo(run.startPosition()));
+        assertEquals(3, map.lanes(), "el carril mayor, mas uno");
+        assertEquals(List.of("Pendolado"), run.pending());
+        server.verify();
+    }
+
+    /**
      * El avance: el resumen y las vias con su paquete solo si se elige, la tira de una via con sus celdas y sus
      * metros, y los rendimientos con las fechas en ISO. Un estado nuevo se lee como UNKNOWN.
      */

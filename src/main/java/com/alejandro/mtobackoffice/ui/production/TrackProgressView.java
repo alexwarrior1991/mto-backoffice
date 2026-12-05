@@ -51,6 +51,7 @@ public class TrackProgressView extends VerticalLayout implements BeforeEnterObse
     private final VerticalLayout content = new VerticalLayout();
     private String trackName = "";
     private String trackId = "";
+    private Long packageId;
 
     public TrackProgressView(ProductionClients clients, AuthenticationContext authentication) {
         this.clients = clients;
@@ -63,7 +64,11 @@ public class TrackProgressView extends VerticalLayout implements BeforeEnterObse
         // Como en mto-frontend: se vuelve a pedir a mano, sin sondeo.
         Button refresh = new Button("Actualizar", VaadinIcon.REFRESH.create(), click -> load(trackId));
         refresh.setId("track-progress-refresh");
-        add(title, summary, new HorizontalLayout(back, refresh), content);
+        // El mapa de esta via, como en mto-frontend; su paquete lo pone el mapa al dibujarla.
+        Button map = new Button("Ver en el mapa", VaadinIcon.MAP_MARKER.create(), click -> mapOf(trackId)
+                .ifPresent(id -> UI.getCurrent().navigate(ProductionMapView.class, ProductionMapView.query(packageId, id))));
+        map.setId("track-progress-map");
+        add(title, summary, new HorizontalLayout(back, refresh, map), content);
     }
 
     @Override
@@ -78,6 +83,7 @@ public class TrackProgressView extends VerticalLayout implements BeforeEnterObse
 
     private void load(String id) {
         trackId = id;
+        packageId = null;
         content.removeAll();
         Screens.clearLoadFailure(this);
         try {
@@ -94,7 +100,13 @@ public class TrackProgressView extends VerticalLayout implements BeforeEnterObse
         }
     }
 
+    /** El id de la via si es un numero: una ruta con otra cosa no tiene mapa que abrir. */
+    private static java.util.Optional<Long> mapOf(String id) {
+        return id != null && id.matches("\\d{1,18}") ? java.util.Optional.of(Long.valueOf(id)) : java.util.Optional.empty();
+    }
+
     private void show(TrackProgressDto progress) {
+        packageId = progress.executionPackageId();
         summary.setText(ProductionFormats.join("Avance: " + ProductionFormats.percent(progress.ratio()),
                 progress.executionPackageId() == null ? null : "Paquete: " + names.packageName(progress.executionPackageId())));
         if (progress.elements().isEmpty() && progress.wireRuns().isEmpty()) {
