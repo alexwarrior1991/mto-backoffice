@@ -7,11 +7,13 @@ import com.alejandro.mtobackoffice.ui.MainLayout;
 import com.alejandro.mtobackoffice.ui.master.Pickers;
 import com.alejandro.mtobackoffice.ui.master.RefItem;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
+import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.datepicker.DatePicker;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.orderedlayout.FlexComponent;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
@@ -49,10 +51,10 @@ public class PerformanceView extends VerticalLayout {
         from.setClearButtonVisible(true);
         to.setId("performance-to");
         to.setClearButtonVisible(true);
-        executionPackage.addValueChangeListener(change -> refresh());
-        from.addValueChangeListener(change -> refresh());
-        to.addValueChangeListener(change -> refresh());
-        HorizontalLayout filters = new HorizontalLayout(executionPackage, from, to);
+        // Como en mto-frontend: se consulta al pulsar, no al entrar ni con cada filtro.
+        Button consult = new Button("Consultar", VaadinIcon.SEARCH.create(), click -> refresh());
+        consult.setId("performance-consult");
+        HorizontalLayout filters = new HorizontalLayout(executionPackage, from, to, consult);
         filters.setAlignItems(FlexComponent.Alignment.BASELINE);
 
         grid.setId("performance-grid");
@@ -66,9 +68,8 @@ public class PerformanceView extends VerticalLayout {
         grid.addColumn(row -> ProductionFormats.quantity(row.perPersonHour(), row.unit())).setHeader("Por hora-persona").setKey("perPersonHour")
                 .setAutoWidth(true);
         grid.setSizeFull();
-        add(new H2("Rendimientos"), filters, new Span("De los partes enviados y aprobados entre esas fechas, los dos dias incluidos."), grid);
+        add(new H2("Rendimientos"), filters, new Span("Elige las fechas y pulsa «Consultar». De los partes enviados y aprobados entre ellas, los dos dias incluidos."), grid);
         expand(grid);
-        refresh();
     }
 
     void refresh() {

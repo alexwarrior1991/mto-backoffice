@@ -1081,8 +1081,11 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   - **La tira de una vía** (`TrackProgressView`, `ProgressStripDrawing`) dibuja los elementos en el orden
     físico del servicio, una tira por tipo y una fila por actividad: hecho, en un borrador o pendiente; sin
     celda, la actividad no le aplica. **Todo texto se escapa** antes de ser SVG, como en el esquema de vía.
-    Debajo, los cantones con sus metros. Infraestructura > Vías ofrece «Avance» (`progress-<id>`) en cada fila
-    a quien tiene `production-read`.
+    Encima, el avance por actividad; debajo de las tiras, los partes de sus celdas como enlaces (una celda no se
+    puede pulsar: es SVG volcado tal cual) y los cantones con sus metros; «Actualizar» lo vuelve a pedir, sin
+    sondeo. Infraestructura > Vías ofrece «Avance» (`progress-<id>`) en cada fila a quien tiene `production-read`.
+  - **Rendimientos** (`PerformanceView`) se consulta al pulsar «Consultar», no al entrar ni con cada filtro, y
+    unas fechas al revés no se piden, como en mto-frontend.
   - **Un parte** es de un equipo de construcción, una fecha y un turno, y de un paquete de los del equipo:
     el alta solo ofrece esos, y con uno solo no hay nada que elegir. Solo un borrador se edita
     (`production-write`): sus datos (merge-patch con la versión), quién trabajó (la lista entera, horas de 0
