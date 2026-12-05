@@ -13348,15 +13348,17 @@ class ViewLayerTest {
         return new TrackMapDto(7L, 4L, new BigDecimal("0.4000"),
                 List.of(new TrackMapDto.Stage(WorkStage.FOUNDATION, BigDecimal.ONE, MapState.DONE),
                         new TrackMapDto.Stage(WorkStage.WIRING, new BigDecimal("0.5335"), MapState.IN_PROGRESS)),
-                List.of(new TrackMapDto.Pole(ELEMENT1, "68-2.05 <b>", new BigDecimal("2050.000"), true, true, false, 1, MapState.IN_PROGRESS, Map.of(
+                List.of(new TrackMapDto.Pole(ELEMENT1, "68-2.05 <b>", new BigDecimal("2050.000"), true, true, false, 2, MapState.IN_PROGRESS, Map.of(
                                 "FOUNDATION", mapPart(MapState.DONE, 3, 3, 0),
                                 "POLE", mapPart(MapState.IN_PROGRESS, 3, 1, 1, "Vestido de poste", "Puesta a tierra"),
-                                "CANTILEVER", mapPart(MapState.PENDING, 3, 0, 0, "Montaje de mensulas"),
-                                "COMMISSIONING", mapPart(MapState.UNKNOWN, 1, 0, 0))),
+                                "CANTILEVER", mapPart(MapState.IN_PROGRESS, 6, 3, 0, "Montaje de mensulas"),
+                                "COMMISSIONING", mapPart(MapState.UNKNOWN, 1, 0, 0)),
+                                List.of(new TrackMapDto.Cantilever(PERSON1, "C1 <i>", true, mapPart(MapState.DONE, 3, 3, 0)),
+                                        new TrackMapDto.Cantilever(PERSON2, "C2", true, mapPart(MapState.PENDING, 3, 0, 0, "Montaje de mensulas")))),
                         new TrackMapDto.Pole(ELEMENT2, "68-2.10", new BigDecimal("2100"), true, false, true, 0, MapState.PENDING,
-                                Map.of("POLE", mapPart(MapState.PENDING, 3, 0, 0, "Izado de poste"))),
+                                Map.of("POLE", mapPart(MapState.PENDING, 3, 0, 0, "Izado de poste")), null),
                         new TrackMapDto.Pole(PERSON1, "68-2.15", new BigDecimal("2150"), false, false, false, 0, MapState.DONE,
-                                Map.of("FOUNDATION", mapPart(MapState.DONE, 1, 1, 0)))),
+                                Map.of("FOUNDATION", mapPart(MapState.DONE, 1, 1, 0)), List.of())),
                 List.of(new TrackMapDto.Span(0, new BigDecimal("50.000"), MapState.IN_PROGRESS, List.of("C-01")),
                         new TrackMapDto.Span(1, new BigDecimal("50"), null, List.of())),
                 List.of(new TrackMapDto.Device(PERSON2, WorkElementType.DISCONNECTOR, "S-12", new BigDecimal("2050"), BigDecimal.ZERO, ELEMENT1, true,
@@ -13371,8 +13373,8 @@ class ViewLayerTest {
                                 MapState.IN_PROGRESS)))));
     }
 
-    private static String mapSvg() {
-        return LocatorJ._get(LocatorJ._get(Div.class, spec -> spec.withId("map-drawing")), Svg.class).getElement().getProperty("innerHTML");
+    private static String mapSvg(long trackId) {
+        return LocatorJ._get(LocatorJ._get(Div.class, spec -> spec.withId("map-drawing-" + trackId)), Svg.class).getElement().getProperty("innerHTML");
     }
 
     /**
@@ -13392,24 +13394,30 @@ class ViewLayerTest {
 
         verify(progressClient).byTrack(null);
         verify(progressClient).map(7L);
-        assertEquals("VIA 1 (EP 4) · Paquete: EP 4 · 3 postes · 2 vanos · 1 canton · 2 equipos", spanText("map-summary"));
-        assertEquals("Avance de la via: 40 %", spanText("map-total"));
+        assertEquals("Paquete: EP 4 · 3 postes · 2 vanos · 1 canton · 2 equipos", spanText("map-summary-7"));
+        assertEquals("Avance de la via: 40 %", spanText("map-total-7"));
         assertEquals(ProductionMapView.LEGEND, spanText("map-legend"));
-        ComboBox<RefItem> track = comboWithId("map-track");
-        assertEquals("VIA 1 (EP 4) · 50 %", track.getValue().label());
-        assertEquals(List.of(7L, 8L), track.getListDataView().getItems().map(RefItem::id).toList());
+        MultiSelectComboBox<RefItem> tracks = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("map-tracks"));
+        assertEquals(List.of("VIA 1 (EP 4) · 50 %"), tracks.getValue().stream().map(RefItem::label).toList());
+        assertEquals(List.of(7L, 8L), tracks.getListDataView().getItems().map(RefItem::id).toList());
 
-        String svg = mapSvg();
+        String svg = mapSvg(7);
+        assertFalse(svg.contains("<i>"));
         assertTrue(svg.contains("aria-label=\"Mapa de produccion de VIA 1 (EP 4)\""), svg);
         assertFalse(svg.contains("<b>"), "lo que manda el servicio se escapa antes de ser SVG");
         // Los postes, en el orden del servicio; de cada uno solo las partes que le aplican, cada una con su estado.
         List<String> poles = List.of(svg.split("<g data-kind=\"pole\"")).subList(1, 4);
         assertTrue(poles.get(0).startsWith(" data-state=\"IN_PROGRESS\" opacity=\"1\"><title>68-2.05 &lt;b&gt; &middot; KP 2050 &middot; En curso "
-                + "&middot; anclaje de catenaria &middot; 1 mensula\nCimentacion: 3 de 3\nPoste: 1 de 3 (1 en borrador). Falta: Vestido de poste, "
-                + "Puesta a tierra\nMensulas: 0 de 3. Falta: Montaje de mensulas</title>"), poles.get(0));
+                + "&middot; anclaje de catenaria &middot; 2 mensulas\nCimentacion: 3 de 3\nPoste: 1 de 3 (1 en borrador). Falta: Vestido de poste, "
+                + "Puesta a tierra\nMensulas: 3 de 6. Falta: Montaje de mensulas\nMensula C1 &lt;i&gt;: 3 de 3\n"
+                + "Mensula C2: 0 de 3. Falta: Montaje de mensulas</title>"), poles.get(0));
         assertTrue(poles.get(0).contains("data-part=\"FOUNDATION\" data-state=\"DONE\""));
         assertTrue(poles.get(0).contains("data-part=\"POLE\" data-state=\"IN_PROGRESS\""));
-        assertTrue(poles.get(0).contains("data-part=\"CANTILEVER\" data-state=\"PENDING\""));
+        // Una doble mensula: las dos, una a una y cada una con su estado, y su «×2».
+        assertTrue(poles.get(0).indexOf("data-part=\"CANTILEVER\" data-state=\"DONE\"") > 0
+                && poles.get(0).indexOf("data-part=\"CANTILEVER\" data-state=\"DONE\"") < poles.get(0).indexOf("data-part=\"CANTILEVER\" data-state=\"PENDING\""));
+        assertTrue(poles.get(0).contains("data-kind=\"cantilever-count\"") && poles.get(0).contains(">×2</text>"), poles.get(0));
+        assertFalse(poles.get(1).contains("cantilever-count"));
         assertTrue(poles.get(0).contains("data-kind=\"anchorage\""));
         assertFalse(poles.get(1).contains("data-part=\"FOUNDATION\""), "un poste sin cimentacion no tiene macizo");
         assertFalse(poles.get(1).contains("data-part=\"CANTILEVER\""));
@@ -13437,8 +13445,8 @@ class ViewLayerTest {
         assertTrue(svg.contains("width=\"" + (ProductionMapDrawing.MARGIN * 2 + 2 * ProductionMapDrawing.STEP) + "\""));
 
         assertEquals(List.of("C-01", "1000 - 2100", "1200.5 m", "53.35 %", "En curso", "Pendolado"),
-                GridKt._getFormattedRow(gridWithId("map-wire-runs-grid"), 0));
-        RouterLink detail = LocatorJ._get(RouterLink.class, spec -> spec.withId("map-detail"));
+                GridKt._getFormattedRow(gridWithId("map-wire-runs-grid-7"), 0));
+        RouterLink detail = LocatorJ._get(RouterLink.class, spec -> spec.withId("map-detail-7"));
         assertEquals(ProductionRoutes.TRACKS + "/7", detail.getHref());
         LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("map-refresh")));
         verify(progressClient, times(2)).map(7L);
@@ -13470,24 +13478,34 @@ class ViewLayerTest {
 
         verify(progressClient).byTrack(4L);
         verify(progressClient, never()).map(7L);
-        assertTrue(spanText("map-failure").startsWith("No se ha podido leer el mapa de la via"), spanText("map-failure"));
+        assertTrue(spanText("map-failure-8").startsWith("No se ha podido leer el mapa de la via"), spanText("map-failure-8"));
         ComboBox<RefItem> executionPackage = comboWithId("map-package");
         assertEquals(4L, executionPackage.getValue().id());
-        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("map-retry")));
-        assertTrue(mapSvg().contains("Mapa de produccion de VIA 2"), mapSvg());
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("map-retry-8")));
+        assertTrue(mapSvg(8).contains("Mapa de produccion de VIA 2"), mapSvg(8));
 
-        ComboBox<RefItem> track = comboWithId("map-track");
-        LocatorJ._setValue(track, track.getListDataView().getItems().filter(item -> item.id() == 7L).findFirst().orElseThrow());
+        // Otra via mas: las dos juntas, una debajo de otra y cada una con su patron, y las dos en la URL.
+        MultiSelectComboBox<RefItem> tracks = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("map-tracks"));
+        LocatorJ._setValue(tracks, new java.util.LinkedHashSet<>(tracks.getListDataView().getItems().toList()));
         verify(progressClient).map(7L);
-        assertEquals(Map.of("executionPackageId", List.of("4"), "trackId", List.of("7")),
+        assertEquals(Map.of("executionPackageId", List.of("4"), "trackId", List.of("8,7")),
                 UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters());
+        assertTrue(mapSvg(7).contains("id=\"production-map-sleepers-7\"") && mapSvg(8).contains("id=\"production-map-sleepers-8\""));
+        assertEquals(1, LocatorJ._find(Span.class, spec -> spec.withId("map-legend")).size());
+
+        // «Todas las del paquete» las pone en el orden del servicio; lo que no es un id en la URL se ignora.
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("map-all")));
+        assertEquals(List.of("7,8"), UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters().get("trackId"));
+        UI.getCurrent().navigate(ProductionRoutes.MAP, QueryParameters.simple(Map.of("executionPackageId", "4", "trackId", "7,x,7")));
+        assertTrue(LocatorJ._find(Div.class, spec -> spec.withId("map-drawing-8")).isEmpty());
+        assertFalse(LocatorJ._find(Div.class, spec -> spec.withId("map-drawing-7")).isEmpty());
 
         LocatorJ._setValue(executionPackage, executionPackage.getListDataView().getItems().filter(item -> item.id() == 5L).findFirst().orElseThrow());
         verify(progressClient).byTrack(5L);
         assertEquals(Map.of("executionPackageId", List.of("5")), UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters());
         assertEquals("Todavia no hay nada que construir en este paquete: republica los perfiles en Trabajos.", spanText("map-empty"));
-        assertTrue(LocatorJ._find(Div.class, spec -> spec.withId("map-drawing")).isEmpty());
-        assertNull(comboWithId("map-track").getValue());
+        assertTrue(LocatorJ._find(Div.class, spec -> spec.withId("map-drawing-7")).isEmpty());
+        assertTrue(LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("map-tracks")).getValue().isEmpty());
     }
 
     /** La tira de una via y el avance por via enlazan su mapa, con su paquete. */

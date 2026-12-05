@@ -1088,9 +1088,14 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
     una banda de `startPosition` a `endPosition` en su `lane`, rellena hasta su `ratio`; y los seccionadores y
     aisladores en su `position`. Toda posición es del servicio: aquí solo se pasa a píxeles, y **todo texto se
     escapa** antes de ser SVG. Un `MapState` desconocido se pinta como «sin nada». El paquete y la vía viajan en la
-    query (`?executionPackageId=&trackId=`, `ProductionMapView.query`), como en la SPA, para que «Abrir en
-    mto-frontend» lleve al mismo mapa; sin vía se dibuja la primera de `/progress/tracks`, y cambiar de paquete la
-    olvida. «Actualizar» lo vuelve a pedir, sin sondeo; un mapa que no llega se avisa y se dice en su sitio con
+    query (`?executionPackageId=4&trackId=7,8`, `ProductionMapView.query`), como en la SPA, para que «Abrir en
+    mto-frontend» lleve al mismo mapa; sin vía se dibuja la primera de `/progress/tracks`, y cambiar de paquete las
+    olvida. **Se dibujan varias vías juntas** (hasta `MAX_TRACKS`, 6; «Vias» es un `MultiSelectComboBox`, y «Todas las
+    del paquete» las pone todas), una debajo de otra y a la misma escala, para ver las contiguas de una estación o de
+    una doble vía: cada una en su sección (`map-section-<id>`), con su petición, su dibujo (y su propio id de patrón)
+    y sus cantones, y una que falla no deja sin dibujo a las demás. **Las ménsulas de un poste se pintan una a una**
+    (`cantileverParts`, `TrackMapDto.Pole.arms`): una doble o una triple, una detrás de otra con el color de cada una
+    y su «×2» o «×3»; de un servicio anterior, que solo da la suma, una sola. «Actualizar» lo vuelve a pedir, sin sondeo; un mapa que no llega se avisa y se dice en su sitio con
     «Reintentar». La tira de una vía («Ver en el mapa») y el avance por vía («Ver mapa») lo enlazan.
   - **La tira de una vía** (`TrackProgressView`, `ProgressStripDrawing`) dibuja los elementos en el orden
     físico del servicio, una tira por tipo y una fila por actividad: hecho, en un borrador o pendiente; sin

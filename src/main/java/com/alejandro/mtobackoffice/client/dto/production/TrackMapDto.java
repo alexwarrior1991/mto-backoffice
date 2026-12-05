@@ -46,10 +46,24 @@ public record TrackMapDto(Long trackId, Long executionPackageId, BigDecimal rati
      * esta aplicacion no conoce no rompe la lectura, y simplemente no se pinta.
      */
     public record Pole(UUID id, String code, BigDecimal kp, Boolean enabled, Boolean anchorage, Boolean portal, Integer cantilevers,
-                       MapState state, Map<String, Part> parts) {
+                       MapState state, Map<String, Part> parts, List<Cantilever> cantileverParts) {
 
         public Pole {
             parts = parts == null ? Map.of() : Map.copyOf(parts);
+            cantileverParts = cantileverParts == null ? List.of() : List.copyOf(cantileverParts);
+        }
+
+        /**
+         * Las mensulas que se pintan en el poste, una a una y en el orden del servicio: una doble son dos y una
+         * triple, tres, cada una con su estado. De un servicio anterior, que solo da la suma, una sola con el
+         * estado de todas.
+         */
+        public List<Cantilever> arms() {
+            if (!cantileverParts.isEmpty()) {
+                return cantileverParts;
+            }
+            Part all = part(WorkStage.CANTILEVER);
+            return all == null ? List.of() : List.of(new Cantilever(null, null, true, all));
         }
 
         /** La parte de una fase; nula si no le aplica. */
@@ -67,6 +81,14 @@ public record TrackMapDto(Long trackId, Long executionPackageId, BigDecimal rati
 
         public boolean hasPortal() {
             return Boolean.TRUE.equals(portal);
+        }
+    }
+
+    /** Una de las mensulas de un poste, con lo suyo. */
+    public record Cantilever(UUID id, String code, Boolean enabled, Part part) {
+
+        public boolean isEnabled() {
+            return !Boolean.FALSE.equals(enabled);
         }
     }
 

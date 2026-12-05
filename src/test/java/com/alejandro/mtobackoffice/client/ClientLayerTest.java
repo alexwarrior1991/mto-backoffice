@@ -5231,7 +5231,9 @@ class ClientLayerTest {
                         + "\"portal\":false,\"cantilevers\":1,\"state\":\"IN_PROGRESS\",\"somethingNew\":1,\"parts\":{"
                         + "\"FOUNDATION\":{\"state\":\"DONE\",\"total\":3,\"done\":3,\"draft\":0,\"pending\":[]},"
                         + "\"POLE\":{\"state\":\"IN_PROGRESS\",\"total\":3,\"done\":1,\"draft\":1,\"pending\":[\"Vestido de poste\"]},"
-                        + "\"COMMISSIONING\":{\"state\":\"PENDING\",\"total\":1,\"done\":0,\"draft\":0}}},"
+                        + "\"COMMISSIONING\":{\"state\":\"PENDING\",\"total\":1,\"done\":0,\"draft\":0}},"
+                        + "\"cantileverParts\":[{\"id\":\"" + REPORT_ID + "\",\"code\":\"C1\",\"enabled\":true,\"part\":{\"state\":\"DONE\","
+                        + "\"total\":3,\"done\":3,\"draft\":0}},{\"id\":\"" + WIRE_RUN_ID + "\",\"code\":\"C2\",\"part\":null}]},"
                         + "{\"id\":\"" + REPORT_ID + "\",\"code\":\"68-2.10\",\"enabled\":false,\"state\":null,\"parts\":{}}],"
                         + "\"spans\":[{\"index\":0,\"lengthM\":50.000,\"state\":null,\"wireRuns\":[]}],"
                         + "\"devices\":[{\"id\":\"" + REPORT_ID + "\",\"type\":\"SECTION_INSULATOR\",\"code\":\"SI-3\",\"kp\":2075,\"position\":0.500,"
@@ -5257,6 +5259,9 @@ class ClientLayerTest {
         assertEquals(1, pole.part(Enum.valueOf(stage, "POLE")).draft());
         assertNull(pole.part(Enum.valueOf(stage, "CANTILEVER")), "lo que no le aplica no esta");
         assertEquals(3, pole.parts().size(), "la fase que no se conoce se lee, y no se pinta");
+        assertEquals(List.of("C1", "C2"), pole.arms().stream().map(arm -> arm.code()).toList(), "una doble mensula, una a una");
+        assertEquals(Enum.valueOf(state, "DONE"), pole.arms().getFirst().part().state());
+        assertTrue(map.poles().get(1).arms().isEmpty(), "sin la clave, de un servicio anterior, y sin su parte: ninguna");
         assertFalse(map.poles().get(1).isEnabled());
         assertNull(map.poles().get(1).state());
         assertNull(map.spans().getFirst().state(), "un vano que no cubre ningun canton");

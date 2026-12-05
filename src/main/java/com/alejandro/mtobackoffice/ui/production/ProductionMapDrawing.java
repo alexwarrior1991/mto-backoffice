@@ -35,6 +35,8 @@ public final class ProductionMapDrawing {
     static final int LANE_GAP = 8;
     static final int BANDS_TOP = 26;
     static final int MAST_OFFSET = 14;
+    /** Lo que se separan, a lo largo de la via, las mensulas de un mismo poste. */
+    static final int CANTILEVER_STEP = 11;
     private static final int SAG = 6;
 
     /** El relleno y el trazo de cada estado; {@link #NONE} es un vano que no cubre ningun canton, o un estado que no se conoce. */
@@ -86,6 +88,11 @@ public final class ProductionMapDrawing {
     }
 
     public static String svg(String label, TrackMapDto map) {
+        return svg(label, map, "production-map-sleepers");
+    }
+
+    /** @param patternId el id del patron de las traviesas, unico en la pagina: varias vias se dibujan juntas */
+    public static String svg(String label, TrackMapDto map, String patternId) {
         int width = width(map);
         int height = height(map);
         int poleTop = poleTop(map);
@@ -95,7 +102,7 @@ public final class ProductionMapDrawing {
         StringBuilder svg = new StringBuilder(1024 + map.poles().size() * 1400);
         svg.append("<svg xmlns=\"http://www.w3.org/2000/svg\" role=\"img\" aria-label=\"").append(esc(label)).append("\" width=\"").append(width)
                 .append("\" height=\"").append(height).append("\" viewBox=\"0 0 ").append(width).append(' ').append(height).append("\">")
-                .append("<defs><pattern id=\"production-map-sleepers\" width=\"14\" height=\"7\" patternUnits=\"userSpaceOnUse\">")
+                .append("<defs><pattern id=\"").append(esc(patternId)).append("\" width=\"14\" height=\"7\" patternUnits=\"userSpaceOnUse\">")
                 .append("<rect width=\"14\" height=\"7\" fill=\"#dee2e6\"/><rect x=\"4\" width=\"6\" height=\"7\" fill=\"#adb5bd\"/></pattern></defs>")
                 .append("<text x=\"8\" y=\"14\" ").append(SANS).append(" font-size=\"11\" fill=\"currentColor\" opacity=\"0.6\">")
                 .append(map.wireRuns().isEmpty() ? "Sin cantones dados de alta en esta via" : "Cantones").append("</text>");
@@ -103,7 +110,7 @@ public final class ProductionMapDrawing {
             band(svg, run, messengerY);
         }
         svg.append("<rect x=\"0\" y=\"").append(groundY + 2).append("\" width=\"").append(width)
-                .append("\" height=\"7\" fill=\"url(#production-map-sleepers)\"/><line x1=\"0\" y1=\"").append(groundY).append("\" x2=\"").append(width)
+                .append("\" height=\"7\" fill=\"url(#").append(esc(patternId)).append(")\"/><line x1=\"0\" y1=\"").append(groundY).append("\" x2=\"").append(width)
                 .append("\" y2=\"").append(groundY).append("\" stroke=\"#495057\" stroke-width=\"3\"/>");
         for (TrackMapDto.Span span : map.spans()) {
             if (span.index() >= 0 && span.index() + 1 < map.poles().size()) {
@@ -183,7 +190,6 @@ public final class ProductionMapDrawing {
         double mast = x - MAST_OFFSET;
         TrackMapDto.Part foundation = pole.part(WorkStage.FOUNDATION);
         TrackMapDto.Part own = pole.part(WorkStage.POLE);
-        TrackMapDto.Part cantilever = pole.part(WorkStage.CANTILEVER);
         Colors mastColors = colors(own == null ? null : own.state());
         String mastFill = "none".equals(mastColors.fill()) ? PENDING.fill() : mastColors.fill();
         svg.append("<g data-kind=\"pole\" data-state=\"").append(stateName(pole.state())).append("\" opacity=\"").append(pole.isEnabled() ? "1" : "0.45")
@@ -207,13 +213,29 @@ public final class ProductionMapDrawing {
                     .append(MAST_OFFSET + 22).append("\" height=\"5\" rx=\"1\" fill=\"").append(mastFill).append("\" stroke=\"").append(mastColors.stroke())
                     .append("\" stroke-width=\"1.5\"/>");
         }
-        if (cantilever != null) {
-            svg.append("<g data-part=\"CANTILEVER\" data-state=\"").append(stateName(cantilever.state())).append("\" fill=\"none\" stroke=\"")
-                    .append(colors(cantilever.state()).stroke()).append("\" stroke-width=\"2.5\" stroke-linecap=\"round\"><path d=\"M").append(n(mast))
-                    .append(' ').append(messengerY + 4).append(" L").append(n(x + 3)).append(' ').append(messengerY).append("\"/><path d=\"M")
-                    .append(n(mast)).append(' ').append(contactY + 8).append(" L").append(n(x - 1)).append(' ').append(messengerY + 1)
-                    .append("\"/><path d=\"M").append(n(mast)).append(' ').append(contactY).append(" L").append(n(x + 3)).append(' ').append(contactY)
-                    .append("\"/></g>");
+        // Las mensulas de un mismo poste, una detras de otra a lo largo de la via: la primera en su eje.
+        List<TrackMapDto.Cantilever> arms = pole.arms();
+        for (int index = 0; index < arms.size(); index++) {
+            TrackMapDto.Cantilever arm = arms.get(index);
+            MapState state = arm.part() == null ? null : arm.part().state();
+            double tip = x + index * CANTILEVER_STEP;
+            svg.append("<g data-part=\"CANTILEVER\" data-state=\"").append(stateName(state)).append("\" fill=\"none\" stroke=\"")
+                    .append(colors(state).stroke()).append("\" stroke-width=\"2.5\" stroke-linecap=\"round\" opacity=\"")
+                    .append(arm.isEnabled() ? "1" : "0.45").append("\"><path d=\"M").append(n(mast))
+                    .append(' ').append(messengerY + 4).append(" L").append(n(tip + 3)).append(' ').append(messengerY).append("\"/><path d=\"M")
+                    .append(n(mast)).append(' ').append(contactY + 8).append(" L").append(n(tip - 1)).append(' ').append(messengerY + 1)
+                    .append("\"/><path d=\"M").append(n(mast)).append(' ').append(contactY).append(" L").append(n(tip + 3)).append(' ').append(contactY)
+                    .append("\"/>");
+            if (index > 0) {
+                svg.append("<circle cx=\"").append(n(tip)).append("\" cy=\"").append(messengerY).append("\" r=\"2\" fill=\"#495057\" stroke=\"none\"/>")
+                        .append("<circle cx=\"").append(n(tip)).append("\" cy=\"").append(contactY).append("\" r=\"2\" fill=\"#495057\" stroke=\"none\"/>");
+            }
+            svg.append("</g>");
+        }
+        if (arms.size() > 1) {
+            svg.append("<text data-kind=\"cantilever-count\" x=\"").append(n(x + (arms.size() - 1) * CANTILEVER_STEP + 7)).append("\" y=\"")
+                    .append(messengerY - 7).append("\" ").append(SANS).append(" font-size=\"9\" font-weight=\"600\" fill=\"currentColor\">×")
+                    .append(arms.size()).append("</text>");
         }
         svg.append("<circle cx=\"").append(n(x)).append("\" cy=\"").append(messengerY).append("\" r=\"2.5\" fill=\"#495057\"/><circle cx=\"").append(n(x))
                 .append("\" cy=\"").append(contactY).append("\" r=\"2.5\" fill=\"#495057\"/><text x=\"").append(n(x - MAST_OFFSET / 2.0)).append("\" y=\"")
@@ -291,6 +313,15 @@ public final class ProductionMapDrawing {
             String part = partText(stage.label(), pole.part(stage));
             if (!part.isEmpty()) {
                 title.append('\n').append(part);
+            }
+        }
+        // Con mas de una mensula, cada una dice lo suyo debajo de la suma.
+        if (pole.cantileverParts().size() > 1) {
+            for (TrackMapDto.Cantilever arm : pole.cantileverParts()) {
+                String part = partText(("Mensula " + (arm.code() == null ? "" : arm.code())).trim(), arm.part());
+                if (!part.isEmpty()) {
+                    title.append('\n').append(part);
+                }
             }
         }
         return title.toString();
