@@ -8,7 +8,18 @@ import java.util.UUID;
  * los dos. {@code warning} solo viene al registrarla y es un aviso, no un rechazo: la linea esta guardada.
  */
 public record ProgressEntryDto(UUID id, String activityCode, String activityName, WorkUnit unit, ElementRef element, WireRunRef wireRun,
-                               BigDecimal quantity, String notes, String warning) {
+                               BigDecimal quantity, String notes, String warning, BigDecimal fromKp, BigDecimal toKp) {
+
+    /** Sin tramo: una linea sobre un elemento, o de un servicio anterior. */
+    public ProgressEntryDto(UUID id, String activityCode, String activityName, WorkUnit unit, ElementRef element, WireRunRef wireRun,
+                            BigDecimal quantity, String notes, String warning) {
+        this(id, activityCode, activityName, unit, element, wireRun, quantity, notes, warning, null, null);
+    }
+
+    /** Si la linea dijo entre que KP se tendio. */
+    public boolean hasStretch() {
+        return fromKp != null && toKp != null;
+    }
 
     public record ElementRef(UUID id, WorkElementType type, String code, Long trackId, BigDecimal kp, Boolean enabled) {
     }

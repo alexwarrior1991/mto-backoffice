@@ -5217,6 +5217,30 @@ class ClientLayerTest {
     }
 
     /**
+     * Una linea sobre un canton viaja con su tramo entre dos KP y sin metros (los pone el servicio), y la que vuelve
+     * lo trae; una linea de un servicio anterior, sin esas claves, no tiene tramo.
+     */
+    @Test
+    void aWireRunEntryTravelsWithItsStretchBetweenTwoKp() {
+        UUID id = UUID.fromString(REPORT_ID);
+        server.expect(requestTo(PRODUCTION + "/daily-reports/" + REPORT_ID + "/entries")).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"activityCode\":\"MESSENGER_STRINGING\",\"wireRunId\":\"" + WIRE_RUN_ID + "\","
+                        + "\"fromKp\":1640.5,\"toKp\":2000}", true))
+                .andRespond(withSuccess("[{\"id\":\"" + REPORT_ID + "\",\"activityCode\":\"MESSENGER_STRINGING\",\"unit\":\"METRE\","
+                        + "\"wireRun\":{\"id\":\"" + WIRE_RUN_ID + "\",\"code\":\"C-01\",\"trackId\":7},\"quantity\":359.5,"
+                        + "\"fromKp\":1640.5,\"toKp\":2000},{\"id\":\"" + WIRE_RUN_ID + "\",\"activityCode\":\"DROPPERS\",\"quantity\":10}]",
+                        MediaType.APPLICATION_JSON));
+
+        var created = asUser(() -> dailyReportClient.addEntries(id, com.alejandro.mtobackoffice.client.dto.production.ProgressEntriesRequest
+                .onWireRun("MESSENGER_STRINGING", UUID.fromString(WIRE_RUN_ID), null, " ", new BigDecimal("1640.5"), new BigDecimal("2000"))));
+
+        assertTrue(created.getFirst().hasStretch());
+        assertEquals(0, new BigDecimal("2000").compareTo(created.getFirst().toKp()));
+        assertFalse(created.get(1).hasStretch());
+        server.verify();
+    }
+
+    /**
      * El mapa de produccion de una via se pide a su ruta y llega ya calculado: los postes con sus partes por fase
      * (una fase nueva no rompe la lectura), los vanos (sin estado, el que no cubre ningun canton), los equipos y
      * los cantones con sus posiciones y su carril. Un estado nuevo se lee como UNKNOWN.

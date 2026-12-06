@@ -21,6 +21,7 @@ import com.vaadin.flow.component.combobox.MultiSelectComboBox;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.notification.NotificationVariant;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 import com.vaadin.flow.component.textfield.BigDecimalField;
 import com.vaadin.flow.component.textfield.TextArea;
@@ -51,6 +52,9 @@ public class AddEntriesDialog extends Dialog {
     private final MultiSelectComboBox<WorkElementDto> elements = new MultiSelectComboBox<>("Elementos");
     private final ComboBox<WireRunDto> wireRun = new ComboBox<>("Canton");
     private final BigDecimalField metres = new BigDecimalField("Metros");
+    private final BigDecimalField fromKp = new BigDecimalField("Desde KP");
+    private final BigDecimalField toKp = new BigDecimalField("Hasta KP");
+    private final HorizontalLayout stretch = new HorizontalLayout(fromKp, toKp);
     private final TextArea notes = new TextArea("Notas");
 
     public AddEntriesDialog(DailyReportDto report, ProductionClients clients, ProductionNames names, Runnable saved) {
@@ -75,10 +79,18 @@ public class AddEntriesDialog extends Dialog {
         wireRun.setId("report-entry-wire-run");
         wireRun.setItemLabelGenerator(WireRunDto::code);
         wireRun.setWidthFull();
-        wireRun.addValueChangeListener(change -> wireRun.setHelperText(change.getValue() == null ? null
-                : "Longitud: " + ProductionFormats.quantity(change.getValue().lengthM(), WorkUnit.METRE)));
+        wireRun.addValueChangeListener(change -> {
+            WireRunDto chosen = change.getValue();
+            wireRun.setHelperText(chosen == null ? null : "Longitud: " + ProductionFormats.quantity(chosen.lengthM(), WorkUnit.METRE));
+            fromKp.setHelperText(chosen == null ? "En metros" : "El canton empieza en " + ProductionFormats.number(chosen.startKp()));
+            toKp.setHelperText(chosen == null ? "En metros" : "y acaba en " + ProductionFormats.number(chosen.endKp()));
+        });
+        fromKp.setId("report-entry-from-kp");
+        toKp.setId("report-entry-to-kp");
+        fromKp.setHelperText("En metros");
+        toKp.setHelperText("En metros");
         metres.setId("report-entry-metres");
-        metres.setHelperText("Los de este parte; un canton admite parciales");
+        metres.setHelperText("Los de este parte. Con el tramo entre dos KP pueden ir vacios: son su distancia");
         notes.setId("report-entry-notes");
         notes.setMaxLength(NOTES_LENGTH);
         notes.setWidthFull();
@@ -86,7 +98,7 @@ public class AddEntriesDialog extends Dialog {
         activity.addValueChangeListener(change -> offer());
         track.addValueChangeListener(change -> offer());
 
-        VerticalLayout layout = new VerticalLayout(activity, track, elements, wireRun, metres, notes);
+        VerticalLayout layout = new VerticalLayout(activity, track, elements, wireRun, stretch, metres, notes);
         layout.setPadding(false);
         add(layout);
         offer();
@@ -118,6 +130,7 @@ public class AddEntriesDialog extends Dialog {
         elements.setVisible(ready && !onWireRuns);
         wireRun.setVisible(ready && onWireRuns);
         metres.setVisible(ready && onWireRuns);
+        stretch.setVisible(ready && onWireRuns);
         if (!ready) {
             return;
         }
@@ -138,6 +151,11 @@ public class AddEntriesDialog extends Dialog {
         return activity.scope() == null ? WorkElementType.UNKNOWN : WorkElementType.of(activity.scope().name());
     }
 
+    /** Un KP de un tramo: con signo, 9 enteros y 3 decimales; vacio vale, porque el tramo es opcional. */
+    private static String kpProblem(BigDecimalField field, BigDecimal value) {
+        return value != null && Numbers.digits(9, 3).apply(value.abs(), new ValueContext(field)).isError() ? "Como mucho 9 enteros y 3 decimales" : null;
+    }
+
     private static boolean required(com.vaadin.flow.component.HasValidation field, boolean missing, String message) {
         field.setInvalid(missing);
         field.setErrorMessage(missing ? message : null);
@@ -154,15 +172,34 @@ public class AddEntriesDialog extends Dialog {
         ProgressEntriesRequest request;
         if (chosen.isMeasuredOnWireRuns()) {
             valid = required(wireRun, wireRun.getValue() == null, "El canton es obligatorio");
+            // El tramo, como en mto-frontend: los dos KP o ninguno, y distintos. Que caiga dentro del canton lo dice el servicio.
+            BigDecimal from = fromKp.getValue();
+            BigDecimal to = toKp.getValue();
+            String fromProblem = kpProblem(fromKp, from);
+            String toProblem = kpProblem(toKp, to);
+            if (fromProblem == null && toProblem == null && (from == null) != (to == null)) {
+                if (from == null) {
+                    fromProblem = "Con un KP va tambien el otro";
+                } else {
+                    toProblem = "Con un KP va tambien el otro";
+                }
+            }
+            if (fromProblem == null && toProblem == null && from != null && from.compareTo(to) == 0) {
+                toProblem = "Tiene que ser otro KP";
+            }
+            valid &= required(fromKp, fromProblem != null, fromProblem);
+            valid &= required(toKp, toProblem != null, toProblem);
+            boolean stretched = from != null && to != null && fromProblem == null && toProblem == null;
+            // Con el tramo dicho, los metros pueden ir vacios: son su distancia, y los pone el servicio.
             BigDecimal value = metres.getValue();
-            String problem = value == null ? "Los metros son obligatorios"
+            String problem = value == null ? (stretched ? null : "Los metros son obligatorios, o el tramo entre dos KP")
                     : value.signum() <= 0 ? "Tiene que ser mayor que cero"
                     : Numbers.digits(9, 3).apply(value, new ValueContext(metres)).isError() ? "Como mucho 9 enteros y 3 decimales" : null;
             valid &= required(metres, problem != null, problem);
             if (!valid) {
                 return;
             }
-            request = ProgressEntriesRequest.onWireRun(chosen.code(), wireRun.getValue().id(), value, notes.getValue());
+            request = ProgressEntriesRequest.onWireRun(chosen.code(), wireRun.getValue().id(), value, notes.getValue(), from, to);
         } else {
             if (!required(elements, elements.getValue().isEmpty(), "Elige al menos uno")) {
                 return;

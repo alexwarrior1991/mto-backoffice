@@ -13751,6 +13751,25 @@ class ViewLayerTest {
         LocatorJ._get(NotificationsKt.getNotifications().getLast(), Span.class,
                 spec -> spec.withText("Ese avance no se puede registrar. Over the length of the wire run"));
         LocatorJ._get(Button.class, spec -> spec.withId(AddEntriesDialog.SAVE_ID));
+
+        // El tramo entre dos KP, como en mto-frontend: un KP solo o los dos iguales no llaman; con el tramo, los metros
+        // pueden ir vacios y los pone el servicio.
+        BigDecimalField fromKp = LocatorJ._get(BigDecimalField.class, spec -> spec.withId("report-entry-from-kp"));
+        BigDecimalField toKp = LocatorJ._get(BigDecimalField.class, spec -> spec.withId("report-entry-to-kp"));
+        LocatorJ._setValue(metres, null);
+        LocatorJ._setValue(fromKp, new BigDecimal("1640.5"));
+        click(AddEntriesDialog.SAVE_ID);
+        assertTrue(toKp.isInvalid());
+        assertEquals("Con un KP va tambien el otro", toKp.getErrorMessage());
+        LocatorJ._setValue(toKp, new BigDecimal("1640.5"));
+        click(AddEntriesDialog.SAVE_ID);
+        assertEquals("Tiene que ser otro KP", toKp.getErrorMessage());
+        verify(dailyReportClient, times(1)).addEntries(any(), any());
+
+        LocatorJ._setValue(toKp, new BigDecimal("2000"));
+        click(AddEntriesDialog.SAVE_ID);
+        verify(dailyReportClient).addEntries(REPORT, ProgressEntriesRequest.onWireRun("MESSENGER_STRINGING", WIRE_RUN, null, "",
+                new BigDecimal("1640.5"), new BigDecimal("2000")));
     }
 
     /** Uno enviado se aprueba o se rechaza con su motivo solo con supervise y write; supervisar sin escribir no basta. */
