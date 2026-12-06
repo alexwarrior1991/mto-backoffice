@@ -5266,7 +5266,10 @@ class ClientLayerTest {
                         + "\"startPosition\":-0.500,\"endPosition\":1.000,\"lane\":2,\"enabled\":true,\"ratio\":0.5335,\"state\":\"IN_PROGRESS\","
                         + "\"activities\":[{\"code\":\"MESSENGER_STRINGING\",\"name\":\"Tendido de sustentador\",\"done\":1200.5,\"draft\":0,"
                         + "\"ratio\":1,\"state\":\"DONE\"},{\"code\":\"DROPPERS\",\"name\":\"Pendolado\",\"done\":80,\"draft\":20,"
-                        + "\"ratio\":0.0666,\"state\":\"IN_PROGRESS\"}]}]}", MediaType.APPLICATION_JSON));
+                        + "\"ratio\":0.0666,\"state\":\"IN_PROGRESS\"}],\"segments\":[{\"fromKp\":1000,\"toKp\":2050,\"startPosition\":-0.5,"
+                        + "\"endPosition\":0,\"state\":\"DONE\",\"assumed\":true},{\"fromKp\":2050,\"toKp\":2075,\"startPosition\":0,"
+                        + "\"endPosition\":0.5,\"state\":\"BLOCKED\"}]},"
+                        + "{\"id\":\"" + REPORT_ID + "\",\"code\":\"C-02\",\"lane\":0}]}", MediaType.APPLICATION_JSON));
 
         server.expect(requestTo(PRODUCTION + "/progress/tracks?executionPackageId=4&stationId=2")).andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("[{\"trackId\":7,\"executionPackageId\":4,\"ratio\":0.5}]", MediaType.APPLICATION_JSON));
@@ -5299,6 +5302,13 @@ class ClientLayerTest {
         assertEquals(0, new BigDecimal("-0.5").compareTo(run.startPosition()));
         assertEquals(3, map.lanes(), "el carril mayor, mas uno");
         assertEquals(List.of("Pendolado"), run.pending());
+        // Por donde va lo tendido: sus trozos como los da el servicio; sin la clave, de un servicio anterior, nulo.
+        assertEquals(2, run.segments().size());
+        assertTrue(run.segments().getFirst().isAssumed());
+        assertEquals(0, new BigDecimal("2050").compareTo(run.segments().getFirst().toKp()));
+        assertFalse(run.segments().get(1).isAssumed(), "sin la clave no se supone");
+        assertEquals(Enum.valueOf(state, "UNKNOWN"), run.segments().get(1).state());
+        assertNull(map.wireRuns().get(1).segments());
         server.verify();
     }
 

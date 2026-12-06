@@ -1085,7 +1085,7 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
     cada uno su macizo, su mástil y su ménsula con el color de su parte (`parts`, por el nombre de su fase; lo que
     no le aplica no se pinta, y una fase que no se conoce se lee y no se pinta); entre postes, la catenaria con el
     color del tendido de su vano (a trazos y sin péndolas si no lo cubre ningún cantón); encima, cada cantón como
-    una banda de `startPosition` a `endPosition` en su `lane`, rellena hasta su `ratio`; y los seccionadores y
+    una banda de `startPosition` a `endPosition` en su `lane`, pintada por donde va lo tendido (sus `segments`, cada trozo con su estado y mas tenue el que nadie dijo donde, `assumed`; de un servicio anterior, que no los da, rellena hasta su `ratio`); y los seccionadores y
     aisladores en su `position`. Toda posición es del servicio: aquí solo se pasa a píxeles, y **todo texto se
     escapa** antes de ser SVG. Un `MapState` desconocido se pinta como «sin nada». El paquete y la vía viajan en la
     query (`?executionPackageId=4&trackId=7,8`, `ProductionMapView.query`), como en la SPA, para que «Abrir en
