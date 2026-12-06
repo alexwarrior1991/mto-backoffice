@@ -13458,6 +13458,25 @@ class ViewLayerTest {
                 new TrackMapDto.Device(ELEMENT1, WorkElementType.DISCONNECTOR, "A", null, new BigDecimal("3"), ELEMENT1, true, null),
                 new TrackMapDto.Device(ELEMENT2, WorkElementType.DISCONNECTOR, "B", null, new BigDecimal("3.000"), ELEMENT1, true, null),
                 new TrackMapDto.Device(REPORT, WorkElementType.SECTION_INSULATOR, "C", null, new BigDecimal("3"), null, true, null))));
+
+        // La banda de un canton se pinta por donde va lo tendido, si el servicio lo dice: un trozo por tramo, con su
+        // estado, y mas tenue el que nadie dijo donde. Sin trozos (un servicio anterior), por su avance, como arriba.
+        assertFalse(svg.contains("data-kind=\"wire-run-segment\""));
+        TrackMapDto base = productionMap();
+        TrackMapDto.WireRun run = base.wireRuns().getFirst();
+        TrackMapDto located = new TrackMapDto(7L, 4L, base.ratio(), base.stages(), base.poles(), base.spans(), base.devices(),
+                List.of(new TrackMapDto.WireRun(run.id(), run.code(), run.startKp(), run.endKp(), run.lengthM(), run.startPosition(), run.endPosition(),
+                        run.lane(), run.enabled(), run.ratio(), run.state(), run.activities(), List.of(
+                        new TrackMapDto.Segment(new BigDecimal("1000"), new BigDecimal("2050"), new BigDecimal("-0.5"), BigDecimal.ZERO, MapState.DONE, true),
+                        new TrackMapDto.Segment(new BigDecimal("2050"), new BigDecimal("2075"), BigDecimal.ZERO, new BigDecimal("0.5"),
+                                MapState.IN_PROGRESS, false)))));
+        String pieces = ProductionMapDrawing.svg("Mapa", located);
+        assertEquals(2, pieces.split("data-kind=\"wire-run-segment\"").length - 1);
+        assertTrue(pieces.contains("<rect data-kind=\"wire-run-segment\" data-state=\"DONE\" data-assumed=\"true\" x=\""
+                + (ProductionMapDrawing.MARGIN - ProductionMapDrawing.STEP / 2)), pieces);
+        assertTrue(pieces.contains("data-state=\"IN_PROGRESS\" data-assumed=\"false\" x=\"" + ProductionMapDrawing.MARGIN + "\""), pieces);
+        assertTrue(pieces.contains("opacity=\"0.55\""));
+        assertTrue(pieces.contains("KP 1000 a 2050: hecho &middot; sin tramo dicho, se supone desde el inicio"), pieces);
     }
 
     /**

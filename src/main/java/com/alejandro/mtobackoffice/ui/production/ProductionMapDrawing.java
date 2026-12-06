@@ -146,6 +146,15 @@ public final class ProductionMapDrawing {
             return run.startPosition() == null || run.endPosition() == null ? null : new double[]{x(run.startPosition()), x(run.endPosition())};
         }
 
+        /** Los dos extremos de un trozo tendido de un canton; nulo si no se puede situar. */
+        double[] segment(TrackMapDto.Segment segment) {
+            if (frame != null) {
+                return segment.fromKp() == null || segment.toKp() == null ? null : new double[]{frame.x(segment.fromKp()), frame.x(segment.toKp())};
+            }
+            return segment.startPosition() == null || segment.endPosition() == null ? null
+                    : new double[]{x(segment.startPosition()), x(segment.endPosition())};
+        }
+
         /** Donde va un equipo: en su poste, o donde cae suelto sobre el eje; nulo si no se puede situar. */
         Double device(TrackMapDto.Device device, List<TrackMapDto.Pole> poles) {
             if (device.poleId() != null) {
@@ -210,7 +219,7 @@ public final class ProductionMapDrawing {
                 .append("<text x=\"8\" y=\"14\" ").append(SANS).append(" font-size=\"11\" fill=\"currentColor\" opacity=\"0.6\">")
                 .append(map.wireRuns().isEmpty() ? "Sin cantones dados de alta en esta via" : "Cantones").append("</text>");
         for (TrackMapDto.WireRun run : map.wireRuns()) {
-            band(svg, run, axis.band(run), messengerY);
+            band(svg, run, axis.band(run), messengerY, axis);
         }
         svg.append("<rect x=\"0\" y=\"").append(groundY + 2).append("\" width=\"").append(width)
                 .append("\" height=\"7\" fill=\"url(#").append(esc(patternId)).append(")\"/><line x1=\"0\" y1=\"").append(groundY).append("\" x2=\"").append(width)
@@ -237,7 +246,7 @@ public final class ProductionMapDrawing {
         return svg.append("</svg>").toString();
     }
 
-    private static void band(StringBuilder svg, TrackMapDto.WireRun run, double[] ends, int messengerY) {
+    private static void band(StringBuilder svg, TrackMapDto.WireRun run, double[] ends, int messengerY, Axis axis) {
         if (ends == null) {
             return;
         }
@@ -254,9 +263,28 @@ public final class ProductionMapDrawing {
         }
         svg.append("<rect x=\"").append(n(from)).append("\" y=\"").append(y).append("\" width=\"").append(n(bandWidth)).append("\" height=\"")
                 .append(LANE_HEIGHT).append("\" rx=\"6\" fill=\"#f1f3f5\" stroke=\"").append(colors.stroke()).append("\" stroke-width=\"1.5\"/>");
-        if (filled > 0) {
-            svg.append("<rect x=\"").append(n(from)).append("\" y=\"").append(y).append("\" width=\"").append(n(filled)).append("\" height=\"")
-                    .append(LANE_HEIGHT).append("\" rx=\"6\" fill=\"").append(colors.fill()).append("\"/>");
+        if (run.segments() == null) {
+            // Un servicio anterior no dice por donde va lo tendido: desde el inicio, por su avance.
+            if (filled > 0) {
+                svg.append("<rect x=\"").append(n(from)).append("\" y=\"").append(y).append("\" width=\"").append(n(filled)).append("\" height=\"")
+                        .append(LANE_HEIGHT).append("\" rx=\"6\" fill=\"").append(colors.fill()).append("\"/>");
+            }
+        } else {
+            for (TrackMapDto.Segment segment : run.segments()) {
+                double[] piece = axis.segment(segment);
+                if (piece == null) {
+                    continue;
+                }
+                // Recortado a la banda: un trozo nunca se sale de su canton.
+                double low = Math.max(Math.min(piece[0], piece[1]), from);
+                double high = Math.min(Math.max(piece[0], piece[1]), from + bandWidth);
+                if (high > low) {
+                    svg.append("<rect data-kind=\"wire-run-segment\" data-state=\"").append(stateName(segment.state())).append("\" data-assumed=\"")
+                            .append(segment.isAssumed()).append("\" x=\"").append(n(low)).append("\" y=\"").append(y + 1).append("\" width=\"")
+                            .append(n(high - low)).append("\" height=\"").append(LANE_HEIGHT - 2).append("\" fill=\"")
+                            .append(colors(segment.state()).fill()).append("\" opacity=\"").append(segment.isAssumed() ? "0.55" : "1").append("\"/>");
+                }
+            }
         }
         String text = bandWidth < 96 ? run.code() : ProductionFormats.join(run.code(), ProductionFormats.percent(run.ratio()));
         svg.append("<text x=\"").append(n(from + bandWidth / 2)).append("\" y=\"").append(y + 15).append("\" ").append(SANS)
@@ -466,6 +494,13 @@ public final class ProductionMapDrawing {
                     .append(ProductionFormats.percent(activity.ratio())).append(')');
             if (activity.draft() != null && activity.draft().signum() > 0) {
                 title.append(" · ").append(ProductionFormats.quantity(activity.draft(), WorkUnit.METRE)).append(" en borrador");
+            }
+        }
+        if (run.segments() != null) {
+            for (TrackMapDto.Segment segment : run.segments()) {
+                title.append('\n').append(ProductionFormats.join("KP " + ProductionFormats.number(segment.fromKp()) + " a "
+                        + ProductionFormats.number(segment.toKp()) + ": " + (segment.state() == null ? "" : segment.state().label().toLowerCase()),
+                        segment.isAssumed() ? "sin tramo dicho, se supone desde el inicio" : null));
             }
         }
         return title.toString();

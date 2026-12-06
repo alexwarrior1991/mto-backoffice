@@ -108,12 +108,36 @@ public record TrackMapDto(Long trackId, Long executionPackageId, BigDecimal rati
         }
     }
 
-    /** Un canton: de donde a donde va sobre el eje, su carril, su avance ponderado y sus actividades de tendido. */
+    /**
+     * Un trozo de un canton con algo tendido: de que KP a que KP y entre que posiciones del eje, como esta, y si se
+     * supone porque nadie dijo donde ({@code assumed}).
+     */
+    public record Segment(BigDecimal fromKp, BigDecimal toKp, BigDecimal startPosition, BigDecimal endPosition, MapState state,
+                          Boolean assumed) {
+
+        public boolean isAssumed() {
+            return Boolean.TRUE.equals(assumed);
+        }
+    }
+
+    /**
+     * Un canton: de donde a donde va sobre el eje, su carril, su avance ponderado, sus actividades de tendido y,
+     * en {@code segments}, por donde va lo tendido.
+     */
     public record WireRun(UUID id, String code, BigDecimal startKp, BigDecimal endKp, BigDecimal lengthM, BigDecimal startPosition,
-                          BigDecimal endPosition, int lane, Boolean enabled, BigDecimal ratio, MapState state, List<WireActivity> activities) {
+                          BigDecimal endPosition, int lane, Boolean enabled, BigDecimal ratio, MapState state, List<WireActivity> activities,
+                          List<Segment> segments) {
 
         public WireRun {
             activities = activities == null ? List.of() : List.copyOf(activities);
+            // Nulo es «el servicio no lo dice» (uno anterior): la banda se rellena entonces por su avance.
+            segments = segments == null ? null : List.copyOf(segments);
+        }
+
+        /** Un canton de un servicio que no dice por donde va lo tendido. */
+        public WireRun(UUID id, String code, BigDecimal startKp, BigDecimal endKp, BigDecimal lengthM, BigDecimal startPosition,
+                       BigDecimal endPosition, int lane, Boolean enabled, BigDecimal ratio, MapState state, List<WireActivity> activities) {
+            this(id, code, startKp, endKp, lengthM, startPosition, endPosition, lane, enabled, ratio, state, activities, null);
         }
 
         public boolean isEnabled() {
