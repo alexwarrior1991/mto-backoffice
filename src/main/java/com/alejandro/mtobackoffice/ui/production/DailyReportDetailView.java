@@ -175,7 +175,8 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
             return (element.type() == null ? "" : element.type().label() + " ") + element.code() + kp
                     + (Boolean.FALSE.equals(element.enabled()) ? " (retirado)" : "");
         }
-        return "Canton " + entry.targetCode();
+        return ProductionFormats.join("Canton " + entry.targetCode(), entry.hasStretch()
+                ? "KP " + ProductionFormats.number(entry.fromKp()) + " a " + ProductionFormats.number(entry.toKp()) : null);
     }
 
     private void paint(DailyReportDto loaded) {

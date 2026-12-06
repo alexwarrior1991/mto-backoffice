@@ -1119,7 +1119,11 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
     relee. Lo que el estado no admite es el 409 `RPT-001`, y un parte de un equipo ajeno, el 403 `SCP-403`.
   - **Registrar avance** (`AddEntriesDialog`) elige una actividad activa y una vía del paquete del parte, y
     según sobre qué se mide, varios elementos de una vez (una unidad cada uno) o unos metros de un cantón
-    (mayores que cero, 9 enteros y 3 decimales). Que ya esté hecho, que no le aplique o que pase de la
+    (mayores que cero, 9 enteros y 3 decimales). Sobre un cantón se puede decir además **entre qué KP se tendió**
+    («Desde KP» y «Hasta KP», `fromKp`/`toKp`, opcionales), como en mto-frontend: los dos o ninguno, con signo y
+    distintos, y con el tramo dicho los metros pueden ir vacíos, que los pone el servicio (son su distancia). Que
+    caiga dentro del cantón lo dice el servicio. La línea lo enseña («Canton C-01 · KP … a …»), y con ello el mapa
+    pinta cada vano con lo que de verdad tiene tendido. Que ya esté hecho, que no le aplique o que pase de la
     longitud lo dice el servicio (409 `PRG-001`), con el diálogo abierto. El orden de montaje avisa y no
     bloquea: la línea se guarda y su `warning` se notifica aparte. Quitar una línea es `production-write`.
   - **El material gastado** se apunta en el borrador (`AddMaterialDialog`, con `stock-read` para buscar el
