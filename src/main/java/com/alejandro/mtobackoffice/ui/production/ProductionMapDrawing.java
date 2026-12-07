@@ -2,6 +2,7 @@ package com.alejandro.mtobackoffice.ui.production;
 
 import com.alejandro.mtobackoffice.client.dto.production.MapState;
 import com.alejandro.mtobackoffice.client.dto.production.TrackMapDto;
+import com.alejandro.mtobackoffice.client.dto.production.WireSystem;
 import com.alejandro.mtobackoffice.client.dto.production.WorkElementType;
 import com.alejandro.mtobackoffice.client.dto.production.WorkStage;
 import com.alejandro.mtobackoffice.client.dto.production.WorkUnit;
@@ -296,13 +297,26 @@ public final class ProductionMapDrawing {
         boolean none = span.state() == null;
         Colors colors = colors(span.state());
         String dash = none ? " stroke-dasharray=\"5 5\"" : "";
-        svg.append("<g data-kind=\"span\" data-state=\"").append(stateName(span.state())).append("\"><title>").append(esc(spanTitle(span, from, to)))
-                .append("</title><path d=\"M").append(n(fromX)).append(' ').append(messengerY).append(" Q").append(n((fromX + toX) / 2)).append(' ')
-                .append(messengerY + SAG * 2).append(' ').append(n(toX)).append(' ').append(messengerY).append("\" fill=\"none\" stroke=\"")
-                .append(colors.stroke()).append("\" stroke-width=\"2\"").append(dash).append("/><line x1=\"").append(n(fromX)).append("\" y1=\"")
-                .append(contactY).append("\" x2=\"").append(n(toX)).append("\" y2=\"").append(contactY).append("\" stroke=\"").append(colors.stroke())
-                .append("\" stroke-width=\"2.5\"").append(dash).append("/>");
-        if (!none) {
+        // La catenaria como es: la rigida es una barra, la tranviaria no lleva sustentador ni pendolas.
+        boolean rigid = span.system() == WireSystem.RIGID;
+        boolean flexible = !rigid && span.system() != WireSystem.TRAMWAY;
+        svg.append("<g data-kind=\"span\" data-state=\"").append(stateName(span.state())).append("\" data-system=\"")
+                .append(span.system() == null ? "" : span.system().name()).append("\"><title>").append(esc(spanTitle(span, from, to))).append("</title>");
+        if (flexible) {
+            svg.append("<path d=\"M").append(n(fromX)).append(' ').append(messengerY).append(" Q").append(n((fromX + toX) / 2)).append(' ')
+                    .append(messengerY + SAG * 2).append(' ').append(n(toX)).append(' ').append(messengerY).append("\" fill=\"none\" stroke=\"")
+                    .append(colors.stroke()).append("\" stroke-width=\"2\"").append(dash).append("/>");
+        }
+        if (rigid) {
+            svg.append("<rect data-kind=\"rigid-bar\" x=\"").append(n(Math.min(fromX, toX))).append("\" y=\"").append(contactY - 5).append("\" width=\"")
+                    .append(n(Math.abs(toX - fromX))).append("\" height=\"7\" rx=\"1.5\" fill=\"")
+                    .append("none".equals(colors.fill()) ? PENDING.fill() : colors.fill()).append("\" stroke=\"").append(colors.stroke())
+                    .append("\" stroke-width=\"1.5\"/>");
+        } else {
+            svg.append("<line x1=\"").append(n(fromX)).append("\" y1=\"").append(contactY).append("\" x2=\"").append(n(toX)).append("\" y2=\"")
+                    .append(contactY).append("\" stroke=\"").append(colors.stroke()).append("\" stroke-width=\"2.5\"").append(dash).append("/>");
+        }
+        if (!none && flexible) {
             // Las pendolas: a un cuarto, a la mitad y a tres cuartos, desde la altura del sustentador en ese punto de su curva.
             for (double fraction : new double[]{0.25, 0.5, 0.75}) {
                 double dropperX = fromX + (toX - fromX) * fraction;
@@ -329,6 +343,26 @@ public final class ProductionMapDrawing {
         TrackMapDto.Part own = pole.part(WorkStage.POLE);
         Colors mastColors = colors(own == null ? null : own.state());
         String mastFill = "none".equals(mastColors.fill()) ? PENDING.fill() : mastColors.fill();
+        if (pole.isRigid()) {
+            // Un soporte de catenaria rigida cuelga del techo del tunel: ni poste ni mensula.
+            svg.append("<g data-kind=\"pole\" data-rigid=\"true\" data-state=\"").append(stateName(pole.state())).append("\" opacity=\"")
+                    .append(pole.isEnabled() ? "1" : "0.45").append("\"><title>").append(esc(poleTitle(pole))).append("</title><rect x=\"")
+                    .append(n(x - 16)).append("\" y=\"").append(poleTop - 4).append("\" width=\"32\" height=\"5\" rx=\"1\" fill=\"#adb5bd\"/>")
+                    .append("<rect data-part=\"POLE\" data-state=\"").append(stateName(own == null ? null : own.state())).append("\" x=\"")
+                    .append(n(x - 3)).append("\" y=\"").append(poleTop + 1).append("\" width=\"6\" height=\"").append(contactY - poleTop - 6)
+                    .append("\" rx=\"1\" fill=\"").append(mastFill).append("\" stroke=\"").append(mastColors.stroke()).append("\" stroke-width=\"1.5\"/>");
+            if (labelled) {
+                svg.append("<text x=\"").append(n(x)).append("\" y=\"").append(groundY + 30).append("\" ").append(SANS)
+                        .append(" font-size=\"11\" font-weight=\"600\" fill=\"currentColor\" text-anchor=\"middle\">").append(esc(pole.code())).append("</text>");
+            }
+            if (labelled && pole.kp() != null) {
+                svg.append("<text x=\"").append(n(x)).append("\" y=\"").append(groundY + 44)
+                        .append("\" font-family=\"monospace\" font-size=\"10\" fill=\"currentColor\" opacity=\"0.75\" text-anchor=\"middle\">")
+                        .append(esc(ProductionFormats.number(pole.kp()))).append("</text>");
+            }
+            svg.append("</g>");
+            return;
+        }
         svg.append("<g data-kind=\"pole\" data-state=\"").append(stateName(pole.state())).append("\" opacity=\"").append(pole.isEnabled() ? "1" : "0.45")
                 .append("\"><title>").append(esc(poleTitle(pole))).append("</title>");
         if (pole.hasAnchorage()) {
@@ -446,7 +480,8 @@ public final class ProductionMapDrawing {
     static String poleTitle(TrackMapDto.Pole pole) {
         int cantilevers = pole.cantilevers() == null ? 0 : pole.cantilevers();
         StringBuilder title = new StringBuilder(ProductionFormats.join(pole.code(), pole.kp() == null ? null : "KP " + ProductionFormats.number(pole.kp()),
-                pole.state() == null ? "Nada que hacer" : pole.state().label(), pole.hasAnchorage() ? "anclaje de catenaria" : null,
+                pole.state() == null ? "Nada que hacer" : pole.state().label(), pole.isRigid() ? "soporte de catenaria rigida" : null,
+                pole.hasAnchorage() ? "anclaje de catenaria" : null,
                 pole.hasPortal() ? "portico" : null, cantilevers == 0 ? null : cantilevers == 1 ? "1 mensula" : cantilevers + " mensulas",
                 pole.isEnabled() ? null : "retirado en el origen"));
         for (WorkStage stage : POLE_STAGES) {
@@ -470,6 +505,8 @@ public final class ProductionMapDrawing {
     static String spanTitle(TrackMapDto.Span span, TrackMapDto.Pole from, TrackMapDto.Pole to) {
         return ProductionFormats.join("Vano " + from.code() + " - " + to.code(),
                 span.lengthM() == null ? null : ProductionFormats.quantity(span.lengthM(), WorkUnit.METRE),
+                // La catenaria flexible es la de siempre y no se dice; la rigida y la tranviaria, si.
+                span.system() == null || span.system() == WireSystem.FLEXIBLE ? null : span.system().label(),
                 span.state() == null ? "Sin canton dado de alta" : "Tendido: " + span.state().label() + " (" + String.join(", ", span.wireRuns()) + ")");
     }
 
@@ -482,8 +519,8 @@ public final class ProductionMapDrawing {
         return part.isEmpty() ? head : head + "\n" + part;
     }
 
-    static String wireRunTitle(TrackMapDto.WireRun run) {
-        StringBuilder title = new StringBuilder(ProductionFormats.join("Canton " + run.code(),
+    public static String wireRunTitle(TrackMapDto.WireRun run) {
+        StringBuilder title = new StringBuilder(ProductionFormats.join("Canton " + run.code(), run.systemLabel(),
                 "KP " + ProductionFormats.number(run.startKp()) + " a " + ProductionFormats.number(run.endKp()),
                 ProductionFormats.quantity(run.lengthM(), WorkUnit.METRE),
                 run.state() == null ? null : run.state().label() + " (" + ProductionFormats.percent(run.ratio()) + ")",

@@ -71,7 +71,7 @@ public class ActivitiesView extends VerticalLayout {
         grid.addColumn(activity -> activity.scope() == null ? "" : activity.scope().label()).setHeader("Se mide sobre").setKey("scope")
                 .setAutoWidth(true);
         grid.addColumn(activity -> activity.unit() == null ? "" : activity.unit().label()).setHeader("Unidad").setKey("unit").setAutoWidth(true);
-        grid.addColumn(activity -> activity.applicability() == null ? "" : activity.applicability().label()).setHeader("Aplica a")
+        grid.addColumn(ActivityDto::appliesToLabel).setHeader("Aplica a")
                 .setKey("applicability").setAutoWidth(true);
         grid.addColumn(activity -> ProductionFormats.number(activity.weight())).setHeader("Peso").setKey("weight").setAutoWidth(true);
         grid.addColumn(activity -> activity.isActive() ? "Activa" : "Inactiva").setHeader("Estado").setKey("active").setAutoWidth(true);

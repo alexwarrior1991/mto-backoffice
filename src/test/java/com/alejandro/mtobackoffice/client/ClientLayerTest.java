@@ -5252,14 +5252,14 @@ class ClientLayerTest {
                         + "\"stages\":[{\"stage\":\"FOUNDATION\",\"ratio\":1,\"state\":\"DONE\"},"
                         + "{\"stage\":\"COMMISSIONING\",\"ratio\":0.1,\"state\":\"BLOCKED\"}],"
                         + "\"poles\":[{\"id\":\"" + WIRE_RUN_ID + "\",\"code\":\"68-2.05\",\"kp\":2050.000,\"enabled\":true,\"anchorage\":true,"
-                        + "\"portal\":false,\"cantilevers\":1,\"state\":\"IN_PROGRESS\",\"somethingNew\":1,\"parts\":{"
+                        + "\"portal\":false,\"cantilevers\":1,\"state\":\"IN_PROGRESS\",\"somethingNew\":1,\"rigid\":true,\"parts\":{"
                         + "\"FOUNDATION\":{\"state\":\"DONE\",\"total\":3,\"done\":3,\"draft\":0,\"pending\":[]},"
                         + "\"POLE\":{\"state\":\"IN_PROGRESS\",\"total\":3,\"done\":1,\"draft\":1,\"pending\":[\"Vestido de poste\"]},"
                         + "\"COMMISSIONING\":{\"state\":\"PENDING\",\"total\":1,\"done\":0,\"draft\":0}},"
                         + "\"cantileverParts\":[{\"id\":\"" + REPORT_ID + "\",\"code\":\"C1\",\"enabled\":true,\"part\":{\"state\":\"DONE\","
                         + "\"total\":3,\"done\":3,\"draft\":0}},{\"id\":\"" + WIRE_RUN_ID + "\",\"code\":\"C2\",\"part\":null}]},"
                         + "{\"id\":\"" + REPORT_ID + "\",\"code\":\"68-2.10\",\"enabled\":false,\"state\":null,\"parts\":{}}],"
-                        + "\"spans\":[{\"index\":0,\"lengthM\":50.000,\"state\":null,\"wireRuns\":[]}],"
+                        + "\"spans\":[{\"index\":0,\"lengthM\":50.000,\"state\":null,\"wireRuns\":[],\"system\":\"RIGID\"}],"
                         + "\"devices\":[{\"id\":\"" + REPORT_ID + "\",\"type\":\"SECTION_INSULATOR\",\"code\":\"SI-3\",\"kp\":2075,\"position\":0.500,"
                         + "\"poleId\":null,\"enabled\":true,\"part\":{\"state\":\"PENDING\",\"total\":1,\"done\":0,\"draft\":0,\"pending\":[\"Aisladores\"]}}],"
                         + "\"wireRuns\":[{\"id\":\"" + WIRE_RUN_ID + "\",\"code\":\"C-01\",\"startKp\":1000,\"endKp\":2100,\"lengthM\":1200.5,"
@@ -5296,6 +5296,10 @@ class ClientLayerTest {
         assertFalse(map.poles().get(1).isEnabled());
         assertNull(map.poles().get(1).state());
         assertNull(map.spans().getFirst().state(), "un vano que no cubre ningun canton");
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.WireSystem.RIGID, map.spans().getFirst().system());
+        assertTrue(pole.isRigid());
+        assertFalse(map.poles().get(1).isRigid(), "sin la clave, de un servicio anterior, un poste de siempre");
+        assertNull(map.wireRuns().getFirst().system());
         assertEquals(0, new BigDecimal("0.5").compareTo(map.devices().getFirst().position()));
         assertNull(map.devices().getFirst().poleId());
         var run = map.wireRuns().getFirst();
@@ -5548,6 +5552,52 @@ class ClientLayerTest {
      * y el catalogo: una actividad por su codigo, un objetivo por paquete y actividad, y los equipos y los
      * elementos de una via, de lectura.
      */
+    @Test
+    void aWireRunAndAnActivityTravelWithTheirCatenarySystems() {
+        org.springframework.test.json.JsonCompareMode strict = org.springframework.test.json.JsonCompareMode.STRICT;
+        var system = com.alejandro.mtobackoffice.client.dto.production.WireSystem.class;
+        String runs = PRODUCTION + "/wire-runs";
+        String rigid = "{\"id\":\"" + WIRE_RUN_ID + "\",\"code\":\"PAC-01\",\"trackId\":7,\"startKp\":1000,\"endKp\":1400,\"lengthM\":400,"
+                + "\"system\":\"RIGID\",\"enabled\":true,\"version\":2}";
+        server.expect(requestTo(runs + "?trackId=7&enabled=true&page=0&size=200&sort=trackId%2Casc&sort=startKp%2Casc&sort=id%2Casc"))
+                .andExpect(method(HttpMethod.GET)).andRespond(withSuccess(stockPage(rigid + ",{\"code\":\"C-01\",\"trackId\":7},"
+                        + "{\"code\":\"X-01\",\"system\":\"MAGLEV\"}", 0, 200, 3), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(runs)).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"code\":\"RET-01\",\"trackId\":7,\"startKp\":1000,\"endKp\":2800,\"system\":\"RETURN\"}", strict))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON).body(rigid));
+        server.expect(requestTo(runs + "/" + WIRE_RUN_ID)).andExpect(method(HttpMethod.PATCH))
+                .andExpect(content().json("{\"system\":\"TRAMWAY\",\"version\":2}", strict))
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"status\":409,\"error\":\"Conflict\",\"message\":\"The system of a wire run with progress cannot change\","
+                                + "\"errorCode\":\"PRG-001\"}"));
+        server.expect(requestTo(PRODUCTION + "/activities")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"code\":\"RIGID_BAR_ASSEMBLY\",\"scope\":\"WIRE_RUN\",\"applicability\":\"ALL\",\"wireSystems\":[\"RIGID\"]},"
+                        + "{\"code\":\"RIGID_SUPPORT\",\"scope\":\"PROFILE\",\"applicability\":\"RIGID\",\"wireSystems\":null},"
+                        + "{\"code\":\"POLE_ERECTION\",\"scope\":\"PROFILE\",\"applicability\":\"CONVENTIONAL\"}]", MediaType.APPLICATION_JSON));
+
+        var found = asUser(() -> wireRunClient.enabledOnTrack(7L));
+        asUser(() -> wireRunClient.create(new com.alejandro.mtobackoffice.client.dto.production.WireRunRequest("RET-01", 7L, new BigDecimal("1000"),
+                new BigDecimal("2800"), null, null, Enum.valueOf(system, "RETURN"))));
+        var refused = assertThrows(com.alejandro.mtobackoffice.client.error.ConflictApiException.class, () -> asUser(() -> wireRunClient.update(
+                UUID.fromString(WIRE_RUN_ID), MergePatch.of(new com.alejandro.mtobackoffice.client.dto.production.WireRunUpdateRequest(
+                        null, null, null, null, null, null, Enum.valueOf(system, "TRAMWAY")), 2L))));
+        var activities = asUser(() -> productionCatalogClient.activities());
+
+        assertEquals(Enum.valueOf(system, "RIGID"), found.getFirst().system());
+        assertNull(found.get(1).system(), "un servicio anterior no lo dice");
+        assertEquals(Enum.valueOf(system, "FLEXIBLE"), found.get(1).systemOrDefault(), "y es el de siempre");
+        assertEquals(Enum.valueOf(system, "UNKNOWN"), found.get(2).system(), "un sistema nuevo se lee como desconocido");
+        assertEquals("PRG-001", refused.getProblem().code());
+        assertEquals(List.of(Enum.valueOf(system, "RIGID")), activities.getFirst().wireSystems());
+        assertTrue(activities.getFirst().appliesTo(found.getFirst()));
+        assertFalse(activities.getFirst().appliesTo(found.get(1)));
+        assertTrue(activities.get(1).wireSystems().isEmpty());
+        var applicability = com.alejandro.mtobackoffice.client.dto.production.WorkApplicability.class;
+        assertEquals(Enum.valueOf(applicability, "RIGID"), activities.get(1).applicability());
+        assertEquals(Enum.valueOf(applicability, "CONVENTIONAL"), activities.get(2).applicability());
+        server.verify();
+    }
+
     @Test
     void wireRunsActivitiesTargetsTeamsAndElementsOfProduction() {
         org.springframework.test.json.JsonCompareMode strict = org.springframework.test.json.JsonCompareMode.STRICT;

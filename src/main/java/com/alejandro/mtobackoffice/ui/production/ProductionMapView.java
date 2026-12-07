@@ -1,6 +1,7 @@
 package com.alejandro.mtobackoffice.ui.production;
 
 import com.alejandro.mtobackoffice.client.dto.production.TrackMapDto;
+import com.alejandro.mtobackoffice.client.dto.production.WireSystem;
 import com.alejandro.mtobackoffice.client.dto.production.TrackProgressSummaryDto;
 import com.alejandro.mtobackoffice.client.dto.production.WorkUnit;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
@@ -357,6 +358,7 @@ public class ProductionMapView extends VerticalLayout implements BeforeEnterObse
         Grid<TrackMapDto.WireRun> grid = new Grid<>();
         grid.setId("map-wire-runs-grid-" + trackId);
         grid.addColumn(TrackMapDto.WireRun::code).setHeader("Canton").setKey("code").setAutoWidth(true);
+        grid.addColumn(run -> WireSystem.orDefault(run.system()).label()).setHeader("Sistema").setKey("system").setAutoWidth(true);
         grid.addColumn(run -> ProductionFormats.number(run.startKp()) + " - " + ProductionFormats.number(run.endKp())).setHeader("KP").setKey("kp")
                 .setAutoWidth(true);
         grid.addColumn(run -> ProductionFormats.quantity(run.lengthM(), WorkUnit.METRE)).setHeader("Longitud").setKey("length").setAutoWidth(true);

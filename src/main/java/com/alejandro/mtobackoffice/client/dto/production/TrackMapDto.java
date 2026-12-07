@@ -46,11 +46,22 @@ public record TrackMapDto(Long trackId, Long executionPackageId, BigDecimal rati
      * esta aplicacion no conoce no rompe la lectura, y simplemente no se pinta.
      */
     public record Pole(UUID id, String code, BigDecimal kp, Boolean enabled, Boolean anchorage, Boolean portal, Integer cantilevers,
-                       MapState state, Map<String, Part> parts, List<Cantilever> cantileverParts) {
+                       MapState state, Map<String, Part> parts, List<Cantilever> cantileverParts, Boolean rigid) {
 
         public Pole {
             parts = parts == null ? Map.of() : Map.copyOf(parts);
             cantileverParts = cantileverParts == null ? List.of() : List.copyOf(cantileverParts);
+        }
+
+        /** Un poste de un servicio que no dice si es un soporte de catenaria rigida. */
+        public Pole(UUID id, String code, BigDecimal kp, Boolean enabled, Boolean anchorage, Boolean portal, Integer cantilevers,
+                    MapState state, Map<String, Part> parts, List<Cantilever> cantileverParts) {
+            this(id, code, kp, enabled, anchorage, portal, cantilevers, state, parts, cantileverParts, null);
+        }
+
+        /** Un soporte de catenaria rigida: cuelga del techo, sin poste ni mensula. */
+        public boolean isRigid() {
+            return Boolean.TRUE.equals(rigid);
         }
 
         /**
@@ -93,10 +104,15 @@ public record TrackMapDto(Long trackId, Long executionPackageId, BigDecimal rati
     }
 
     /** El vano entre el poste {@code index} y el siguiente; sin {@code state}, no lo cubre ningun canton. */
-    public record Span(int index, BigDecimal lengthM, MapState state, List<String> wireRuns) {
+    public record Span(int index, BigDecimal lengthM, MapState state, List<String> wireRuns, WireSystem system) {
 
         public Span {
             wireRuns = wireRuns == null ? List.of() : List.copyOf(wireRuns);
+        }
+
+        /** Un vano de un servicio que no dice el sistema de su catenaria. */
+        public Span(int index, BigDecimal lengthM, MapState state, List<String> wireRuns) {
+            this(index, lengthM, state, wireRuns, null);
         }
     }
 
@@ -126,7 +142,7 @@ public record TrackMapDto(Long trackId, Long executionPackageId, BigDecimal rati
      */
     public record WireRun(UUID id, String code, BigDecimal startKp, BigDecimal endKp, BigDecimal lengthM, BigDecimal startPosition,
                           BigDecimal endPosition, int lane, Boolean enabled, BigDecimal ratio, MapState state, List<WireActivity> activities,
-                          List<Segment> segments) {
+                          List<Segment> segments, WireSystem system) {
 
         public WireRun {
             activities = activities == null ? List.of() : List.copyOf(activities);
@@ -137,7 +153,19 @@ public record TrackMapDto(Long trackId, Long executionPackageId, BigDecimal rati
         /** Un canton de un servicio que no dice por donde va lo tendido. */
         public WireRun(UUID id, String code, BigDecimal startKp, BigDecimal endKp, BigDecimal lengthM, BigDecimal startPosition,
                        BigDecimal endPosition, int lane, Boolean enabled, BigDecimal ratio, MapState state, List<WireActivity> activities) {
-            this(id, code, startKp, endKp, lengthM, startPosition, endPosition, lane, enabled, ratio, state, activities, null);
+            this(id, code, startKp, endKp, lengthM, startPosition, endPosition, lane, enabled, ratio, state, activities, null, null);
+        }
+
+        /** Un canton de un servicio que no dice su sistema. */
+        public WireRun(UUID id, String code, BigDecimal startKp, BigDecimal endKp, BigDecimal lengthM, BigDecimal startPosition,
+                       BigDecimal endPosition, int lane, Boolean enabled, BigDecimal ratio, MapState state, List<WireActivity> activities,
+                       List<Segment> segments) {
+            this(id, code, startKp, endKp, lengthM, startPosition, endPosition, lane, enabled, ratio, state, activities, segments, null);
+        }
+
+        /** Su sistema si no es el de siempre: la catenaria flexible no se dice. */
+        public String systemLabel() {
+            return system == null || system == WireSystem.FLEXIBLE ? null : system.label();
         }
 
         public boolean isEnabled() {
