@@ -5321,7 +5321,9 @@ class ClientLayerTest {
         server.expect(requestTo(PRODUCTION + "/progress")).andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("{\"asOf\":\"2026-12-04\",\"ratio\":0.3,\"plannedRatio\":0.4,\"status\":\"BEHIND\",\"activities\":["
                         + "{\"activityCode\":\"FOUNDATION_CONCRETE\",\"activityName\":\"Hormigonado de macizo\",\"scope\":\"PROFILE\",\"unit\":\"UNIT\","
-                        + "\"total\":2,\"done\":1,\"pending\":1,\"ratio\":0.5,\"plannedRatio\":0.55,\"status\":\"LATE\"}]}", MediaType.APPLICATION_JSON));
+                        + "\"total\":2,\"done\":1,\"pending\":1,\"ratio\":0.5,\"plannedRatio\":0.55,\"status\":\"LATE\",\"stage\":\"FOUNDATION\"}],"
+                        + "\"stages\":[{\"stage\":\"FOUNDATION\",\"ratio\":0.5,\"plannedRatio\":0.55,\"status\":\"BEHIND\",\"activities\":1},"
+                        + "{\"stage\":\"COMMISSIONING\",\"ratio\":0.1,\"activities\":1}]}", MediaType.APPLICATION_JSON));
         server.expect(requestTo(PRODUCTION + "/progress/tracks?executionPackageId=4")).andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("[{\"trackId\":7,\"executionPackageId\":4,\"ratio\":0.5}]", MediaType.APPLICATION_JSON));
         server.expect(requestTo(PRODUCTION + "/tracks/7/progress")).andExpect(method(HttpMethod.GET))
@@ -5346,6 +5348,14 @@ class ClientLayerTest {
         assertEquals(com.alejandro.mtobackoffice.client.dto.production.ProgressStatus.BEHIND, summary.status());
         assertEquals(com.alejandro.mtobackoffice.client.dto.production.ProgressStatus.UNKNOWN, summary.activities().getFirst().status(),
                 "un estado nuevo se lee como desconocido");
+        // El avance fase a fase, como lo da el servicio; una fase nueva se lee como desconocida.
+        var workStage = com.alejandro.mtobackoffice.client.dto.production.WorkStage.class;
+        assertEquals(Enum.valueOf(workStage, "FOUNDATION"), summary.activities().getFirst().stage());
+        assertEquals(2, summary.stages().size());
+        assertEquals(0, new BigDecimal("0.55").compareTo(summary.stages().getFirst().plannedRatio()));
+        assertEquals(Enum.valueOf(workStage, "UNKNOWN"), summary.stages().get(1).stage());
+        assertNull(summary.stages().get(1).status());
+        assertEquals(1, summary.byStage().orElseThrow().size(), "solo las fases con actividades");
         assertEquals(7L, tracks.getFirst().trackId());
         var profile = com.alejandro.mtobackoffice.client.dto.production.WorkElementType.PROFILE;
         assertEquals(List.of("68-2.05", "68-2.10"), strip.elementsOf(profile).stream().map(element -> element.code()).toList());

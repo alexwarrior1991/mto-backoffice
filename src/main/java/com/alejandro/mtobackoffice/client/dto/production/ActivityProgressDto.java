@@ -9,5 +9,14 @@ import java.time.LocalDate;
  */
 public record ActivityProgressDto(String activityCode, String activityName, Integer sortOrder, WorkScope scope, WorkUnit unit,
                                   BigDecimal weight, BigDecimal total, BigDecimal done, BigDecimal pending, BigDecimal ratio,
-                                  LocalDate plannedStart, LocalDate plannedEnd, BigDecimal plannedRatio, ProgressStatus status) {
+                                  LocalDate plannedStart, LocalDate plannedEnd, BigDecimal plannedRatio, ProgressStatus status,
+                                  WorkStage stage) {
+
+    /** El avance de una actividad de un servicio que no dice su fase. */
+    public ActivityProgressDto(String activityCode, String activityName, Integer sortOrder, WorkScope scope, WorkUnit unit,
+                               BigDecimal weight, BigDecimal total, BigDecimal done, BigDecimal pending, BigDecimal ratio,
+                               LocalDate plannedStart, LocalDate plannedEnd, BigDecimal plannedRatio, ProgressStatus status) {
+        this(activityCode, activityName, sortOrder, scope, unit, weight, total, done, pending, ratio, plannedStart, plannedEnd, plannedRatio,
+                status, null);
+    }
 }

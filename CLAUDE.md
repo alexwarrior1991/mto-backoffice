@@ -1076,7 +1076,12 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
 - **El avance de la obra es de `mto-production`, y aquí no se calcula nada**, como en mto-frontend
   (`produccion/*`, con `production-read`).
   - **El panel** (`ProgressView`) pinta lo que da el servicio: el total ponderado, cada actividad con lo hecho
-    de lo aplicable, lo previsto a hoy y si va adelantada, en plazo o atrasada, y cada vía con su enlace. Solo
+    de lo aplicable, lo previsto a hoy y si va adelantada, en plazo o atrasada, y cada vía con su enlace. Las
+    actividades van **agrupadas por fase** (cimentación, poste, ménsulas, tendido, equipos; `ProgressSummaryDto.byStage`,
+    `progress-stage-<FASE>`), en el orden de la obra y cada fase con su avance, su previsto y su estado tal como los da
+    el servicio (`stages`); una fase sin nada que hacer lo dice, y una que no se conoce va al final. De un servicio
+    anterior, que no dice fases, una sola tabla (`progress-activities-grid`), como antes. El catálogo de actividades
+    enseña la fase de cada una (`stage`), que no cambia. Solo
     cuenta lo de partes enviados o aprobados. El paquete elegido viaja como `executionPackageId`; «Actualizar»
     lo vuelve a pedir, sin sondeo.
   - **El mapa de producción** (`ProductionMapView` en `produccion/mapa`, «Mapa» en el menú; `ProductionMapDrawing`)
