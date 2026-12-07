@@ -3,6 +3,7 @@ package com.alejandro.mtobackoffice.ui.production;
 import com.alejandro.mtobackoffice.client.dto.production.ActivityProgressDto;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressStatus;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressSummaryDto;
+import com.alejandro.mtobackoffice.client.dto.production.StageProgressDto;
 import com.alejandro.mtobackoffice.client.dto.production.TrackProgressSummaryDto;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.configuration.security.ProductionRoles;
@@ -14,6 +15,7 @@ import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.grid.Grid;
+import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Span;
@@ -34,7 +36,8 @@ import jakarta.annotation.security.RolesAllowed;
 import java.util.List;
 
 /**
- * El panel de avance de la obra, como en mto-frontend: el total ponderado, cada actividad con lo hecho de
+ * El panel de avance de la obra, como en mto-frontend: el total ponderado, las actividades agrupadas por fase
+ * (cimentacion, poste, mensulas, tendido y equipos), cada una con lo hecho de
  * lo aplicable, lo previsto a hoy y si va adelantada, en plazo o atrasada, y cada via con el enlace a su
  * tira. Todas las cifras son de mto-production, que las calcula al pedirlas con los partes enviados y
  * aprobados: aqui no se suma nada. «Actualizar» las vuelve a pedir; no se sondea. Es la entrada «Produccion»
@@ -50,7 +53,9 @@ public class ProgressView extends VerticalLayout {
     private final ProductionNames names;
     private final ComboBox<RefItem> executionPackage;
     private final Span total = new Span();
-    private final Grid<ActivityProgressDto> activities = new Grid<>();
+    /** Las actividades: una lista, o un bloque por fase si el servicio las dice. */
+    private final Div activities = new Div();
+    private final H3 activitiesTitle = new H3("Por actividad");
     private final Grid<TrackProgressSummaryDto> tracks = new Grid<>();
 
     public ProgressView(ProductionClients clients, AuthenticationContext authentication) {
@@ -68,12 +73,16 @@ public class ProgressView extends VerticalLayout {
         toolbar.setAlignItems(FlexComponent.Alignment.BASELINE);
         total.setId("progress-total");
 
-        add(new H2("Avance de la obra"), toolbar, total, new H3("Por actividad"), buildActivities(), new H3("Por via"), buildTracks());
+        activities.setId("progress-activities");
+        activities.setWidthFull();
+        add(new H2("Avance de la obra"), toolbar, total, activitiesTitle, activities, new H3("Por via"), buildTracks());
         refresh();
     }
 
-    private Grid<ActivityProgressDto> buildActivities() {
-        activities.setId("progress-activities-grid");
+    /** La tabla de unas actividades: todas, o las de una fase. */
+    private static Grid<ActivityProgressDto> activityGrid(String id, List<ActivityProgressDto> rows) {
+        Grid<ActivityProgressDto> activities = new Grid<>();
+        activities.setId(id);
         activities.addColumn(ActivityProgressDto::activityName).setHeader("Actividad").setKey("activity").setAutoWidth(true);
         activities.addColumn(row -> row.scope() == null ? "" : row.scope().label()).setHeader("Se mide sobre").setKey("scope").setAutoWidth(true);
         activities.addColumn(row -> ProductionFormats.doneOfTotal(row.done(), row.total(), row.unit())).setHeader("Hecho").setKey("done")
@@ -87,7 +96,43 @@ public class ProgressView extends VerticalLayout {
                 .setHeader("Plazo").setKey("dates").setAutoWidth(true);
         activities.addColumn(row -> status(row.status())).setHeader("Estado").setKey("status").setAutoWidth(true);
         activities.setAllRowsVisible(true);
+        activities.setItems(rows);
         return activities;
+    }
+
+    /**
+     * Pinta las actividades agrupadas por su fase, en el orden de la obra, cada fase con el avance, el previsto y
+     * el estado que da el servicio; una sin nada que hacer lo dice. De un servicio anterior, que no dice fases,
+     * una sola tabla, como antes.
+     */
+    private void showActivities(ProgressSummaryDto summary) {
+        activities.removeAll();
+        List<ProgressSummaryDto.StageGroup> groups = summary == null ? null : summary.byStage().orElse(null);
+        if (groups == null) {
+            activitiesTitle.setText("Por actividad");
+            activities.add(activityGrid("progress-activities-grid", summary == null ? List.of() : summary.activities()));
+            return;
+        }
+        activitiesTitle.setText("Por fase");
+        for (ProgressSummaryDto.StageGroup group : groups) {
+            StageProgressDto progress = group.progress();
+            Span summaryOfStage = new Span(ProductionFormats.join(group.stage().label(),
+                    progress == null ? "Nada que hacer" : ProductionFormats.percent(progress.ratio()),
+                    progress == null || progress.plannedRatio() == null ? null : "Previsto hoy: " + ProductionFormats.percent(progress.plannedRatio()),
+                    progress == null || progress.status() == null ? null : progress.status().label(),
+                    group.activities().size() == 1 ? "1 actividad" : group.activities().size() + " actividades"));
+            summaryOfStage.setId("progress-stage-summary-" + group.stage().name());
+            summaryOfStage.getStyle().set("font-weight", "600");
+            HorizontalLayout header = new HorizontalLayout(summaryOfStage);
+            if (progress != null) {
+                header.add(bar(progress.ratio()));
+            }
+            header.setAlignItems(FlexComponent.Alignment.CENTER);
+            Div section = new Div(header, activityGrid("progress-stage-grid-" + group.stage().name(), group.activities()));
+            section.setId("progress-stage-" + group.stage().name());
+            section.setWidthFull();
+            activities.add(section);
+        }
     }
 
     private Grid<TrackProgressSummaryDto> buildTracks() {
@@ -131,12 +176,12 @@ public class ProgressView extends VerticalLayout {
             total.setText(ProductionFormats.join("Avance total: " + ProductionFormats.percent(summary.ratio()),
                     summary.plannedRatio() == null ? null : "Previsto hoy: " + ProductionFormats.percent(summary.plannedRatio()),
                     summary.status() == null ? null : summary.status().label()));
-            activities.setItems(summary.activities());
+            showActivities(summary);
             tracks.setItems(clients.progress().byTrack(packageId));
         } catch (BackofficeApiException failure) {
             UiErrors.show(failure);
             total.setText("");
-            activities.setItems(List.of());
+            showActivities(null);
             tracks.setItems(List.of());
         }
     }

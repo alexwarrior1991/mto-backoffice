@@ -182,6 +182,7 @@ import com.alejandro.mtobackoffice.client.dto.production.ProgressEntriesRequest;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressEntryDto;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressStatus;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressSummaryDto;
+import com.alejandro.mtobackoffice.client.dto.production.StageProgressDto;
 import com.alejandro.mtobackoffice.client.dto.production.RejectRequest;
 import com.alejandro.mtobackoffice.client.dto.production.ReportFilter;
 import com.alejandro.mtobackoffice.client.dto.production.ReportPeopleRequest;
@@ -13206,7 +13207,7 @@ class ViewLayerTest {
     private static final UUID ELEMENT1 = UUID.fromString("8192a3b4-0000-4000-8000-000000000001");
     private static final UUID ELEMENT2 = UUID.fromString("8192a3b4-0000-4000-8000-000000000002");
     private static final ActivityDto CONCRETE = new ActivityDto(UUID.randomUUID(), "FOUNDATION_CONCRETE", "Hormigonado de macizo", 30,
-            WorkScope.PROFILE, WorkApplicability.WITH_FOUNDATION, WorkUnit.UNIT, new BigDecimal("4"), true, 1L);
+            WorkScope.PROFILE, WorkApplicability.WITH_FOUNDATION, WorkUnit.UNIT, new BigDecimal("4"), true, 1L, WorkStage.FOUNDATION);
     private static final ActivityDto STRINGING = new ActivityDto(UUID.randomUUID(), "MESSENGER_STRINGING", "Tendido de sustentador", 100,
             WorkScope.WIRE_RUN, WorkApplicability.ALL, WorkUnit.METRE, new BigDecimal("5"), true, 1L);
 
@@ -13274,6 +13275,53 @@ class ViewLayerTest {
         assertEquals("Ya hay un canton con ese codigo en esa via.", UiErrors.message(maintenanceError(409, "WRN-409", "duplicate")));
         assertEquals("Ese parte diario no existe.", UiErrors.message(maintenanceError(404, "RPT-404", "Daily report not found")));
         assertTrue(UiErrors.message(maintenanceError(403, "SCP-403", "Team C-02 is outside your scope")).startsWith("Queda fuera de tu ambito."));
+    }
+
+    /**
+     * El panel agrupa las actividades por su fase, en el orden de la obra y con la cifra de cada fase tal como la da
+     * el servicio; una fase sin nada que hacer lo dice, y la que no se conoce va al final. De un servicio anterior,
+     * que no dice fases, una sola tabla.
+     */
+    @Test
+    void theProgressPanelGroupsTheActivitiesByStageWithTheFiguresOfTheService() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(progressClient.byTrack(any())).thenReturn(List.of());
+        List<ActivityProgressDto> rows = List.of(
+                stageActivity("DROPPERS", "Pendolado", WorkStage.WIRING, new BigDecimal("0.5")),
+                stageActivity("SETTING_OUT", "Replanteo", WorkStage.FOUNDATION, new BigDecimal("0.5")),
+                stageActivity("FOUNDATION_CONCRETE", "Hormigonado de macizo", WorkStage.FOUNDATION, new BigDecimal("0.5")),
+                stageActivity("PORTAL", "Portico", WorkStage.POLE, null),
+                stageActivity("HANDOVER", "Entrega", WorkStage.UNKNOWN, new BigDecimal("0.5")));
+        when(progressClient.summary(any())).thenReturn(new ProgressSummaryDto(null, LocalDate.of(2026, 12, 4), new BigDecimal("0.3000"), null, null,
+                rows, List.of(new StageProgressDto(WorkStage.FOUNDATION, new BigDecimal("0.7500"), new BigDecimal("0.9000"), ProgressStatus.BEHIND, 2),
+                new StageProgressDto(WorkStage.WIRING, new BigDecimal("0.2000"), null, null, 1),
+                new StageProgressDto(WorkStage.UNKNOWN, new BigDecimal("0.1000"), null, null, 1))));
+
+        UI.getCurrent().navigate(ProductionRoutes.PREFIX);
+        assertTrue(LocatorJ._find(Grid.class, spec -> spec.withId("progress-activities-grid")).isEmpty(), "ya no es una lista");
+        Div activities = LocatorJ._get(Div.class, spec -> spec.withId("progress-activities"));
+        assertEquals(List.of("progress-stage-FOUNDATION", "progress-stage-POLE", "progress-stage-WIRING", "progress-stage-UNKNOWN"),
+                activities.getChildren().map(child -> child.getId().orElse("")).toList(), "en el orden de la obra, no en el que llegan");
+        assertEquals("Cimentacion · 75 % · Previsto hoy: 90 % · Atrasada · 2 actividades", spanText("progress-stage-summary-FOUNDATION"));
+        assertEquals("Poste · Nada que hacer · 1 actividad", spanText("progress-stage-summary-POLE"));
+        assertEquals("Tendido · 20 % · 1 actividad", spanText("progress-stage-summary-WIRING"));
+        assertEquals(2, GridKt._size(gridWithId("progress-stage-grid-FOUNDATION")));
+        assertEquals("Replanteo", GridKt._getFormattedRow(gridWithId("progress-stage-grid-FOUNDATION"), 0).get(0));
+        assertEquals("Pendolado", GridKt._getFormattedRow(gridWithId("progress-stage-grid-WIRING"), 0).get(0));
+        assertEquals("Portico", GridKt._getFormattedRow(gridWithId("progress-stage-grid-POLE"), 0).get(0));
+
+        // Sin fases (un servicio anterior), o con una actividad que no dice la suya: una sola tabla.
+        assertTrue(new ProgressSummaryDto(null, null, BigDecimal.ZERO, null, null, rows).byStage().isEmpty());
+        when(progressClient.summary(any())).thenReturn(new ProgressSummaryDto(null, null, BigDecimal.ZERO, null, null, rows));
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("progress-refresh")));
+        assertEquals(5, GridKt._size(gridWithId("progress-activities-grid")));
+        assertTrue(LocatorJ._find(Div.class, spec -> spec.withId("progress-stage-FOUNDATION")).isEmpty());
+    }
+
+    private static ActivityProgressDto stageActivity(String code, String name, WorkStage stage, BigDecimal ratio) {
+        return new ActivityProgressDto(code, name, 10, WorkScope.PROFILE, WorkUnit.UNIT, BigDecimal.ONE, new BigDecimal("2"), BigDecimal.ONE,
+                BigDecimal.ONE, ratio, null, null, null, null, stage);
     }
 
     /** El panel pinta las cifras del servicio con los nombres de via y paquete, y el paquete elegido viaja. */
@@ -14021,8 +14069,9 @@ class ViewLayerTest {
 
         loginAs("produccion.encargado", PRODUCTION_FOREMAN);
         UI.getCurrent().navigate(ProductionRoutes.ACTIVITIES);
-        assertEquals(List.of("30", "Hormigonado de macizo", "FOUNDATION_CONCRETE", "Perfil", "ud", "Con cimentacion", "4", "Activa"),
-                GridKt._getFormattedRow(gridWithId("activities-grid"), 0).subList(0, 8));
+        assertEquals(List.of("30", "Hormigonado de macizo", "FOUNDATION_CONCRETE", "Cimentacion", "Perfil", "ud", "Con cimentacion", "4", "Activa"),
+                GridKt._getFormattedRow(gridWithId("activities-grid"), 0).subList(0, 9));
+        assertEquals("", GridKt._getFormattedRow(gridWithId("activities-grid"), 1).get(3), "de un servicio que no dice la fase, vacia");
         assertEquals(List.of("activity-history-FOUNDATION_CONCRETE"), cellButtonIds("activities-grid", 0));
 
         loginAs("produccion.responsable", PRODUCTION_MANAGER);

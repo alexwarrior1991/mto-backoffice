@@ -67,6 +67,7 @@ public class ActivitiesView extends VerticalLayout {
         grid.addColumn(ActivityDto::sortOrder).setHeader("Orden").setKey("sortOrder").setAutoWidth(true).setFlexGrow(0);
         grid.addColumn(ActivityDto::name).setHeader("Actividad").setKey("name").setAutoWidth(true);
         grid.addColumn(ActivityDto::code).setHeader("Codigo").setKey("code").setAutoWidth(true);
+        grid.addColumn(activity -> activity.stage() == null ? "" : activity.stage().label()).setHeader("Fase").setKey("stage").setAutoWidth(true);
         grid.addColumn(activity -> activity.scope() == null ? "" : activity.scope().label()).setHeader("Se mide sobre").setKey("scope")
                 .setAutoWidth(true);
         grid.addColumn(activity -> activity.unit() == null ? "" : activity.unit().label()).setHeader("Unidad").setKey("unit").setAutoWidth(true);
