@@ -81,7 +81,8 @@ public class AddEntriesDialog extends Dialog {
         wireRun.setWidthFull();
         wireRun.addValueChangeListener(change -> {
             WireRunDto chosen = change.getValue();
-            wireRun.setHelperText(chosen == null ? null : "Longitud: " + ProductionFormats.quantity(chosen.lengthM(), WorkUnit.METRE));
+            wireRun.setHelperText(chosen == null ? null : ProductionFormats.join(chosen.systemOrDefault().label(),
+                    "Longitud: " + ProductionFormats.quantity(chosen.lengthM(), WorkUnit.METRE)));
             fromKp.setHelperText(chosen == null ? "En metros" : "El canton empieza en " + ProductionFormats.number(chosen.startKp()));
             toKp.setHelperText(chosen == null ? "En metros" : "y acaba en " + ProductionFormats.number(chosen.endKp()));
         });
@@ -136,7 +137,8 @@ public class AddEntriesDialog extends Dialog {
         }
         try {
             if (onWireRuns) {
-                wireRun.setItems(clients.wireRuns().enabledOnTrack(trackId));
+                // Solo los tramos del sistema de la actividad: en los demas el servicio la rechaza.
+                wireRun.setItems(clients.wireRuns().enabledOnTrack(trackId).stream().filter(chosen::appliesTo).toList());
             } else {
                 elements.setLabel(chosen.scope().label());
                 elements.setItems(clients.catalog().enabledOnTrack(elementType(chosen), trackId, report.executionPackageId()));

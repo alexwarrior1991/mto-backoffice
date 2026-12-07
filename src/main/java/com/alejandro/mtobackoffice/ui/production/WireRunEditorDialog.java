@@ -3,6 +3,7 @@ package com.alejandro.mtobackoffice.ui.production;
 import com.alejandro.mtobackoffice.client.dto.MergePatch;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunDto;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunUpdateRequest;
+import com.alejandro.mtobackoffice.client.dto.production.WireSystem;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.ValidationApiException;
 import com.alejandro.mtobackoffice.ui.master.Pickers;
@@ -17,12 +18,15 @@ import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.formlayout.FormLayout;
+import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.textfield.BigDecimalField;
 import com.vaadin.flow.component.textfield.TextArea;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.data.binder.Binder;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Alta y modificacion de un canton. Su via no cambia despues del alta. Sin longitud, el servicio pone la
@@ -95,7 +99,20 @@ public class WireRunEditorDialog extends Dialog {
             track.setHelperText("No cambia");
             layout.add(track);
         }
-        layout.add(startKp, endKp, lengthM, notes);
+        Select<WireSystem> system = new Select<>();
+        system.setLabel("Sistema");
+        system.setId("wire-run-system");
+        // Uno que esta aplicacion no conoce se sigue viendo, para que guardar no lo cambie.
+        List<WireSystem> systems = new ArrayList<>(WireSystem.selectable());
+        if (!systems.contains(form.getSystem())) {
+            systems.add(form.getSystem());
+        }
+        system.setItems(systems);
+        system.setItemLabelGenerator(WireSystem::label);
+        system.setHelperText(creating ? "De el depende que actividades de tendido se registran en el tramo"
+                : "Solo cambia mientras el tramo no tenga avance registrado");
+        binder.forField(system).bind("system");
+        layout.add(system, startKp, endKp, lengthM, notes);
         layout.setColspan(notes, 2);
         if (!creating) {
             Checkbox enabled = new Checkbox("Activo");

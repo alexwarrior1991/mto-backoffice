@@ -4,6 +4,7 @@ import com.alejandro.mtobackoffice.client.dto.MergePatch;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunDto;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunRequest;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunUpdateRequest;
+import com.alejandro.mtobackoffice.client.dto.production.WireSystem;
 import com.alejandro.mtobackoffice.ui.master.RefItem;
 import com.alejandro.mtobackoffice.ui.support.Changes;
 
@@ -19,6 +20,7 @@ public class WireRunForm {
     private BigDecimal lengthM;
     private String notes = "";
     private boolean enabled = true;
+    private WireSystem system = WireSystem.FLEXIBLE;
 
     public static WireRunForm of(WireRunDto run, RefItem track) {
         WireRunForm form = new WireRunForm();
@@ -30,14 +32,16 @@ public class WireRunForm {
             form.lengthM = run.lengthM();
             form.notes = run.notes() == null ? "" : run.notes();
             form.enabled = run.isEnabled();
+            form.system = run.systemOrDefault();
         }
         return form;
     }
 
     /** El alta; lo vacio no viaja, y sin longitud el servicio pone la distancia entre los dos kp. */
     public WireRunRequest toRequest() {
+        // El sistema viaja si no es el de siempre (catenaria flexible), que es el que pone el servicio.
         return new WireRunRequest(code.trim(), trackId == null ? null : trackId.id(), startKp, endKp, lengthM,
-                notes == null || notes.isBlank() ? null : notes.trim());
+                notes == null || notes.isBlank() ? null : notes.trim(), system == null || system == WireSystem.FLEXIBLE ? null : system);
     }
 
     /** Lo que cambio respecto a lo leido, lo vaciado y la version. Su via no cambia. */
@@ -49,7 +53,9 @@ public class WireRunForm {
                 changes.number("endKp", endKp, original.endKp()),
                 changes.number("lengthM", lengthM, original.lengthM()),
                 changes.text("notes", notes, original.notes()),
-                changes.value("enabled", enabled, original.isEnabled()));
+                changes.value("enabled", enabled, original.isEnabled()),
+                // Solo si es otro que el leido; uno que no se conoce vuelve sin tocar.
+                changes.value("system", system, original.systemOrDefault()));
         return changes.patch(values, original.version());
     }
 
@@ -107,5 +113,13 @@ public class WireRunForm {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public WireSystem getSystem() {
+        return system;
+    }
+
+    public void setSystem(WireSystem system) {
+        this.system = system;
     }
 }

@@ -1,5 +1,7 @@
 package com.alejandro.mtobackoffice.ui;
 
+import com.alejandro.mtobackoffice.ui.production.WireRunForm;
+import com.alejandro.mtobackoffice.client.dto.production.WireSystem;
 import com.alejandro.mtobackoffice.client.dto.notification.AdminNotificationDto;
 import com.alejandro.mtobackoffice.client.dto.notification.BroadcastChannel;
 import com.alejandro.mtobackoffice.client.dto.notification.BroadcastRequest;
@@ -13475,7 +13477,7 @@ class ViewLayerTest {
 
         // Los vanos: el que cubre un canton, con su tendido y sus pendolas; el que no, a trazos y sin ellas.
         List<String> spans = List.of(svg.split("<g data-kind=\"span\"")).subList(1, 3);
-        assertTrue(spans.get(0).startsWith(" data-state=\"IN_PROGRESS\"><title>Vano 68-2.05 &lt;b&gt; - 68-2.10 &middot; 50 m &middot; "
+        assertTrue(spans.get(0).startsWith(" data-state=\"IN_PROGRESS\" data-system=\"\"><title>Vano 68-2.05 &lt;b&gt; - 68-2.10 &middot; 50 m &middot; "
                 + "Tendido: En curso (C-01)</title>"), spans.get(0));
         assertEquals(3, spans.get(0).split("data-kind=\"dropper\"").length - 1);
         assertTrue(spans.get(1).contains("Sin canton dado de alta"));
@@ -13492,7 +13494,7 @@ class ViewLayerTest {
         // Tres postes a distancia uniforme: el ancho sale del numero de postes, no de sus kp.
         assertTrue(svg.contains("width=\"" + (ProductionMapDrawing.MARGIN * 2 + 2 * ProductionMapDrawing.STEP) + "\""));
 
-        assertEquals(List.of("C-01", "1000 - 2100", "1200.5 m", "53.35 %", "En curso", "Pendolado"),
+        assertEquals(List.of("C-01", "Catenaria flexible", "1000 - 2100", "1200.5 m", "53.35 %", "En curso", "Pendolado"),
                 GridKt._getFormattedRow(gridWithId("map-wire-runs-grid-7"), 0));
         RouterLink detail = LocatorJ._get(RouterLink.class, spec -> spec.withId("map-detail-7"));
         assertEquals(ProductionRoutes.TRACKS + "/7", detail.getHref());
@@ -13996,7 +13998,8 @@ class ViewLayerTest {
 
         loginAs("produccion.encargado", PRODUCTION_FOREMAN);
         UI.getCurrent().navigate(ProductionRoutes.WIRE_RUNS);
-        assertEquals(List.of("C-01", "VIA 1 (EP 4)", "1000", "2200.5", "1200.5 m", "", "Activo"), GridKt._getFormattedRow(gridWithId("wire-runs-grid"), 0).subList(0, 7));
+        assertEquals(List.of("C-01", "VIA 1 (EP 4)", "Catenaria flexible", "1000", "2200.5", "1200.5 m", "", "Activo"),
+                GridKt._getFormattedRow(gridWithId("wire-runs-grid"), 0).subList(0, 8), "sin sistema, de un servicio anterior, el de siempre");
         assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("wire-run-create")).isEmpty());
         assertEquals(List.of("wire-run-history-" + WIRE_RUN), cellButtonIds("wire-runs-grid", 0), "quien no supervisa, el historial");
 
@@ -14032,6 +14035,126 @@ class ViewLayerTest {
         assertEquals(1, LocatorJ._find(GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 2, "action"), Button.class).size());
         LocatorJ._click((Button) GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 0, "action"));
         verify(wireRunClient).create(new WireRunRequest("C-02", 7L, new BigDecimal("2200.5"), new BigDecimal("3400"), new BigDecimal("1199.5"), null));
+    }
+
+    /**
+     * Para un metro: cada tramo de tendido dice su sistema, y una actividad de tendido se registra solo en los de los
+     * suyos. El sistema viaja en el alta si no es el de siempre y, al modificar, solo si es otro.
+     */
+    @Test
+    void aWireRunSaysItsSystemAndAnActivityIsRecordedOnlyOnTheRunsOfItsSystems() {
+        stubProductionReferences();
+        WireRunDto flexible = new WireRunDto(WIRE_RUN, "C-01", 7L, 4L, new BigDecimal("1000"), new BigDecimal("2200.5"), new BigDecimal("1200.5"), null, true, 2L);
+        WireRunDto rigid = new WireRunDto(ELEMENT1, "PAC-01", 7L, 4L, new BigDecimal("2200.5"), new BigDecimal("2600"), new BigDecimal("399.5"), null, true, 3L,
+                WireSystem.RIGID);
+        WireRunDto newer = new WireRunDto(ELEMENT2, "X-01", 7L, 4L, new BigDecimal("0"), new BigDecimal("100"), new BigDecimal("100"), null, true, 1L,
+                WireSystem.UNKNOWN);
+        ActivityDto bars = new ActivityDto(UUID.randomUUID(), "RIGID_BAR_ASSEMBLY", "Montaje de barras de carril conductor", 102, WorkScope.WIRE_RUN,
+                WorkApplicability.ALL, WorkUnit.METRE, new BigDecimal("5"), true, 1L, WorkStage.WIRING, List.of(WireSystem.RIGID));
+        ActivityDto adjustment = new ActivityDto(UUID.randomUUID(), "ADJUSTMENT", "Regulacion", 130, WorkScope.WIRE_RUN, WorkApplicability.ALL,
+                WorkUnit.METRE, new BigDecimal("3"), true, 1L, WorkStage.WIRING, List.of(WireSystem.FLEXIBLE, WireSystem.TRAMWAY, WireSystem.RIGID));
+        assertTrue(bars.appliesTo(rigid));
+        assertFalse(bars.appliesTo(flexible), "un tramo que no dice su sistema es de catenaria flexible");
+        assertFalse(bars.appliesTo(newer));
+        assertTrue(adjustment.appliesTo(flexible) && adjustment.appliesTo(rigid));
+        assertTrue(STRINGING.appliesTo(rigid), "una actividad que no dice sus sistemas, de un servicio anterior: decide el servicio");
+        assertEquals("Catenaria rigida", bars.appliesToLabel());
+        assertEquals("Catenaria flexible, Catenaria tranviaria, Catenaria rigida", adjustment.appliesToLabel());
+        assertEquals("Con cimentacion", CONCRETE.appliesToLabel());
+        assertEquals("Apoyos con poste", WorkApplicability.of("CONVENTIONAL").label());
+        assertEquals("Soportes de catenaria rigida", WorkApplicability.of("RIGID").label());
+
+        when(wireRunClient.find(any(), any(), any(), anyInt(), anyInt(), anyList())).thenReturn(page(List.of(flexible, rigid, newer), 0, 50));
+        when(wireRunClient.create(any())).thenReturn(rigid);
+        when(wireRunClient.update(any(), any())).thenReturn(rigid);
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        UI.getCurrent().navigate(ProductionRoutes.WIRE_RUNS);
+        assertEquals("Catenaria rigida", GridKt._getFormattedRow(gridWithId("wire-runs-grid"), 1).get(2));
+        assertEquals("Desconocido", GridKt._getFormattedRow(gridWithId("wire-runs-grid"), 2).get(2));
+
+        click("wire-run-create");
+        Select<WireSystem> system = LocatorJ._get(Select.class, spec -> spec.withId("wire-run-system"));
+        assertEquals(WireSystem.FLEXIBLE, system.getValue());
+        assertEquals(List.of(WireSystem.FLEXIBLE, WireSystem.TRAMWAY, WireSystem.RIGID, WireSystem.FEEDER, WireSystem.RETURN),
+                system.getListDataView().getItems().toList(), "lo desconocido no se ofrece");
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("wire-run-code")), "RET-01");
+        ComboBox<RefItem> track = comboWithId("wire-run-track");
+        LocatorJ._setValue(track, track.getListDataView().getItems().filter(item -> item.id() == 7L).findFirst().orElseThrow());
+        LocatorJ._setValue(LocatorJ._get(BigDecimalField.class, spec -> spec.withId("wire-run-start-kp")), new BigDecimal("1000"));
+        LocatorJ._setValue(LocatorJ._get(BigDecimalField.class, spec -> spec.withId("wire-run-end-kp")), new BigDecimal("2800"));
+        LocatorJ._setValue(system, WireSystem.RETURN);
+        click(WireRunEditorDialog.SAVE_ID);
+        verify(wireRunClient).create(new WireRunRequest("RET-01", 7L, new BigDecimal("1000"), new BigDecimal("2800"), null, null, WireSystem.RETURN));
+
+        // Al modificar, el sistema solo viaja si es otro; con avance registrado lo rechaza el servicio.
+        WireRunForm unchanged = WireRunForm.of(rigid, null);
+        unchanged.setNotes("Tunel");
+        assertEquals(Map.of("notes", "Tunel", "version", 3L), unchanged.toPatch(rigid).body());
+        WireRunForm changed = WireRunForm.of(flexible, null);
+        changed.setSystem(WireSystem.TRAMWAY);
+        assertEquals(Map.of("system", WireSystem.TRAMWAY, "version", 2L), changed.toPatch(flexible).body());
+        assertTrue(WireRunForm.of(newer, null).toPatch(newer).changesNothing(), "uno que no se conoce vuelve sin tocar");
+
+        // El catalogo dice a que sistemas aplica una actividad de tendido.
+        when(productionCatalogClient.activities()).thenReturn(List.of(CONCRETE, bars));
+        UI.getCurrent().navigate(ProductionRoutes.ACTIVITIES);
+        assertEquals("Catenaria rigida", GridKt._getFormattedRow(gridWithId("activities-grid"), 1).get(6));
+
+        // Registrar avance ofrece solo los tramos del sistema de la actividad.
+        when(dailyReportClient.findById(REPORT)).thenReturn(productionReport(ReportStatus.DRAFT));
+        when(wireRunClient.enabledOnTrack(7L)).thenReturn(List.of(flexible, rigid, newer));
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        click("report-add-entries");
+        LocatorJ._setValue(comboWithId("report-entry-activity"), bars);
+        ComboBox<RefItem> entryTrack = comboWithId("report-entry-track");
+        LocatorJ._setValue(entryTrack, entryTrack.getListDataView().getItems().findFirst().orElseThrow());
+        ComboBox<WireRunDto> runs = comboWithId("report-entry-wire-run");
+        assertEquals(List.of(rigid), runs.getListDataView().getItems().toList());
+        LocatorJ._setValue(runs, rigid);
+        assertEquals("Catenaria rigida · Longitud: 399.5 m", runs.getHelperText());
+    }
+
+    /**
+     * El mapa dibuja la catenaria como es, igual que mto-frontend: la rigida, una barra colgada de sus soportes, sin
+     * poste ni mensula; la tranviaria, solo el hilo de contacto; la flexible, con su sustentador y sus pendolas.
+     */
+    @Test
+    void theProductionMapDrawsRigidAndTramwayCatenaryAsTheyAre() {
+        TrackMapDto.Pole support = new TrackMapDto.Pole(ELEMENT1, "S-01 <b>", new BigDecimal("100"), true, false, false, 0, MapState.DONE,
+                Map.of("POLE", mapPart(MapState.DONE, 1, 1, 0)), List.of(), true);
+        TrackMapDto.Pole pole = new TrackMapDto.Pole(ELEMENT2, "P-02", new BigDecimal("110"), true, false, false, 1, MapState.PENDING,
+                Map.of("POLE", mapPart(MapState.PENDING, 3, 0, 0), "CANTILEVER", mapPart(MapState.PENDING, 3, 0, 0)), null);
+        TrackMapDto.Pole last = new TrackMapDto.Pole(PERSON1, "P-03", new BigDecimal("150"), true, false, false, 0, MapState.PENDING,
+                Map.of("POLE", mapPart(MapState.PENDING, 3, 0, 0)), null);
+        TrackMapDto.Pole end = new TrackMapDto.Pole(PERSON2, "P-04", new BigDecimal("200"), true, false, false, 0, MapState.PENDING,
+                Map.of("POLE", mapPart(MapState.PENDING, 3, 0, 0)), null);
+        TrackMapDto map = new TrackMapDto(7L, 4L, BigDecimal.ZERO, List.of(), List.of(support, pole, last, end),
+                List.of(new TrackMapDto.Span(0, new BigDecimal("10"), MapState.IN_PROGRESS, List.of("PAC-01"), WireSystem.RIGID),
+                        new TrackMapDto.Span(1, new BigDecimal("40"), MapState.DONE, List.of("T-01"), WireSystem.TRAMWAY),
+                        new TrackMapDto.Span(2, new BigDecimal("50"), MapState.DONE, List.of("C-01"), WireSystem.FLEXIBLE)),
+                List.of(), List.of(new TrackMapDto.WireRun(WIRE_RUN, "PAC-01", new BigDecimal("100"), new BigDecimal("110"), new BigDecimal("10"),
+                        BigDecimal.ZERO, BigDecimal.ONE, 0, true, new BigDecimal("0.5"), MapState.IN_PROGRESS, List.of(), null, WireSystem.RIGID)));
+
+        String svg = ProductionMapDrawing.svg("VIA 1", map);
+
+        assertFalse(svg.contains("<b>"));
+        List<String> poles = List.of(svg.split("<g data-kind=\"pole\"")).subList(1, 5);
+        assertTrue(poles.get(0).startsWith(" data-rigid=\"true\" data-state=\"DONE\""), poles.get(0));
+        assertTrue(poles.get(0).contains("soporte de catenaria rigida"));
+        assertTrue(poles.get(0).contains("data-part=\"POLE\" data-state=\"DONE\""));
+        assertFalse(poles.get(0).contains("data-part=\"CANTILEVER\"") || poles.get(0).contains("data-part=\"FOUNDATION\""));
+        assertFalse(poles.get(1).contains("data-rigid"));
+        assertTrue(poles.get(1).contains("data-part=\"CANTILEVER\""));
+
+        List<String> spans = List.of(svg.split("<g data-kind=\"span\"")).subList(1, 4).stream().map(span -> span.substring(0, span.indexOf("</g>"))).toList();
+        assertTrue(spans.get(0).contains("data-system=\"RIGID\"") && spans.get(0).contains("data-kind=\"rigid-bar\""), spans.get(0));
+        assertTrue(spans.get(0).contains("Catenaria rigida"), "el vano dice su sistema");
+        assertFalse(spans.get(0).contains("<path") || spans.get(0).contains("data-kind=\"dropper\""), "la rigida no lleva sustentador ni pendolas");
+        assertTrue(spans.get(1).contains("data-system=\"TRAMWAY\"") && spans.get(1).contains("<line"));
+        assertFalse(spans.get(1).contains("<path") || spans.get(1).contains("data-kind=\"dropper\"") || spans.get(1).contains("rigid-bar"));
+        assertTrue(spans.get(2).contains("<path") && spans.get(2).contains("data-kind=\"dropper\""));
+        assertFalse(spans.get(2).contains("Catenaria flexible"), "la de siempre no se dice");
+        assertTrue(ProductionMapDrawing.wireRunTitle(map.wireRuns().getFirst()).startsWith("Canton PAC-01 · Catenaria rigida · KP 100 a 110"));
     }
 
     /** Un objetivo es de un paquete: se elige, se pone con su version y el fin no es anterior al inicio. */

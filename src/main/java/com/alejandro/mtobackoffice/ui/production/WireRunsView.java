@@ -110,6 +110,7 @@ public class WireRunsView extends VerticalLayout {
         grid.addColumn(WireRunDto::code).setHeader("Canton").setKey("code").setSortProperty("code").setSortable(true).setAutoWidth(true);
         grid.addColumn(run -> names.trackName(run.trackId())).setHeader("Via").setKey("track").setSortProperty("trackId").setSortable(true)
                 .setAutoWidth(true);
+        grid.addColumn(run -> run.systemOrDefault().label()).setHeader("Sistema").setKey("system").setAutoWidth(true);
         grid.addColumn(run -> ProductionFormats.number(run.startKp())).setHeader("KP inicial").setKey("startKp").setSortProperty("startKp")
                 .setSortable(true).setAutoWidth(true);
         grid.addColumn(run -> ProductionFormats.number(run.endKp())).setHeader("KP final").setKey("endKp").setSortProperty("endKp")
