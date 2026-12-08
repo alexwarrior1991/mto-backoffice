@@ -6,6 +6,7 @@ import com.alejandro.mtobackoffice.client.dto.PageResponse;
 import com.alejandro.mtobackoffice.client.dto.RevisionDto;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunDto;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunProposalDto;
+import com.alejandro.mtobackoffice.client.dto.production.WireSystem;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunRequest;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunUpdateRequest;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -58,9 +59,14 @@ public interface WireRunClient {
     @DeleteExchange("/{id}")
     void delete(@PathVariable("id") UUID id);
 
-    /** Los que saldrian de los perfiles con anclaje de una via; con un codigo de anclaje, solo los que lo llevan. */
+    /**
+     * Los que saldrian de una via: los tramos de catenaria rigida, de solape a solape, y los demas entre sus anclajes,
+     * del {@code system} que se diga (flexible, si no viaja, o tranviaria). Con un codigo de anclaje, solo los perfiles
+     * que lo llevan, del sistema que sea.
+     */
     @GetExchange("/proposals")
-    List<WireRunProposalDto> proposals(@RequestParam("trackId") Long trackId, @RequestParam(value = "anchorageCode", required = false) String anchorageCode);
+    List<WireRunProposalDto> proposals(@RequestParam("trackId") Long trackId, @RequestParam(value = "anchorageCode", required = false) String anchorageCode,
+                                       @RequestParam(value = "system", required = false) WireSystem system);
 
     @GetExchange("/{id}/revisions")
     PageResponse<RevisionDto<WireRunDto>> revisions(@PathVariable("id") UUID id, @RequestParam("page") int page, @RequestParam("size") int size);

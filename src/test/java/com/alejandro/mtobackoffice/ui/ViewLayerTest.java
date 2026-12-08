@@ -13990,7 +13990,7 @@ class ViewLayerTest {
         WireRunDto run = new WireRunDto(WIRE_RUN, "C-01", 7L, 4L, new BigDecimal("1000"), new BigDecimal("2200.5"), new BigDecimal("1200.5"), null, true, 2L);
         when(wireRunClient.find(any(), any(), any(), anyInt(), anyInt(), anyList())).thenReturn(page(List.of(run), 0, 50));
         when(wireRunClient.create(any())).thenReturn(run);
-        when(wireRunClient.proposals(eq(7L), any())).thenReturn(List.of(
+        when(wireRunClient.proposals(eq(7L), any(), any())).thenReturn(List.of(
                 new WireRunProposalDto("C-02", 7L, new BigDecimal("2200.5"), new BigDecimal("3400"), new BigDecimal("1199.5"), "68-2.20", "68-3.40", false, null),
                 new WireRunProposalDto("C-01", 7L, new BigDecimal("1000"), new BigDecimal("2200.5"), new BigDecimal("1200.5"), "68-1.00", "68-2.20", true, null),
                 new WireRunProposalDto("C-03", 7L, new BigDecimal("3400"), new BigDecimal("5000"), new BigDecimal("1600"), "68-3.40", "68-5.00", false,
@@ -14025,8 +14025,8 @@ class ViewLayerTest {
         click("wire-runs-propose");
         ComboBox<RefItem> proposalsTrack = comboWithId("wire-run-proposals-track");
         LocatorJ._setValue(proposalsTrack, proposalsTrack.getListDataView().getItems().filter(item -> item.id() == 7L).findFirst().orElseThrow());
-        assertEquals(List.of("C-02", "68-2.20 (kp 2200.5)", "68-3.40 (kp 3400)", "1199.5 m"),
-                GridKt._getFormattedRow(gridWithId("wire-run-proposals-grid"), 0).subList(0, 4));
+        assertEquals(List.of("C-02", "Catenaria flexible", "68-2.20 (kp 2200.5)", "68-3.40 (kp 3400)", "1199.5 m"),
+                GridKt._getFormattedRow(gridWithId("wire-run-proposals-grid"), 0).subList(0, 5));
         assertTrue(GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 1, "action") instanceof Span, "el que ya existe no se ofrece");
         // El que el diseno no admite tal cual se propone igual, marcado «Revisar» con el motivo del servicio.
         Span review = LocatorJ._get(GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 2, "action"), Span.class);
@@ -14155,6 +14155,59 @@ class ViewLayerTest {
         assertTrue(spans.get(2).contains("<path") && spans.get(2).contains("data-kind=\"dropper\""));
         assertFalse(spans.get(2).contains("Catenaria flexible"), "la de siempre no se dice");
         assertTrue(ProductionMapDrawing.wireRunTitle(map.wireRuns().getFirst()).startsWith("Canton PAC-01 · Catenaria rigida · KP 100 a 110"));
+    }
+
+    /**
+     * La propuesta de una via de metro, como en mto-frontend: cada canton dice su sistema y se da de alta con el; lo
+     * que va con poste es flexible o tranviaria, y con un codigo de anclaje, del sistema que se elija.
+     */
+    @Test
+    void theProposedWireRunsSayTheirSystemAndThoseOnPolesAreFlexibleOrTramway() {
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        stubProductionReferences();
+        when(wireRunClient.find(any(), any(), any(), anyInt(), anyInt(), anyList())).thenReturn(page(List.of(), 0, 50));
+        WireRunProposalDto rigid = new WireRunProposalDto("C-01", 7L, BigDecimal.ZERO, new BigDecimal("200"), new BigDecimal("200"), "R-1", "R-2", false, null,
+                WireSystem.RIGID);
+        when(wireRunClient.proposals(eq(7L), any(), any())).thenAnswer(call -> List.of(rigid,
+                new WireRunProposalDto("C-02", 7L, new BigDecimal("210"), new BigDecimal("800"), new BigDecimal("590"), "P-1", "P-2", false, null,
+                        call.getArgument(2) == null ? WireSystem.FLEXIBLE : call.getArgument(2))));
+
+        UI.getCurrent().navigate(ProductionRoutes.WIRE_RUNS);
+        click("wire-runs-propose");
+        ComboBox<RefItem> track = comboWithId("wire-run-proposals-track");
+        LocatorJ._setValue(track, track.getListDataView().getItems().filter(item -> item.id() == 7L).findFirst().orElseThrow());
+        verify(wireRunClient).proposals(7L, null, null);
+        assertEquals(List.of("Catenaria rigida", "Catenaria flexible"), List.of(
+                GridKt._getFormattedRow(gridWithId("wire-run-proposals-grid"), 0).get(1), GridKt._getFormattedRow(gridWithId("wire-run-proposals-grid"), 1).get(1)));
+
+        // Sin codigo de anclaje se propone la catenaria: solo flexible o tranviaria, y la de siempre no viaja.
+        Select<WireSystem> system = LocatorJ._get(Select.class, spec -> spec.withId("wire-run-proposals-system"));
+        assertEquals(WireSystem.FLEXIBLE, system.getValue());
+        assertEquals(List.of(WireSystem.FLEXIBLE, WireSystem.TRAMWAY), system.getListDataView().getItems().toList());
+        LocatorJ._setValue(system, WireSystem.TRAMWAY);
+        verify(wireRunClient).proposals(7L, null, WireSystem.TRAMWAY);
+        assertEquals("Catenaria tranviaria", GridKt._getFormattedRow(gridWithId("wire-run-proposals-grid"), 1).get(1));
+
+        // Cada uno se da de alta con su sistema.
+        when(wireRunClient.create(any())).thenReturn(null);
+        LocatorJ._click((Button) GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 0, "action"));
+        verify(wireRunClient).create(new WireRunRequest("C-01", 7L, BigDecimal.ZERO, new BigDecimal("200"), new BigDecimal("200"), null, WireSystem.RIGID));
+        LocatorJ._click((Button) GridKt._getCellComponent(gridWithId("wire-run-proposals-grid"), 1, "action"));
+        verify(wireRunClient).create(new WireRunRequest("C-02", 7L, new BigDecimal("210"), new BigDecimal("800"), new BigDecimal("590"), null,
+                WireSystem.TRAMWAY));
+
+        // Con un codigo de anclaje se ofrecen todos, y lo elegido se queda: un tramo de feeder entre sus anclajes.
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("wire-run-proposals-anchorage")), "AnFW");
+        assertEquals(WireSystem.selectable(), system.getListDataView().getItems().toList());
+        assertEquals(WireSystem.TRAMWAY, system.getValue());
+        LocatorJ._setValue(system, WireSystem.FEEDER);
+        verify(wireRunClient).proposals(7L, "AnFW", WireSystem.FEEDER);
+        // Sin el codigo, el feeder deja de ofrecerse y la propuesta vuelve a la catenaria de siempre.
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("wire-run-proposals-anchorage")), "");
+        assertEquals(WireSystem.FLEXIBLE, system.getValue());
+        verify(wireRunClient, times(2)).proposals(7L, null, null);
+        // Uno de un servicio anterior, sin sistema: flexible, y su alta no lo manda.
+        assertNull(new WireRunProposalDto("C-09", 7L, BigDecimal.ZERO, BigDecimal.TEN, BigDecimal.TEN, "A", "B", false, null).toRequest().system());
     }
 
     /** Un objetivo es de un paquete: se elige, se pone con su version y el fin no es anterior al inicio. */
