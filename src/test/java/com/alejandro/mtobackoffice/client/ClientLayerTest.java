@@ -5575,6 +5575,13 @@ class ClientLayerTest {
                         + "{\"code\":\"RIGID_SUPPORT\",\"scope\":\"PROFILE\",\"applicability\":\"RIGID\",\"wireSystems\":null},"
                         + "{\"code\":\"POLE_ERECTION\",\"scope\":\"PROFILE\",\"applicability\":\"CONVENTIONAL\"}]", MediaType.APPLICATION_JSON));
 
+        // La propuesta de una via de metro: el sistema que se pide viaja, y cada propuesto dice el suyo.
+        server.expect(requestTo(runs + "/proposals?trackId=7&system=TRAMWAY")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"code\":\"C-01\",\"trackId\":7,\"startKp\":0,\"endKp\":200,\"lengthM\":200,\"startProfile\":\"R-1\","
+                        + "\"endProfile\":\"R-2\",\"exists\":true,\"system\":\"RIGID\"},{\"code\":\"C-02\",\"trackId\":7,\"startKp\":210,"
+                        + "\"endKp\":800,\"lengthM\":590,\"startProfile\":\"P-1\",\"endProfile\":\"P-2\",\"exists\":false,\"system\":\"TRAMWAY\"},"
+                        + "{\"code\":\"C-03\",\"trackId\":7,\"startKp\":800,\"endKp\":900,\"lengthM\":100,\"exists\":false}]", MediaType.APPLICATION_JSON));
+
         var found = asUser(() -> wireRunClient.enabledOnTrack(7L));
         asUser(() -> wireRunClient.create(new com.alejandro.mtobackoffice.client.dto.production.WireRunRequest("RET-01", 7L, new BigDecimal("1000"),
                 new BigDecimal("2800"), null, null, Enum.valueOf(system, "RETURN"))));
@@ -5582,6 +5589,13 @@ class ClientLayerTest {
                 UUID.fromString(WIRE_RUN_ID), MergePatch.of(new com.alejandro.mtobackoffice.client.dto.production.WireRunUpdateRequest(
                         null, null, null, null, null, null, Enum.valueOf(system, "TRAMWAY")), 2L))));
         var activities = asUser(() -> productionCatalogClient.activities());
+        var proposed = asUser(() -> wireRunClient.proposals(7L, null, Enum.valueOf(system, "TRAMWAY")));
+        assertEquals(Enum.valueOf(system, "RIGID"), proposed.getFirst().system());
+        assertTrue(proposed.getFirst().alreadyExists());
+        assertEquals(Enum.valueOf(system, "TRAMWAY"), proposed.get(1).toRequest().system());
+        assertNull(proposed.get(2).system(), "un servicio anterior no lo dice");
+        assertEquals(Enum.valueOf(system, "FLEXIBLE"), proposed.get(2).systemOrDefault());
+        assertNull(proposed.get(2).toRequest().system(), "y el de siempre no viaja en el alta");
 
         assertEquals(Enum.valueOf(system, "RIGID"), found.getFirst().system());
         assertNull(found.get(1).system(), "un servicio anterior no lo dice");
@@ -5644,7 +5658,7 @@ class ClientLayerTest {
 
         UUID run = UUID.fromString(WIRE_RUN_ID);
         var found = asUser(() -> wireRunClient.find(" c-0 ", 7L, true, 0, 50, List.of()));
-        var proposals = asUser(() -> wireRunClient.proposals(7L, "AnMC"));
+        var proposals = asUser(() -> wireRunClient.proposals(7L, "AnMC", null));
         asUser(() -> wireRunClient.create(proposals.getFirst().toRequest()));
         asUser(() -> wireRunClient.update(run, MergePatch.of(new com.alejandro.mtobackoffice.client.dto.production.WireRunUpdateRequest(
                 null, null, null, new BigDecimal("1215"), null, false), 2L)));
