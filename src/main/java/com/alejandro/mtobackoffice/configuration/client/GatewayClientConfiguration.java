@@ -42,6 +42,8 @@ import com.alejandro.mtobackoffice.client.stock.SupplierClient;
 import com.alejandro.mtobackoffice.client.stock.WarehouseClient;
 import com.alejandro.mtobackoffice.client.users.UsersClient;
 import com.alejandro.mtobackoffice.configuration.security.KeycloakClientRegistrations;
+import com.alejandro.mtobackoffice.configuration.security.KeycloakHttpClients;
+import com.alejandro.mtobackoffice.configuration.security.KeycloakHttpProperties;
 import com.alejandro.mtobackoffice.configuration.security.LiveAuthorities;
 import com.alejandro.mtobackoffice.configuration.security.RefreshedTokenHandler;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -50,7 +52,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientProviderBuilder;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.web.client.RestClient;
@@ -81,12 +82,12 @@ public class GatewayClientConfiguration {
     @Bean
     public OAuth2AuthorizedClientManager userAuthorizedClientManager(ClientRegistrationRepository clientRegistrations,
                                                                      OAuth2AuthorizedClientService authorizedClients,
-                                                                     LiveAuthorities liveAuthorities) {
+                                                                     LiveAuthorities liveAuthorities,
+                                                                     KeycloakHttpProperties keycloakHttp) {
         AuthorizedClientServiceOAuth2AuthorizedClientManager manager =
                 new AuthorizedClientServiceOAuth2AuthorizedClientManager(clientRegistrations, authorizedClients);
-        manager.setAuthorizedClientProvider(OAuth2AuthorizedClientProviderBuilder.builder()
-                .refreshToken()
-                .build());
+        // Con plazo (app.keycloak.http.token-*): el cliente de token por defecto no tiene ninguno.
+        manager.setAuthorizedClientProvider(KeycloakHttpClients.refreshTokenProvider(keycloakHttp));
         manager.setAuthorizationSuccessHandler(new RefreshedTokenHandler(authorizedClients, liveAuthorities));
         return manager;
     }

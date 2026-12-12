@@ -1,5 +1,20 @@
 package com.alejandro.mtobackoffice.configuration.security;
 
+import com.alejandro.mtobackoffice.client.error.SessionExpiredApiException;
+import com.alejandro.mtobackoffice.client.error.UnreachableApiException;
+import com.alejandro.mtobackoffice.configuration.client.GatewayClientConfiguration;
+import com.alejandro.mtobackoffice.configuration.client.UserTokenProvider;
+import com.alejandro.mtobackoffice.ui.support.UiErrors;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.RSASSASigner;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jose.jwk.gen.RSAKeyGenerator;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -10,11 +25,18 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.InMemoryOAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationExchange;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
+import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationResponse;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
@@ -22,8 +44,16 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUserAuthority;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
 
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,6 +66,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** El mapeo de roles, el registro OIDC y la resolucion del principal, sin contexto de Spring. */
@@ -613,5 +644,197 @@ class SecurityLayerTest {
 
         assertEquals("refreshed", clients.loadAuthorizedClient("keycloak", PERSON).getAccessToken().getTokenValue());
         assertTrue(authorities(current().getAuthorities()).contains("ROLE_CONFIG_WRITE"), "el permiso concedido aparece");
+    }
+
+    // --- Nada espera a Keycloak sin plazo ----------------------------------------------------------
+
+    private static final Duration SHORT = Duration.ofMillis(300);
+    private static final KeycloakHttpProperties SHORT_TIMEOUTS = new KeycloakHttpProperties(SHORT, SHORT, SHORT, SHORT);
+
+    private static ClientRegistration registrationAt(int port) {
+        return KeycloakClientRegistrations.keycloak(new KeycloakProperties("http://127.0.0.1:" + port + "/realms/mto",
+                "mto-backoffice", "secret", LISTED_CLIENTS));
+    }
+
+    /** El proveedor de tokens tal como lo monta la aplicacion, con una persona cuyo access token ya caduco. */
+    private UserTokenProvider tokensOf(ClientRegistration registration, InMemoryOAuth2AuthorizedClientService clients) {
+        Instant now = Instant.now();
+        clients.saveAuthorizedClient(new OAuth2AuthorizedClient(registration, PERSON,
+                        new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "caducado", now.minusSeconds(600), now.minusSeconds(300)),
+                        new OAuth2RefreshToken("refresh-1", now.minusSeconds(600))),
+                new TestingAuthenticationToken(PERSON, "n/a"));
+        GatewayClientConfiguration configuration = new GatewayClientConfiguration();
+        return configuration.userTokenProvider(configuration.userAuthorizedClientManager(
+                new InMemoryClientRegistrationRepository(registration), clients, new LiveAuthorities(readerOf()), SHORT_TIMEOUTS));
+    }
+
+    /**
+     * Un Keycloak que acepta la conexion y no contesta: el cliente de token por defecto de Spring Security
+     * no tiene plazo, y renovar el token de la persona colgaba su hilo para siempre. Con
+     * {@code app.keycloak.http.token-*} se corta, y no es una sesion caducada (Keycloak no ha dicho que
+     * no): es «no se ha podido contactar», el refresh token sigue guardado y la siguiente llamada reintenta.
+     */
+    @Test
+    void aKeycloakThatAcceptsTheTokenRefreshAndNeverAnswersIsUnreachableWithinTheTimeoutAndNotAnExpiredSession() throws Exception {
+        try (ServerSocket mute = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            ClientRegistration registration = registrationAt(mute.getLocalPort());
+            InMemoryOAuth2AuthorizedClientService clients =
+                    new InMemoryOAuth2AuthorizedClientService(new InMemoryClientRegistrationRepository(registration));
+            UserTokenProvider tokens = tokensOf(registration, clients);
+
+            UnreachableApiException unreachable = assertTimeoutPreemptively(Duration.ofSeconds(5),
+                    () -> assertThrows(UnreachableApiException.class, () -> tokens.accessToken(PERSON)),
+                    "The token refresh still waits for Keycloak without a timeout");
+
+            assertEquals("No se ha podido contactar con el servidor. Comprueba la conexion y vuelve a intentarlo.",
+                    UiErrors.message(unreachable));
+            assertEquals("refresh-1", clients.loadAuthorizedClient("keycloak", PERSON).getRefreshToken().getTokenValue(),
+                    "the person is still logged in: the next call tries again");
+        }
+    }
+
+    /**
+     * Con el plazo puesto, el cliente de token sigue hablando OAuth2 ({@code setRestClient} sustituye el
+     * cliente entero): el refresh viaja como formulario con el secreto en Basic y su respuesta se lee; un
+     * {@code invalid_grant} (el refresh token caducado, la sesion SSO cerrada) sigue siendo «volver a
+     * entrar», y un 5xx de Keycloak, como su silencio, no.
+     */
+    @Test
+    void theTokenRefreshWithTimeoutsStillSpeaksOAuth2AndOnlyKeycloakSayingNoIsAnExpiredSession() throws Exception {
+        List<String> requests = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicReference<String> mode = new java.util.concurrent.atomic.AtomicReference<>("ok");
+        HttpServer keycloak = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        keycloak.createContext("/realms/mto/protocol/openid-connect/token", exchange -> {
+            requests.add(exchange.getRequestHeaders().getFirst("Authorization") + " "
+                    + new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            switch (mode.get()) {
+                case "ok" -> respond(exchange, 200, "{\"access_token\":\"renovado\",\"token_type\":\"Bearer\",\"expires_in\":300,"
+                        + "\"refresh_token\":\"refresh-2\"}");
+                case "expired" -> respond(exchange, 400, "{\"error\":\"invalid_grant\",\"error_description\":\"Token is not active\"}");
+                default -> respond(exchange, 503, "{}");
+            }
+        });
+        keycloak.start();
+        try {
+            ClientRegistration registration = registrationAt(keycloak.getAddress().getPort());
+            InMemoryOAuth2AuthorizedClientService clients =
+                    new InMemoryOAuth2AuthorizedClientService(new InMemoryClientRegistrationRepository(registration));
+
+            assertEquals("renovado", tokensOf(registration, clients).accessToken(PERSON));
+            assertEquals("Basic " + Base64.getEncoder().encodeToString("mto-backoffice:secret".getBytes(StandardCharsets.UTF_8))
+                    + " grant_type=refresh_token&refresh_token=refresh-1", requests.getFirst());
+            assertEquals("refresh-2", clients.loadAuthorizedClient("keycloak", PERSON).getRefreshToken().getTokenValue());
+
+            mode.set("expired");
+            UserTokenProvider expired = tokensOf(registration, clients);
+            assertThrows(SessionExpiredApiException.class, () -> expired.accessToken(PERSON));
+
+            mode.set("down");
+            UserTokenProvider down = tokensOf(registration, clients);
+            assertThrows(UnreachableApiException.class, () -> down.accessToken(PERSON));
+        } finally {
+            keycloak.stop(0);
+        }
+    }
+
+    /** Lo mismo al entrar: el canje del codigo por los tokens no espera a Keycloak mas que su plazo. */
+    @Test
+    void aKeycloakThatNeverAnswersTheCodeExchangeFailsTheLoginWithinTheTimeout() throws Exception {
+        try (ServerSocket mute = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            ClientRegistration registration = registrationAt(mute.getLocalPort());
+            OAuth2AuthorizationRequest request = OAuth2AuthorizationRequest.authorizationCode()
+                    .authorizationUri(registration.getProviderDetails().getAuthorizationUri())
+                    .clientId(registration.getClientId()).redirectUri("http://localhost:8085/login/oauth2/code/keycloak")
+                    .state("state-1").build();
+            OAuth2AuthorizationResponse response = OAuth2AuthorizationResponse.success("code-1")
+                    .redirectUri("http://localhost:8085/login/oauth2/code/keycloak").state("state-1").build();
+            OAuth2AuthorizationCodeGrantRequest grant = new OAuth2AuthorizationCodeGrantRequest(registration,
+                    new OAuth2AuthorizationExchange(request, response));
+            OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> client =
+                    new SecurityConfiguration().authorizationCodeTokenClient(SHORT_TIMEOUTS);
+
+            assertTimeoutPreemptively(Duration.ofSeconds(5),
+                    () -> assertThrows(OAuth2AuthorizationException.class, () -> client.getTokenResponse(grant)),
+                    "The code exchange still waits for Keycloak without a timeout");
+        }
+    }
+
+    /**
+     * Un Keycloak que acepta la conexion y no sirve el JWK Set: los decodificadores por defecto esperaban
+     * 30 s de lectura. Ni el ID token del login ni el access token (el del login y cada renovado) esperan
+     * mas que {@code app.keycloak.http.jwk-set-read-timeout}.
+     */
+    @Test
+    void aJwkSetThatNeverAnswersRejectsTheIdTokenAndTheAccessTokenWithinItsTimeout() throws Exception {
+        try (ServerSocket mute = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            ClientRegistration registration = registrationAt(mute.getLocalPort());
+            Base64.Encoder base64 = Base64.getUrlEncoder().withoutPadding();
+            String token = base64.encodeToString("{\"alg\":\"RS256\",\"typ\":\"JWT\",\"kid\":\"key-1\"}".getBytes(StandardCharsets.UTF_8))
+                    + "." + base64.encodeToString("{\"sub\":\"subject-1\",\"exp\":4102444800}".getBytes(StandardCharsets.UTF_8))
+                    + "." + base64.encodeToString(new byte[256]);
+            JwtDecoder idTokens = new SecurityConfiguration().idTokenDecoderFactory(SHORT_TIMEOUTS).createDecoder(registration);
+            AccessTokenReader accessTokens = new SecurityConfiguration().accessTokenReader(mapper, SHORT_TIMEOUTS);
+
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertThrows(JwtException.class, () -> idTokens.decode(token)),
+                    "The JWK Set download of the ID token still waits with the default timeouts");
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> assertThrows(JwtException.class, () -> accessTokens.read(registration, token)),
+                    "The JWK Set download of the access token still waits with the default timeouts");
+        }
+    }
+
+    /**
+     * La fabrica del ID token con plazo repite la de Spring Security: verifica la firma contra el JWK Set,
+     * convierte los claims a su tipo y aplica los validadores de OIDC (un ID token para otro cliente no vale).
+     */
+    @Test
+    void theIdTokenDecoderWithTimeoutsStillVerifiesTheSignatureConvertsTheClaimsAndValidatesTheAudience() throws Exception {
+        RSAKey key = new RSAKeyGenerator(2048).keyID("key-1").generate();
+        HttpServer keycloak = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        keycloak.createContext("/realms/mto/protocol/openid-connect/certs",
+                exchange -> respond(exchange, 200, new JWKSet(key.toPublicJWK()).toString()));
+        keycloak.start();
+        try {
+            ClientRegistration registration = registrationAt(keycloak.getAddress().getPort());
+            JwtDecoder decoder = new SecurityConfiguration().idTokenDecoderFactory(SHORT_TIMEOUTS).createDecoder(registration);
+            String issuer = registration.getProviderDetails().getIssuerUri();
+
+            Jwt idToken = decoder.decode(idToken(key, issuer, "mto-backoffice"));
+
+            assertEquals("u-1", idToken.getSubject());
+            assertEquals(Boolean.TRUE, idToken.getClaim("email_verified"), "the claim converter of the default factory");
+            assertInstanceOf(Instant.class, idToken.getClaim("auth_time"));
+            assertThrows(JwtValidationException.class, () -> decoder.decode(idToken(key, issuer, "otro-cliente")));
+            assertThrows(JwtException.class, () -> decoder.decode(
+                    idToken(new RSAKeyGenerator(2048).keyID("key-1").generate(), issuer, "mto-backoffice")));
+        } finally {
+            keycloak.stop(0);
+        }
+    }
+
+    private static String idToken(RSAKey key, String issuer, String audience) throws Exception {
+        Instant now = Instant.now();
+        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(),
+                new JWTClaimsSet.Builder().issuer(issuer).subject("u-1").audience(audience)
+                        .issueTime(java.util.Date.from(now)).expirationTime(java.util.Date.from(now.plusSeconds(300)))
+                        .claim("auth_time", now.getEpochSecond()).claim("email_verified", "true").build());
+        jwt.sign(new RSASSASigner(key));
+        return jwt.serialize();
+    }
+
+    private static void respond(HttpExchange exchange, int status, String json) throws java.io.IOException {
+        byte[] body = json.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().add("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, body.length);
+        try (exchange) {
+            exchange.getResponseBody().write(body);
+        }
+    }
+
+    @Test
+    void aKeycloakTimeoutThatIsNoneStopsTheStartup() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new KeycloakHttpProperties(Duration.ofSeconds(2), Duration.ZERO, Duration.ofSeconds(2), Duration.ofSeconds(3)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new KeycloakHttpProperties(Duration.ofSeconds(2), Duration.ofSeconds(5), Duration.ofSeconds(2), null));
     }
 }

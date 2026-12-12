@@ -810,6 +810,31 @@ class ClientLayerTest {
     }
 
     /**
+     * El 504 del gateway: la peticion salio y el servicio no contesto en sus 15 s. Llega con el cuerpo del
+     * 503 de fallback (el servicio y la correlacion) pero sin {@code Retry-After}: no invita a repetirla.
+     */
+    @Test
+    void gateway504CarriesTheServiceAndItsReferenceAndNoRetryAfter() {
+        server.expect(requestTo(GATEWAY + "/api/stock/movements/outputs"))
+                .andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT)
+                        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                        .header("X-Correlation-Id", "corr-504")
+                        .body("""
+                                {"type":"about:blank","title":"Gateway Timeout","status":504,
+                                 "detail":"El servicio mto-stock no ha contestado a tiempo. No se sabe si la operaci\u00f3n se hizo: compru\u00e9balo antes de repetirla.",
+                                 "instance":"/api/stock/movements/outputs","service":"mto-stock","correlationId":"corr-504"}
+                                """));
+
+        ServiceUnavailableApiException exception = assertThrows(ServiceUnavailableApiException.class,
+                () -> asUser(() -> restClient.post().uri("/api/stock/movements/outputs").retrieve().toBodilessEntity()));
+
+        assertEquals(504, exception.getStatus().value());
+        assertTrue(exception.getRetryAfter().isEmpty());
+        assertEquals("mto-stock", exception.getProblem().service());
+        assertEquals("corr-504", exception.getReference());
+    }
+
+    /**
      * El gateway no contesta (conexion rechazada, timeout): no hay respuesta que decodificar, y aun asi
      * sale tipado, con el id de correlacion que se mando como referencia, y no como el
      * ResourceAccessException del RestClient, que ninguna vista captura.
