@@ -9,6 +9,9 @@ import org.springframework.http.HttpStatus;
  * {@code NetworkError} de mto-frontend. Es transitorio, y su referencia es el
  * {@code X-Correlation-Id} que se mando, por si la llamada llego al gateway antes de cortarse.
  *
+ * <p>Tambien lo es que Keycloak no conteste al renovar el token de la persona ({@code UserTokenProvider}):
+ * no es una sesion caducada, la llamada al gateway no llego a salir (no hay referencia) y reintentar vale.</p>
+ *
  * <p>{@link #getStatus()} dice 503, que es lo que una descarga servida por esta aplicacion
  * responde al navegador; ningun servicio lo ha dicho.</p>
  */

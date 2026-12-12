@@ -28,7 +28,7 @@ import java.util.Map;
  * pediria credenciales.</p>
  */
 @Configuration
-@EnableConfigurationProperties(KeycloakProperties.class)
+@EnableConfigurationProperties({KeycloakProperties.class, KeycloakHttpProperties.class})
 public class KeycloakClientRegistrations {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(KeycloakClientRegistrations.class);
