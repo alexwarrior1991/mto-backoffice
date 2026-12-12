@@ -70,7 +70,10 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `SecurityRoles`, `UserRoles`, `StockRoles`, `MaintenanceRoles`, `NotificationRoles`,
   `ResourcesRoles` y `ProductionRoles` (los permisos de `mto-configuration-api`, `mto-users-api`, `mto-stock-api`,
   `mto-maintenance-api`, `mto-notification-api`, `mto-resources-api` y `mto-production-api`), `SecurityAuthorityPrefixes`,
-  `JwtClaimNames`, `KeycloakProperties`.
+  `JwtClaimNames`, `KeycloakProperties`, `KeycloakHttpProperties` (`app.keycloak.http.*`, los plazos de las
+  llamadas a Keycloak, las mismas properties que los servicios) y `KeycloakHttpClients` (el endpoint de token
+  y el JWK Set con esos plazos: el proveedor de `refresh_token`, el cliente que canjea el código del login y
+  la fábrica del decodificador del ID token).
 - `configuration/client` — `GatewayClientConfiguration` (un `RestClient` hacia el gateway con tres
   interceptores, `BearerTokenInterceptor`, `CorrelationIdInterceptor` y `TransportFailureInterceptor`, y `ApiErrorDecoder` como
   manejador de estado; `HttpServiceProxyFactory` para las interfaces `@HttpExchange`),
@@ -357,6 +360,25 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   hilo de fondo el principal se fija con `CurrentPrincipal.runAs(nombre, tarea)`; en una petición o
   dentro de `UI.access()` lo da el `SecurityContextHolder` (estrategia Vaadin-aware). Sin principal,
   ninguna llamada sale (`SessionExpiredApiException`).
+- **Nada espera a Keycloak sin plazo, y Keycloak que no contesta no es una sesión caducada.**
+  - El endpoint de token (canjear el código al entrar y renovar) va con `app.keycloak.http.token-*` (2 s /
+    5 s) y el JWK Set del ID token y del access token con `jwk-set-*` (2 s / 3 s): `KeycloakHttpClients`,
+    con las mismas properties que los servicios. Los clientes por defecto de Spring Security no tienen
+    plazo (el de token) o tienen 30 s + 30 s (el JWK Set). El userinfo no se pide.
+  - `setRestClient` sustituye el cliente de token entero: `tokenRestClient` lleva los dos conversores y
+    el manejador de errores de OAuth2 del de por defecto. `OidcIdTokenDecoderFactory` no deja cambiar su
+    cliente HTTP, así que `idTokenDecoderFactory` repite lo que hace (RS256, sus validadores, su conversor
+    de claims) y solo añade el plazo. `oauth2Login` recoge **por su tipo** los beans
+    `authorizationCodeTokenClient` e `idTokenDecoderFactory` de `SecurityConfiguration`
+    (`MtoBackofficeApplicationTests` comprueba que son los que usa el login).
+  - Al renovar (`UserTokenProvider`), si el endpoint de token no responde en su plazo, rechaza la
+    conexión, contesta algo ilegible (`invalid_token_response`) o un 5xx (`server_error`,
+    `temporarily_unavailable`), es `UnreachableApiException`: «No se ha podido contactar con el
+    servidor…», sin «Volver a entrar». Keycloak no ha dicho que no, el refresh token sigue guardado, la
+    llamada al gateway no salió (reintentar es seguro) y mandar a la persona a un login que tampoco
+    contesta le haría perder lo que tuviera escrito. `SessionExpiredApiException` queda para cuando
+    Keycloak dice que no (`invalid_grant`: el refresh caducado o la sesión SSO cerrada) o no hay token.
+    Como en mto-frontend, donde renovar sin respuesta es un `NetworkError`.
 - **Cada llamada saliente lleva un `X-Correlation-Id` nuevo** (UUID). El gateway lo acepta y lo
   propaga al servicio; es la referencia que enseñan las notificaciones de error.
 - **Los DTO son un subconjunto**: solo las claves que la UI usa. Un campo nuevo en el servicio no
@@ -367,14 +389,18 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   código por campo—, el JSON de `mto-stock`, que no es `problem+json` y trae `error` y `message`
   —alias en `title` y `detail`— y que `mto-maintenance` manda igual, con `path` y `method` de más,
   el 401/403 del gateway solo con `correlationId`, y el 503 del
-  fallback del gateway con `Retry-After` y `service`) y las vistas solo conocen
+  fallback del gateway con `Retry-After` y `service`, o su 504, con el mismo cuerpo y sin `Retry-After`) y las vistas solo conocen
   `BackofficeApiException` y sus subclases. Un cuerpo que no es JSON va, acotado, al detalle, salvo que sea
   HTML (lo diga el `Content-Type` o el propio cuerpo: la página de error de un proxy), que no se enseña
   nunca, como en mto-frontend: queda el estado y la referencia. Un fallo de transporte (el gateway no acepta la
   conexión, no se resuelve o no contesta en el `read-timeout`, 20 s: por encima de los 15 s del
   gateway hacia los servicios, para que su 503/504 llegue antes) tampoco sale crudo:
   `TransportFailureInterceptor`, el último de la cadena, lo tipa como `UnreachableApiException` con
-  el `X-Correlation-Id` que se mandó, y se dice como el `NetworkError` de mto-frontend. Un 502 no es transitorio y su notificación lleva el
+  el `X-Correlation-Id` que se mandó, y se dice como el `NetworkError` de mto-frontend. **Un 504 no es un 503**: el 503 del gateway es
+  transitorio (la petición no llegó a salir: «El servicio no esta disponible ahora mismo. Intentalo en N s.»),
+  y el 504 es que salió y el servicio no contestó en sus 15 s, así que pudo hacerla: se dice «El servicio no
+  ha contestado a tiempo. No se sabe si la operacion se hizo: compruebalo antes de repetirla.»
+  (`UiErrors.OUTCOME_UNKNOWN`), con su referencia y sin invitar a reintentar, como en mto-frontend. Un 502 no es transitorio y su notificación lleva el
   detalle; un 409 `STK-001` es falta de stock y un 422 sin errores por campo es una regla de negocio
   (`UiErrors` los dice así, no como «conflicto» ni «petición no válida»). Los dos 409 de
   `mto-configuration` tampoco se dicen igual: `CON-001` es una versión vieja («recarga y vuelve a
@@ -1176,7 +1202,7 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
 
 Una clase por capa; se añaden métodos, no clases: `ClientLayerTest` (interfaces `@HttpExchange` y
 `RestClient` reales contra `MockRestServiceServer`: prefijo del gateway, Bearer y correlación, forma
-de página, `problem+json` de configuration, 401/403 y 503 del gateway, cuerpo no JSON, un fallo de
+de página, `problem+json` de configuration, 401/403 y 503 del gateway, su 504 con el servicio y la referencia y sin `Retry-After`, cuerpo no JSON, un fallo de
 transporte tipado con el id de correlación que se mandó; los
 catálogos: el `versionNumber` leído en el `PUT` y en el lote, y los dos 409 de configuration
 (`CON-001` y `BUS-002`) distinguidos por su código; los maestros: resolución del genérico, la vía
@@ -1229,10 +1255,14 @@ descubrimiento, roles desde el access token, `CurrentPrincipal`; los permisos qu
 renovado: el retirado y el concedido con la persona intacta, un rol de realm que sigue sin conceder,
 los mismos roles sin sustituir nada, el token que no se verifica ignorado, las demás sesiones de la
 persona en su siguiente petición tras renovarlo un hilo de fondo, la de otra persona intacta, y el
-manejador que guarda el cliente y avisa), `ViewLayerTest` (Karibu-Testing 2.7.3 sobre el contexto de Spring: el catálogo
+manejador que guarda el cliente y avisa; y los plazos de Keycloak: un Keycloak mudo al renovar es
+«no se ha podido contactar» dentro del plazo y no una sesión caducada, el refresh con plazo sigue hablando
+OAuth2 (`invalid_grant` sí es volver a entrar, un 5xx no), el canje del código y el JWK Set del ID token y
+del access token cortados en su plazo, la fábrica del ID token que sigue verificando firma, claims y
+audiencia, y un plazo a cero que impide arrancar), `ViewLayerTest` (Karibu-Testing 2.7.3 sobre el contexto de Spring: el catálogo
 de la ruta y su filtro local, menú por roles, controles de escritura ocultos sin permiso, alta por
 diálogo, errores del servicio campo a campo, el gateway inalcanzable dicho por la pantalla y callado
-por la campana, la modificación con la versión leída y la siguiente
+por la campana, el 504 del gateway dicho como «no se sabe si se hizo» y no como el 503, la modificación con la versión leída y la siguiente
 con la recargada, la versión vieja con su aviso de recargar y el diálogo abierto, los dos 409 de
 configuration dichos distinto, borrado con confirmación, lote sobre la selección con la versión
 de cada fila, parser del alta múltiple, notificación de error, diagnóstico de audiencias; los
@@ -1335,7 +1365,8 @@ cada servicio y los seis clientes cuyos roles son permisos; redirección al logi
 salud; ausencia de artefactos comerciales; las dos hojas de Lumo en el shell; la aplicación en hilos
 virtuales, también el executor de tareas que usa Vaadin, `theApplicationRunsOnVirtualThreadsAndSoDoesTheTaskExecutorVaadinUses`;
 el timeout de sesión del servlet y `vaadin.close-idle-sessions`, que `ViewLayerTest` comprueba además en el servicio de Vaadin;
-el manejador de renovación puesto en el manager, y la siguiente petición de una sesión, por la cadena
+el manejador de renovación puesto en el manager, el login que canjea el código y verifica el ID token con los
+beans con plazo, y la siguiente petición de una sesión, por la cadena
 de filtros real, con los roles del último token). Que el menú, la campana, los botones y la vista
 cambian en la siguiente navegación tras un token con otros roles es un caso de `ViewLayerTest`
 (`aRefreshedTokenWithOtherRolesChangesTheMenuTheButtonsAndTheViewsAtTheNextNavigation`). Lo que trajo la

@@ -969,6 +969,34 @@ class ViewLayerTest {
         assertTrue(LocatorJ._find(LovCrudView.class).isEmpty());
     }
 
+    /**
+     * El 504 del gateway no es el 503 transitorio: la peticion salio y el servicio pudo hacerla. No se dice
+     * «reintenta» sino que no se sabe si se hizo, con la referencia para buscarla.
+     */
+    @Test
+    void aGatewayTimeoutSaysTheOutcomeIsUnknownInsteadOfInvitingToRetry() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        ApiProblem problem = new ApiProblem("about:blank", "Gateway Timeout", 504,
+                "El servicio mto-configuration no ha contestado a tiempo. No se sabe si la operacion se hizo: compruebalo antes de repetirla.",
+                null, null, null, "corr-504", null, null, null, "mto-configuration");
+        BackofficeApiException timedOut = BackofficeApiException.of(HttpStatus.GATEWAY_TIMEOUT, problem, "corr-504", null,
+                "GET /api/configuration/profile-statuses");
+        when(lovClient.findAll(PROFILE_STATUSES)).thenThrow(timedOut);
+
+        UI.getCurrent().navigate(CATALOGUE_ROUTE);
+
+        List<Notification> notifications = NotificationsKt.getNotifications();
+        assertEquals(1, notifications.size());
+        LocatorJ._get(notifications.getFirst(), Span.class, spec -> spec.withText(
+                "El servicio no ha contestado a tiempo. No se sabe si la operacion se hizo: compruebalo antes de repetirla."));
+        LocatorJ._get(notifications.getFirst(), Span.class, spec -> spec.withText("Referencia: corr-504"));
+        // Ni el 503 ni el 502: uno invita a reintentar y el otro dice que no se pudo.
+        assertEquals("El servicio no esta disponible ahora mismo. Intentalo mas tarde.", UiErrors.message(
+                BackofficeApiException.of(HttpStatus.SERVICE_UNAVAILABLE, problem, "corr-503", null, "GET /x")));
+        assertTrue(UiErrors.message(BackofficeApiException.of(HttpStatus.BAD_GATEWAY, ApiProblem.empty(), null, null, "GET /x"))
+                .startsWith("El servicio no ha podido completar la operacion."));
+    }
+
     @Test
     void anApiErrorBecomesANotificationWithItsReference() {
         loginAs("config.lector", "ROLE_CONFIG_READ");

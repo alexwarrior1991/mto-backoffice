@@ -60,6 +60,10 @@ public final class UiErrors {
             "ELM-404", "Ese elemento no existe o aun no ha llegado desde Infraestructura.",
             "PTM-404", "Ese equipo de construccion no existe o aun no ha llegado desde Recursos.");
 
+    /** Lo que se dice de un 504: no se sabe si la operacion se hizo. Como en mto-frontend. */
+    public static final String OUTCOME_UNKNOWN = "El servicio no ha contestado a tiempo. No se sabe si la operacion se hizo: "
+            + "compruebalo antes de repetirla.";
+
     private UiErrors() {
     }
 
@@ -269,6 +273,9 @@ public final class UiErrors {
             // Un 502 no es transitorio (mto-users sin SMTP, por ejemplo): su detalle es lo unico que lo explica.
             case ServiceUnavailableApiException unavailable when unavailable.getStatus().value() == 502 ->
                     "El servicio no ha podido completar la operacion." + detail(exception);
+            // El 504 del gateway: la peticion salio y el servicio no contesto a tiempo, asi que pudo hacerla.
+            // No es el 503 transitorio («reintenta»): repetir sin mirar podria hacerla dos veces.
+            case ServiceUnavailableApiException timedOut when timedOut.getStatus().value() == 504 -> OUTCOME_UNKNOWN;
             case ServiceUnavailableApiException unavailable -> "El servicio no esta disponible ahora mismo."
                     + unavailable.getRetryAfter().map(d -> " Intentalo en " + d.toSeconds() + " s.").orElse(" Intentalo mas tarde.");
             // Las operaciones de fondo de mto-maintenance y mto-resources: el tope de todo el despliegue

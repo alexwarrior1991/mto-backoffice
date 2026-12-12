@@ -626,9 +626,11 @@ Con `dev` el secreto del cliente ya viene puesto (`mto-backoffice-secret`, el qu
 | `KEYCLOAK_CLIENT_ID` | Cliente confidencial de esta aplicación | `mto-backoffice` |
 | `KEYCLOAK_CLIENT_SECRET` | Su secreto | vacío (`dev`: el local; `prod`: obligatorio) |
 | `KEYCLOAK_ROLES_CLIENT_IDS` | Clientes cuyos roles del access token son los permisos (lista por comas) | `mto-configuration-api,mto-users-api,mto-stock-api,mto-maintenance-api,mto-notification-api,mto-resources-api,mto-production-api` |
+| `KEYCLOAK_TOKEN_CONNECT_TIMEOUT` / `KEYCLOAK_TOKEN_READ_TIMEOUT` | Plazos del endpoint de token de Keycloak: canjear el código al entrar y renovar el token de la persona. Sin ellos no había ninguno | `2s` / `5s` |
+| `KEYCLOAK_JWK_SET_CONNECT_TIMEOUT` / `KEYCLOAK_JWK_SET_READ_TIMEOUT` | Plazos de la descarga del JWK Set con el que se verifican el ID token y el access token (antes, 30 s + 30 s) | `2s` / `3s` |
 | `MTO_GATEWAY_URL` | El gateway | `http://localhost:8090` |
 | `MTO_FRONTEND_URL` | La SPA `mto-frontend`, para «Abrir en mto-frontend» (vacío: la barra no lo ofrece) | vacío (`dev`: `http://localhost:4200`) |
-| `MTO_GATEWAY_CONNECT_TIMEOUT` / `MTO_GATEWAY_READ_TIMEOUT` | Timeouts del cliente HTTP hacia el gateway. El de lectura va por encima de los 15 s que el gateway da a los servicios, para que su 503/504 (con `Retry-After`) llegue antes que el corte de aquí | `2s` / `20s` |
+| `MTO_GATEWAY_CONNECT_TIMEOUT` / `MTO_GATEWAY_READ_TIMEOUT` | Timeouts del cliente HTTP hacia el gateway. El de lectura va por encima de los 15 s que el gateway da a los servicios, para que su 503 (con `Retry-After`) o su 504 (sin él: no se sabe si la operación se hizo) llegue antes que el corte de aquí | `2s` / `20s` |
 | `SERVER_SESSION_TIMEOUT` | Inactividad tras la que caduca la sesión de servidor (`server.servlet.session.timeout`); la misma que el idle de la sesión SSO del realm. El latido de Vaadin no cuenta como actividad (`vaadin.close-idle-sessions`) | `30m` |
 | `SPRING_THREADS_VIRTUAL_ENABLED` | Hilos virtuales: Tomcat, las tareas de Vaadin y cada pasada del sondeo compartido | `true` |
 | `APP_DISPLAY_TIME_ZONE` | La zona de las fechas si el navegador no dice la suya (con él, siempre la del navegador, como en mto-frontend) | `Asia/Jerusalem` |
@@ -665,6 +667,16 @@ Con `dev` el secreto del cliente ya viene puesto (`mto-backoffice-secret`, el qu
   campana), pidiéndolos por el
   nombre del principal. Cuando el refresh ya no vale (la sesión SSO ha caducado), la aplicación lo
   dice y ofrece volver a entrar.
+- **Nada espera a Keycloak sin plazo** (`app.keycloak.http.*`, las mismas properties que los servicios;
+  `KeycloakHttpProperties`, `KeycloakHttpClients`). El endpoint de token, al canjear el código del login y
+  al renovar, tiene 2 s de conexión y 5 s de respuesta (el cliente por defecto de Spring Security no
+  tiene ninguno, y un Keycloak que aceptaba la conexión y no contestaba colgaba el hilo de la persona), y
+  el JWK Set del ID token y del access token, 2 s y 3 s (antes 30 s + 30 s). No se pide el userinfo.
+  **Keycloak que no contesta al renovar no es una sesión caducada**: si el endpoint de token no responde
+  en su plazo, rechaza la conexión o contesta un 5xx, se dice «No se ha podido contactar con el
+  servidor…» (`UnreachableApiException`), el refresh token sigue guardado y la siguiente llamada lo
+  vuelve a intentar; «volver a entrar» queda para cuando Keycloak dice que no (`invalid_grant`). Un plazo
+  a cero impide arrancar.
 - «Salir» cierra también la sesión de Keycloak (`end_session_endpoint`); volver a entrar pide
   credenciales.
 - Un cambio de roles en Keycloak se aplica **sin volver a entrar**, en cuanto se renueva el access
@@ -734,12 +746,17 @@ Con `dev` el secreto del cliente ya viene puesto (`mto-backoffice-secret`, el qu
   `validationErrors[{field,message}]`; 409 `STK-001` es falta de stock y un 422 sin campos es una
   regla de negocio), el de `mto-maintenance` (el mismo, con `path` y `method` de más; sus 409 son
   de estado, no de concurrencia, y ninguno pide recargar), el 401/403 del gateway (solo `correlationId`) y el 503 de su circuit breaker
-  (`Retry-After`, `service`), y los convierte en `NotFoundApiException`, `ValidationApiException`, `ForbiddenApiException`,
+  (`Retry-After`, `service`) y su 504 (el mismo cuerpo, sin `Retry-After`: la petición salió y el servicio
+  no contestó en 15 s), y los convierte en `NotFoundApiException`, `ValidationApiException`, `ForbiddenApiException`,
   `SessionExpiredApiException`, `ConflictApiException` o `ServiceUnavailableApiException`. Lo que no
   llega a ser una respuesta (el gateway no acepta la conexión, su nombre no se resuelve o no contesta
   en el `read-timeout`) lo tipa `TransportFailureInterceptor` como `UnreachableApiException`, con el
   `X-Correlation-Id` que se mandó como referencia: es el `NetworkError` de mto-frontend, y se dice
-  igual («No se ha podido contactar con el servidor…»).
+  igual («No se ha podido contactar con el servidor…»). **Un 504 no se dice como un 503**: el 503 es
+  transitorio («El servicio no está disponible ahora mismo. Inténtalo en N s.»: la petición no llegó a
+  salir), y el 504, «El servicio no ha contestado a tiempo. No se sabe si la operación se hizo:
+  compruébalo antes de repetirla.», con su referencia, porque el servicio pudo recibirla y hacerla. Como
+  en mto-frontend.
 
 ## Pruebas
 

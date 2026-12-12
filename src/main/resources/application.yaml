@@ -73,6 +73,16 @@ app:
     # Y los de produccion (mto-production-api: production-read, -write, -supervise, -delete).
     # Sus nombres de rol no se solapan, y SecurityLayerTest lo comprueba; ver KeycloakRoleMapper.
     roles-client-ids: ${KEYCLOAK_ROLES_CLIENT_IDS:mto-configuration-api,mto-users-api,mto-stock-api,mto-maintenance-api,mto-notification-api,mto-resources-api,mto-production-api}
+    # Los plazos de las llamadas a Keycloak que hace Spring Security por su cuenta (las mismas properties
+    # que los servicios). El endpoint de token (canjear el codigo al entrar y renovar el token de la
+    # persona) no tenia ninguno: un Keycloak que acepta y no contesta colgaba a quien llamaba. El JWK Set
+    # con el que se verifican el ID token y el access token tenia 30 s + 30 s. Renovar sin respuesta dentro
+    # del plazo no es una sesion caducada: se dice «no se ha podido contactar» y se reintenta.
+    http:
+      token-connect-timeout: ${KEYCLOAK_TOKEN_CONNECT_TIMEOUT:2s}
+      token-read-timeout: ${KEYCLOAK_TOKEN_READ_TIMEOUT:5s}
+      jwk-set-connect-timeout: ${KEYCLOAK_JWK_SET_CONNECT_TIMEOUT:2s}
+      jwk-set-read-timeout: ${KEYCLOAK_JWK_SET_READ_TIMEOUT:3s}
   gateway:
     # Toda llamada sale hacia el gateway, nunca directamente a un servicio: /api/configuration/**
     # es la ruta publica que el gateway reescribe a /api/v1/configuration/**.

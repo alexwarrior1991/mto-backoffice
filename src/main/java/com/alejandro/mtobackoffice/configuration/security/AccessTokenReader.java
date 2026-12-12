@@ -27,8 +27,8 @@ public class AccessTokenReader {
     private final Function<ClientRegistration, JwtDecoder> decoderFactory;
     private final Map<String, JwtDecoder> decoders = new ConcurrentHashMap<>();
 
-    public AccessTokenReader(KeycloakRoleMapper roleMapper) {
-        this(roleMapper, AccessTokenReader::decoderFor);
+    public AccessTokenReader(KeycloakRoleMapper roleMapper, KeycloakHttpProperties http) {
+        this(roleMapper, registration -> decoderFor(registration, http));
     }
 
     AccessTokenReader(KeycloakRoleMapper roleMapper, Function<ClientRegistration, JwtDecoder> decoderFactory) {
@@ -44,9 +44,11 @@ public class AccessTokenReader {
         return new AccessTokenGrants(roleMapper.authorities(accessToken.getClaims()), accessToken.getAudience());
     }
 
-    static JwtDecoder decoderFor(ClientRegistration registration) {
+    /** El JWK Set se descarga con los plazos de {@code app.keycloak.http.jwk-set-*}, no con los 30 s + 30 s por defecto. */
+    static JwtDecoder decoderFor(ClientRegistration registration, KeycloakHttpProperties http) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder
                 .withJwkSetUri(registration.getProviderDetails().getJwkSetUri())
+                .restOperations(KeycloakHttpClients.jwkSetRestOperations(http.jwkSetConnectTimeout(), http.jwkSetReadTimeout()))
                 .build();
         String issuer = registration.getProviderDetails().getIssuerUri();
         decoder.setJwtValidator(issuer == null

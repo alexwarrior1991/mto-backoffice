@@ -33,4 +33,6 @@ ENV SPRING_PROFILES_ACTIVE=prod \
 EXPOSE 8080
 
 USER 1001
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]
+# 'exec': la JVM sustituye al shell y es el PID 1, asi que recibe el SIGTERM del orquestador y se apaga
+# en orden. Sin el, la senal se quedaba en el shell y el contenedor moria con SIGKILL pasado el plazo.
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

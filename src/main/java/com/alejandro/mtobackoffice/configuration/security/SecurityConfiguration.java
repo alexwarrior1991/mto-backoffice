@@ -7,6 +7,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.jwt.JwtDecoderFactory;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextHolderFilter;
 
@@ -38,8 +42,28 @@ public class SecurityConfiguration {
     }
 
     @Bean
-    public AccessTokenReader accessTokenReader(KeycloakRoleMapper roleMapper) {
-        return new AccessTokenReader(roleMapper);
+    public AccessTokenReader accessTokenReader(KeycloakRoleMapper roleMapper, KeycloakHttpProperties http) {
+        return new AccessTokenReader(roleMapper, http);
+    }
+
+    /**
+     * El cliente con el que el login canjea el codigo por los tokens, con plazo: el de por defecto no tiene
+     * ninguno, y un Keycloak que acepta la conexion y no contesta dejaba colgado el hilo de quien entraba.
+     * {@code oauth2Login} lo recoge por su tipo.
+     */
+    @Bean
+    public OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> authorizationCodeTokenClient(
+            KeycloakHttpProperties http) {
+        return KeycloakHttpClients.authorizationCodeTokenClient(http);
+    }
+
+    /**
+     * El decodificador del ID token del login, con el JWK Set bajo plazo. {@code oauth2Login} lo recoge por
+     * su tipo; sin este bean usaria {@code OidcIdTokenDecoderFactory}, que espera 30 s + 30 s.
+     */
+    @Bean
+    public JwtDecoderFactory<ClientRegistration> idTokenDecoderFactory(KeycloakHttpProperties http) {
+        return KeycloakHttpClients.idTokenDecoderFactory(http);
     }
 
     @Bean
@@ -59,6 +83,8 @@ public class SecurityConfiguration {
         // que cierra el resto con anyRequest().authenticated().
         http.authorizeHttpRequests(authorize -> authorize
                 .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll());
+        // El cliente que canjea el codigo y la fabrica del decodificador del ID token no se nombran aqui:
+        // oauth2Login recoge por su tipo los dos beans de arriba, que son los que llevan plazo.
         http.oauth2Login(oauth2 -> oauth2
                 .userInfoEndpoint(userInfo -> userInfo.oidcUserService(oidcUserService)));
         // Los permisos siguen al ultimo access token de la persona: cada peticion empieza poniendo al dia

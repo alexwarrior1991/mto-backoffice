@@ -13,6 +13,11 @@ import org.springframework.security.oauth2.client.authentication.OAuth2Authentic
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.oauth2.client.oidc.authentication.OidcAuthorizationCodeAuthenticationProvider;
+import org.springframework.security.oauth2.client.web.OAuth2LoginAuthenticationFilter;
+import org.springframework.security.web.SecurityFilterChain;
+import com.alejandro.mtobackoffice.configuration.security.KeycloakHttpProperties;
 import com.alejandro.mtobackoffice.client.configuration.LovClient;
 import com.alejandro.mtobackoffice.client.configuration.TrackAccessPointClient;
 import com.alejandro.mtobackoffice.client.maintenance.AssetClient;
@@ -85,6 +90,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -179,6 +185,32 @@ class MtoBackofficeApplicationTests {
         // Y cada token renovado pasa por quien pone los permisos de la persona al dia.
         assertInstanceOf(RefreshedTokenHandler.class, ReflectionTestUtils.getField(
                 context.getBean(OAuth2AuthorizedClientManager.class), "authorizationSuccessHandler"));
+    }
+
+    /**
+     * Nada espera a Keycloak sin plazo: el login canjea el codigo y verifica el ID token con los dos beans
+     * que llevan los plazos de {@code app.keycloak.http.*} (y no con los de por defecto de Spring Security,
+     * sin plazo el uno y con 30 s + 30 s el otro), y el manager renueva con su proveedor con plazo.
+     * {@code SecurityLayerTest} prueba cada uno contra un Keycloak mudo.
+     */
+    @Test
+    void theLoginAndTheTokenRefreshTalkToKeycloakThroughTheClientsWithTimeouts() {
+        OAuth2LoginAuthenticationFilter login = context.getBean(SecurityFilterChain.class).getFilters().stream()
+                .filter(OAuth2LoginAuthenticationFilter.class::isInstance).map(OAuth2LoginAuthenticationFilter.class::cast)
+                .findFirst().orElseThrow();
+        Object authenticationManager = ReflectionTestUtils.getField(login, "authenticationManager");
+        // Con observaciones activas, el manager va envuelto en el que las apunta.
+        ProviderManager manager = authenticationManager instanceof ProviderManager providers ? providers
+                : (ProviderManager) ReflectionTestUtils.getField(authenticationManager, "delegate");
+        OidcAuthorizationCodeAuthenticationProvider oidc = manager.getProviders().stream()
+                .filter(OidcAuthorizationCodeAuthenticationProvider.class::isInstance)
+                .map(OidcAuthorizationCodeAuthenticationProvider.class::cast).findFirst().orElseThrow();
+
+        assertSame(context.getBean("authorizationCodeTokenClient"), ReflectionTestUtils.getField(oidc, "accessTokenResponseClient"));
+        assertSame(context.getBean("idTokenDecoderFactory"), ReflectionTestUtils.getField(oidc, "jwtDecoderFactory"));
+        KeycloakHttpProperties http = context.getBean(KeycloakHttpProperties.class);
+        assertEquals(List.of(Duration.ofSeconds(2), Duration.ofSeconds(5), Duration.ofSeconds(2), Duration.ofSeconds(3)),
+                List.of(http.tokenConnectTimeout(), http.tokenReadTimeout(), http.jwkSetConnectTimeout(), http.jwkSetReadTimeout()));
     }
 
     /**
