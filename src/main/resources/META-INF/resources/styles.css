@@ -1,0 +1,153 @@
+/*
+ * El estilo de la aplicacion: verde y blanco, con JetBrains Mono. Va detras de Lumo en el shell
+ * (MtoBackofficeApplication) y solo cambia sus propiedades: la letra, los tamanos, el verde, las esquinas
+ * y el fondo, y la barra, el menu y los titulos. mto-frontend lleva lo mismo (src/ui/brand.js y
+ * src/styles/app.css): un cambio aqui se lleva alli.
+ *
+ * Se llama styles.css y lo que pide vive en assets/ porque son las rutas estaticas que la seguridad de
+ * Vaadin deja pasar (HandlerHelper.getPublicResources): cualquier otra, como styles/ o fonts/, es un 403.
+ */
+
+/*
+ * JetBrains Mono (OFL-1.1, assets/fonts/jetbrains-mono/OFL.txt), servida por la propia aplicacion: el latin y el
+ * latin extendido de la fuente variable de @fontsource-variable/jetbrains-mono, los mismos ficheros que
+ * usa mto-frontend.
+ */
+@font-face {
+    font-family: 'JetBrains Mono Variable';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 100 800;
+    src: url(assets/fonts/jetbrains-mono/jetbrains-mono-latin-wght-normal.woff2) format('woff2-variations');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F,
+        U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono Variable';
+    font-style: normal;
+    font-display: swap;
+    font-weight: 100 800;
+    src: url(assets/fonts/jetbrains-mono/jetbrains-mono-latin-ext-wght-normal.woff2) format('woff2-variations');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F,
+        U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+html {
+    /* La marca: la letra y el verde, de claro a oscuro. El 7 es el de los botones y los enlaces (4,97:1 sobre blanco). */
+    --mto-font: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --mto-green-0: #eaf7ef;
+    --mto-green-1: #d5efde;
+    --mto-green-2: #acdfbf;
+    --mto-green-3: #80cf9e;
+    --mto-green-4: #5bc183;
+    --mto-green-5: #41b571;
+    --mto-green-6: #2b9e5f;
+    --mto-green-7: #17804a;
+    --mto-green-8: #106b3d;
+    --mto-green-9: #0a5531;
+    --mto-header-bg: linear-gradient(100deg, #0a3d27 0%, #0d5534 55%, #13703f 100%);
+    --mto-header-accent: #4fd187;
+    --mto-page-bg: #f5f8f6;
+    --mto-line: #e1e9e4;
+
+    --lumo-font-family: var(--mto-font);
+    /* Una monoespaciada ocupa mas que una de palo seco: un punto menos en cada tamano. */
+    --lumo-font-size-xxs: 0.6875rem;
+    --lumo-font-size-xs: 0.75rem;
+    --lumo-font-size-s: 0.8125rem;
+    --lumo-font-size-m: 0.875rem;
+    --lumo-font-size-l: 1rem;
+    --lumo-font-size-xl: 1.25rem;
+    --lumo-font-size-xxl: 1.5rem;
+    --lumo-font-size-xxxl: 2rem;
+
+    --lumo-primary-color: var(--mto-green-7);
+    --lumo-primary-color-50pct: rgba(23, 128, 74, 0.5);
+    --lumo-primary-color-10pct: rgba(23, 128, 74, 0.1);
+    --lumo-primary-text-color: var(--mto-green-7);
+    --lumo-primary-contrast-color: #fff;
+    --lumo-header-text-color: var(--mto-green-9);
+
+    --lumo-border-radius-s: 6px;
+    --lumo-border-radius-m: 8px;
+    --lumo-border-radius-l: 12px;
+    --lumo-box-shadow-xs: 0 1px 2px rgba(10, 85, 49, 0.06);
+    --lumo-box-shadow-s: 0 1px 3px rgba(10, 85, 49, 0.08), 0 1px 2px rgba(10, 85, 49, 0.05);
+    --lumo-box-shadow-m: 0 4px 12px rgba(10, 85, 49, 0.08);
+    --lumo-box-shadow-l: 0 8px 24px rgba(10, 85, 49, 0.1);
+    --lumo-box-shadow-xl: 0 16px 40px rgba(10, 85, 49, 0.12);
+
+    /* El menu, tan ancho como en mto-frontend (280 px): los nombres no se cortan con la monoespaciada. */
+    --vaadin-app-layout-drawer-width: 17.5rem;
+
+    background-color: var(--mto-page-bg);
+    font-feature-settings: 'calt' 1;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* La barra: verde oscuro con la letra blanca, a todo lo ancho, con su raya verde clara debajo. */
+vaadin-app-layout::part(navbar) {
+    background: var(--mto-header-bg);
+    border-bottom: 3px solid var(--mto-header-accent);
+    color: #fff;
+}
+
+/* Lo que va en la barra toma el blanco: los botones terciarios, el enlace, la persona y el menu. */
+.mto-header {
+    color: #fff;
+    --lumo-primary-text-color: #fff;
+    --lumo-primary-color: #fff;
+    --lumo-primary-color-10pct: rgba(255, 255, 255, 0.12);
+    --lumo-body-text-color: #fff;
+    --lumo-header-text-color: #fff;
+    --lumo-secondary-text-color: rgba(255, 255, 255, 0.78);
+    --lumo-tertiary-text-color: rgba(255, 255, 255, 0.6);
+    --lumo-contrast-5pct: rgba(255, 255, 255, 0.08);
+    --lumo-contrast-10pct: rgba(255, 255, 255, 0.14);
+    --lumo-contrast-60pct: rgba(255, 255, 255, 0.85);
+    --lumo-contrast-70pct: #fff;
+    --lumo-contrast-80pct: #fff;
+    --lumo-contrast-90pct: #fff;
+}
+
+.mto-header a {
+    color: #fff;
+}
+
+.mto-header .mto-title {
+    color: #fff;
+    letter-spacing: 0.08em;
+}
+
+/* La marca de la barra: el poste con su catenaria, en blanco sobre verde (assets/icons/mto-mark.svg). */
+.mto-brand-mark {
+    display: inline-block;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--lumo-border-radius-m);
+    background: rgba(255, 255, 255, 0.14) url(assets/icons/mto-mark.svg) center / 20px 20px no-repeat;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
+}
+
+/* El menu, blanco; lo elegido, verde claro con su raya a la izquierda. */
+vaadin-app-layout::part(drawer) {
+    background: #fff;
+    border-inline-end: 1px solid var(--mto-line);
+}
+
+vaadin-side-nav-item[current]::part(content) {
+    border-radius: var(--lumo-border-radius-m);
+    background-color: var(--lumo-primary-color-10pct);
+    box-shadow: inset 3px 0 0 var(--lumo-primary-color);
+    font-weight: 600;
+}
+
+/* Los titulos de las pantallas, en verde oscuro. */
+h1,
+h2,
+h3 {
+    letter-spacing: -0.01em;
+}

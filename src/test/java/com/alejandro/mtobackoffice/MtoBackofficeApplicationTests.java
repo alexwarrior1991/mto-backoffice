@@ -54,7 +54,9 @@ import com.alejandro.mtobackoffice.configuration.security.KeycloakProperties;
 import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceClients;
 import com.alejandro.mtobackoffice.ui.maintenance.TaskGeneration;
 import com.alejandro.mtobackoffice.ui.resources.ResourcesClients;
+import com.alejandro.mtobackoffice.ui.support.Brand;
 import com.vaadin.flow.component.dependency.StyleSheet;
+import com.vaadin.flow.server.AppShellSettings;
 import com.vaadin.flow.server.InitParameters;
 import com.vaadin.flow.shared.util.SharedUtil;
 import com.vaadin.flow.theme.lumo.Lumo;
@@ -65,6 +67,7 @@ import org.springframework.boot.thread.Threading;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
@@ -76,13 +79,18 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.ClassUtils;
 
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.startsWith;
@@ -92,6 +100,8 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
@@ -263,12 +273,57 @@ class MtoBackofficeApplicationTests {
 
     /**
      * En Vaadin 25 el tema no se carga solo: sin estas dos hojas en el shell la aplicacion sale con
-     * la letra y los colores del navegador, y las clases de LumoUtility de las vistas no pintan nada.
+     * la letra y los colores del navegador, y las clases de LumoUtility de las vistas no pintan nada. El
+     * estilo de la aplicacion va detras, porque solo cambia propiedades de Lumo.
      */
     @Test
-    void theAppShellLoadsLumoAndItsUtilityClasses() {
-        assertEquals(List.of(Lumo.STYLESHEET, Lumo.UTILITY_STYLESHEET),
+    void theAppShellLoadsLumoItsUtilityClassesAndThenTheTheme() {
+        assertEquals(List.of(Lumo.STYLESHEET, Lumo.UTILITY_STYLESHEET, MtoBackofficeApplication.THEME_STYLESHEET),
                 Arrays.stream(MtoBackofficeApplication.class.getAnnotationsByType(StyleSheet.class)).map(StyleSheet::value).toList());
+    }
+
+    /**
+     * El estilo, verde y blanco con JetBrains Mono, se sirve entero desde la aplicacion: cada url() de la
+     * hoja (las fuentes y la marca) esta en META-INF/resources, ninguna sale fuera, la fuente lleva su
+     * licencia, y la letra y el verde son los de mto-frontend (src/ui/brand.js). La hoja es /styles.css y
+     * lo que pide vive en /assets/: son rutas que la seguridad de Vaadin deja pasar, y en cualquier otra
+     * el navegador recibe un 403 y la aplicacion sale con la letra de Lumo.
+     */
+    @Test
+    void theThemeIsServedByTheApplicationWithItsFontAndItsGreen() throws Exception {
+        assertEquals("styles.css", MtoBackofficeApplication.THEME_STYLESHEET);
+        assertTrue(MtoBackofficeApplication.FAVICON.startsWith("assets/"));
+        ClassPathResource sheet = new ClassPathResource("META-INF/resources/" + MtoBackofficeApplication.THEME_STYLESHEET);
+        String css = sheet.getContentAsString(StandardCharsets.UTF_8);
+
+        Matcher urls = Pattern.compile("url\\(([^)]+)\\)").matcher(css);
+        List<String> found = new ArrayList<>();
+        while (urls.find()) {
+            String url = urls.group(1).replace("'", "").replace("\"", "").trim();
+            assertFalse(url.contains("://"), "la hoja no pide nada fuera de la aplicacion: " + url);
+            assertTrue(url.startsWith("assets/"), "lo que pide la hoja vive en assets/: " + url);
+            String path = URI.create("META-INF/resources/" + MtoBackofficeApplication.THEME_STYLESHEET).resolve(url).getPath();
+            assertTrue(new ClassPathResource(path).exists(), "falta " + path);
+            found.add(url);
+        }
+        assertTrue(found.stream().anyMatch(url -> url.endsWith(".woff2")), "la fuente va con la aplicacion");
+        assertTrue(new ClassPathResource("META-INF/resources/assets/fonts/jetbrains-mono/OFL.txt").exists(), "la licencia de la fuente");
+        assertTrue(new ClassPathResource("META-INF/resources/" + MtoBackofficeApplication.FAVICON).exists(), "el favicon");
+
+        assertTrue(css.contains("font-family: 'JetBrains Mono Variable';"));
+        assertTrue(css.contains("--lumo-font-family: var(--mto-font);"));
+        assertTrue(Brand.FONT_FAMILY.startsWith("'JetBrains Mono Variable'"), "los dibujos usan la misma letra");
+        assertTrue(css.contains("--mto-green-7: #17804a;"));
+        assertTrue(css.contains("--lumo-primary-color: var(--mto-green-7);"));
+    }
+
+    @Test
+    void theAppShellPutsTheFavicon() {
+        AppShellSettings settings = mock(AppShellSettings.class);
+
+        new MtoBackofficeApplication().configurePage(settings);
+
+        verify(settings).addFavIcon("icon", MtoBackofficeApplication.FAVICON, "any");
     }
 
     /** Solo componentes Apache 2.0: ningun artefacto comercial de Vaadin en el classpath. */

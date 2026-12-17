@@ -482,10 +482,13 @@ import com.alejandro.mtobackoffice.ui.support.Downloads;
 import com.vaadin.flow.server.streams.DownloadResponse;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.ResponseEntity;
+import com.vaadin.flow.component.applayout.AppLayout;
+import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.H4;
 import com.vaadin.flow.component.html.ListItem;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.sidenav.SideNav;
 import com.vaadin.flow.component.sidenav.SideNavItem;
@@ -904,6 +907,24 @@ class ViewLayerTest {
 
         assertEquals("http://frontend.test/" + CATALOGUE_ROUTE + "?q=borrador",
                 LocatorJ._get(Anchor.class, spec -> spec.withText("Abrir en mto-frontend")).getHref());
+    }
+
+    /**
+     * La barra, como en mto-frontend: a todo lo ancho por encima del menu, verde con la letra blanca
+     * (styles.css, por sus clases) y con la marca, que es decorativa.
+     */
+    @Test
+    void theHeaderGoesAcrossTheTopWithTheMarkOfTheApplication() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        when(lovClient.findAll(PROFILE_STATUSES)).thenReturn(threeStatuses());
+
+        UI.getCurrent().navigate(HomeView.class);
+
+        assertEquals(AppLayout.Section.NAVBAR, LocatorJ._get(MainLayout.class).getPrimarySection());
+        HorizontalLayout header = LocatorJ._get(HorizontalLayout.class, spec -> spec.withClasses("mto-header"));
+        Span mark = LocatorJ._get(header, Span.class, spec -> spec.withClasses("mto-brand-mark"));
+        assertEquals("true", mark.getElement().getAttribute("aria-hidden"));
+        assertTrue(LocatorJ._get(header, H1.class, spec -> spec.withText("MTO Backoffice")).hasClassName("mto-title"));
     }
 
     @Test
