@@ -2,10 +2,15 @@ package com.alejandro.mtobackoffice.client.dto.master;
 
 import java.util.List;
 
-/** Estacion. Sus vias, seccionadores y aisladores no se editan aqui: van a {@code null} al guardar. */
+/**
+ * Estacion: su codigo ({@code name}, MOM) y su nombre completo ({@code fullName}, Modi'n Merkaz, V34 de
+ * mto-configuration, opcional). Sus vias, seccionadores y aisladores no se editan aqui: van a
+ * {@code null} al guardar.
+ */
 public class StationDto extends MasterDto {
 
     private String name;
+    private String fullName;
     private Long executionPackageId;
     private List<Object> tracks;
     private List<Object> disconnectors;
@@ -17,6 +22,14 @@ public class StationDto extends MasterDto {
 
     public void setName(String name) {
         this.name = name;
+    }
+
+    public String getFullName() {
+        return fullName;
+    }
+
+    public void setFullName(String fullName) {
+        this.fullName = fullName;
     }
 
     public Long getExecutionPackageId() {

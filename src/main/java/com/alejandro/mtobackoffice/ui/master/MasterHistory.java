@@ -44,7 +44,7 @@ final class MasterHistory {
     }
 
     static String station(StationDto dto, ReferenceCatalog catalog) {
-        return join(dto.getName(), catalog.packageName(dto.getExecutionPackageId()));
+        return join(dto.getName(), dto.getFullName(), catalog.packageName(dto.getExecutionPackageId()));
     }
 
     static String track(TrackDto dto, ReferenceCatalog catalog) {

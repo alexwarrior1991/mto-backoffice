@@ -916,10 +916,12 @@ class ClientLayerTest {
         server.expect(requestTo(matchesRegex("http://gateway/api/configuration/stations/filter\\?page=1&size=20&sort=name(,|%2C)asc&sort=id(,|%2C)desc")))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(jsonPath("$.searchText").value("ato"))
+                .andExpect(jsonPath("$.executionPackageId").value(100))
                 .andExpect(jsonPath("$.enabled").doesNotExist())
                 .andExpect(jsonPath("$.name").doesNotExist())
                 .andRespond(withSuccess("""
-                        {"content":[{"id":4,"name":"ATOCHA","executionPackageId":100,"tracks":null,"disconnectors":null,
+                        {"content":[{"id":4,"name":"ATOCHA","fullName":"Madrid Puerta de Atocha","executionPackageId":100,
+                                     "tracks":null,"disconnectors":null,
                                      "sectionInsulators":null,"versionNumber":3,"versionUser":"config.responsable",
                                      "versionDate":"2026-08-02T11:00:00","brandNewField":"x"}],
                          "page":{"size":20,"number":1,"totalElements":21,"totalPages":2}}
@@ -927,10 +929,11 @@ class ClientLayerTest {
 
         PageResponse<StationDto> page = asUser(() -> stationClient.filter(1, 20,
                 MasterFilters.sort(List.of(new QuerySortOrder("name", SortDirection.ASCENDING), new QuerySortOrder("id", SortDirection.DESCENDING))),
-                MasterFilters.of("searchText", " ato ", "enabled", null, "name", "  ")));
+                MasterFilters.of("searchText", " ato ", "enabled", null, "name", "  ", "executionPackageId", 100L)));
 
         StationDto station = page.content().getFirst();
         assertEquals("ATOCHA", station.getName());
+        assertEquals("Madrid Puerta de Atocha", station.getFullName(), "el nombre completo (V34), aparte del codigo");
         assertEquals(100L, station.getExecutionPackageId());
         assertEquals(3, station.getVersionNumber());
         assertNull(station.getTracks(), "la fila de una lista llega sin hijos");
