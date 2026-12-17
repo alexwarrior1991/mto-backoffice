@@ -25,10 +25,11 @@ public class TrackSchematicDialog extends Dialog {
     public static final String EMPTY_ID = "schematic-empty";
     public static final String LEGEND_ID = "schematic-legend";
 
-    static final String LEGEND = "Un poste por perfil, a distancia uniforme y en el orden fisico de la via, con el codigo encima "
-            + "y el KP debajo; los brazos azules son las mensulas (con su tipo), cada rombo un seccionador (apilados si "
-            + "cuelga mas de uno del poste) y la marca roja "
-            + "sobre la via un aislador de seccion. El detalle de cada elemento sale al pasar por encima.";
+    static final String LEGEND = "Un poste por perfil, en el orden fisico de la via y a la misma distancia salvo donde sus rotulos piden mas "
+            + "sitio, con su codigo, su KP (km+m), su tipo, su estado y sus seccionamientos encima, y entre dos postes, en azul, el vano "
+            + "hasta el siguiente. Los brazos azules son las mensulas (con su tipo), el rombo un seccionador (los de un mismo poste, uno "
+            + "encima de otro) y la doble barra roja sobre la via un aislador de seccion, con su rotulo debajo. El detalle de cada "
+            + "elemento sale al pasar por encima.";
 
     public TrackSchematicDialog(TrackSchematicDto schematic) {
         setHeaderTitle(title(schematic));

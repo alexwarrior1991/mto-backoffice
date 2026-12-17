@@ -323,7 +323,13 @@ import com.alejandro.mtobackoffice.ui.stock.StockRoutes;
 import com.alejandro.mtobackoffice.ui.stock.SuppliersView;
 import com.alejandro.mtobackoffice.ui.stock.WarehousesView;
 import java.time.ZoneId;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import java.util.Comparator;
+import java.util.HashSet;
 import com.vaadin.flow.component.combobox.MultiSelectComboBox;
 import com.vaadin.flow.component.textfield.PasswordField;
 import com.vaadin.flow.component.textfield.TextArea;
@@ -1686,8 +1692,10 @@ class ViewLayerTest {
         String svg = drawing(dialog);
         assertTrue(svg.startsWith("<svg "), svg);
         assertTrue(svg.indexOf("id=\"pole-1\"") < svg.indexOf("id=\"pole-2\""), "los postes van en el orden recibido, sin reordenar");
-        assertTrue(svg.contains(">P-001<") && svg.contains(">KP 10.000<") && svg.contains(">HEB · OK<"), "codigo, KP y tipo/estado del poste");
-        assertTrue(svg.contains(">P-002<") && svg.contains(">KP 20.000<"));
+        assertTrue(svg.contains(">P-001<") && svg.contains(">0+010<") && svg.contains(">HEB<") && svg.contains(">OK<"),
+                "codigo, KP (km+m), tipo y estado del poste, cada uno en su fila");
+        assertTrue(svg.contains(">P-002<") && svg.contains(">0+020<"));
+        assertTrue(svg.contains("data-kind=\"span\"") && svg.contains(">(55)<"), "el vano hasta el siguiente poste, entre los dos");
         assertTrue(svg.contains("id=\"arm-21\"") && svg.contains(">PT1<"), "la mensula con su tipo");
         assertTrue(svg.contains("Mensula PT1 · descentramiento -200 · altura hilo 5300 · altura catenaria 1400 · brazo SA1 1200 mm"));
         assertTrue(svg.contains(">S1<"), "los seccionamientos del poste");
@@ -1696,7 +1704,9 @@ class ViewLayerTest {
         assertTrue(svg.contains("Seccionador SEC-40 · en carga · funcion FEED · estacion ATOCHA · maniobra la via VIA 3 · en paralelo con VIA 2"),
                 "la via que maniobra y la otra de uno que pone dos en paralelo, en su titulo");
         assertTrue(svg.contains("id=\"insulator-50\"") && svg.contains(">AIS-50<"), "el aislador sobre la via");
-        assertTrue(svg.contains(">conexion de vias · ↔ VIA 2 · ATOCHA<") && svg.contains(">W31 1:9<"), "la otra via, la estacion y las agujas del aislador");
+        assertTrue(svg.contains(">conexion de vias<") && svg.contains(">↔ VIA 2 · ATOCHA<") && svg.contains(">W31 1:9<"),
+                "su instalacion, la otra via con la estacion y las agujas del aislador, una linea cada cosa");
+        assertTrue(svg.contains("data-kind=\"leader\""), "el rotulo del aislador, unido a su marca");
         assertTrue(LocatorJ._find(dialog, Span.class, spec -> spec.withId(TrackSchematicDialog.EMPTY_ID)).isEmpty());
     }
 
@@ -1923,29 +1933,169 @@ class ViewLayerTest {
         ExtendedClientDetails.updateFromValues(ui, key -> "v-tzid".equals(key) ? zone : null);
     }
 
-    /** El reparto del dibujo, sin Vaadin: espaciado uniforme, el aislador entre sus vecinos por KP, el brazo al lado del poste. */
+    /** El reparto del dibujo, sin Vaadin: el paso de siempre si caben sus rotulos, el aislador entre sus vecinos por KP, el brazo al lado del poste. */
     @Test
-    void theDrawingSpacesPolesEvenlyAndPlacesInsulatorsBetweenTheirNeighboursByKp() {
-        List<TrackSchematicDto.ProfileNode> profiles = schematicOfVia1().profiles(); // KP 10.000 y 20.000
+    void theDrawingKeepsTheUsualStepWhereTheLabelsFitAndPlacesInsulatorsBetweenTheirNeighboursByKp() {
+        TrackSchematicDto via1 = schematicOfVia1();
+        List<TrackSchematicDto.ProfileNode> profiles = via1.profiles(); // KP 10.000 y 20.000
+        double[] xs = SchematicDrawing.layout(via1).xs();
+        int step = SchematicDrawing.STEP;
 
-        assertEquals(SchematicDrawing.MARGIN, SchematicDrawing.xOf(0), 0.0);
-        assertEquals(SchematicDrawing.MARGIN + SchematicDrawing.STEP, SchematicDrawing.xOf(1), 0.0);
-        assertEquals(2 * SchematicDrawing.MARGIN + SchematicDrawing.STEP * 599, SchematicDrawing.width(600), "600 postes, 599 pasos");
-        assertEquals(SchematicDrawing.MARGIN + SchematicDrawing.STEP / 2.0, SchematicDrawing.insulatorX(profiles, "15.000"), 0.001);
-        assertEquals(SchematicDrawing.MARGIN + SchematicDrawing.STEP * 0.25, SchematicDrawing.insulatorX(profiles, "12.500"), 0.001);
-        assertEquals(SchematicDrawing.xOf(1) + SchematicDrawing.STEP / 2.0, SchematicDrawing.insulatorX(profiles, "99.000"), 0.001, "despues del ultimo: medio paso fuera");
-        assertEquals(Math.max(SchematicDrawing.MARGIN / 3.0, SchematicDrawing.xOf(0) - SchematicDrawing.STEP / 2.0),
-                SchematicDrawing.insulatorX(profiles, "1.000"), 0.001, "antes del primero: medio paso fuera, sin salirse de la linea");
-        assertEquals(SchematicDrawing.xOf(1) + SchematicDrawing.STEP / 2.0, SchematicDrawing.insulatorX(profiles, null), 0.001, "sin KP, al final");
+        assertTrue(xs[0] >= SchematicDrawing.MARGIN && xs[1] - xs[0] >= step, java.util.Arrays.toString(xs));
+        assertEquals((xs[0] + xs[1]) / 2, SchematicDrawing.insulatorX(profiles, "15.000", xs), 0.001);
+        assertEquals(xs[0] + (xs[1] - xs[0]) * 0.25, SchematicDrawing.insulatorX(profiles, "12.500", xs), 0.001);
+        assertEquals(xs[1] + step / 2.0, SchematicDrawing.insulatorX(profiles, "99.000", xs), 0.001, "despues del ultimo: medio paso fuera");
+        assertEquals(Math.max(SchematicDrawing.MARGIN / 3.0, xs[0] - step / 2.0),
+                SchematicDrawing.insulatorX(profiles, "1.000", xs), 0.001, "antes del primero: medio paso fuera, sin salirse de la linea");
+        assertEquals(xs[1] + step / 2.0, SchematicDrawing.insulatorX(profiles, null, xs), 0.001, "sin KP, al final");
+        assertEquals(xs[1] + step / 2.0, SchematicDrawing.insulatorX(profiles, "diez", xs), 0.001, "un KP que no es un numero, al final");
         assertEquals(-1, SchematicDrawing.armDirection(profiles.get(0)), "railPoleDistance negativo: el poste a la izquierda");
         assertEquals(1, SchematicDrawing.armDirection(profiles.get(1)));
+
+        // Dos postes con rotulos cortos y nada que se mire: el paso de siempre y el margen de siempre.
+        var a = new TrackSchematicDto.ProfileNode(1L, "A", "1", 1, null, null, null, null, null, null, null, null, null);
+        var b = new TrackSchematicDto.ProfileNode(2L, "B", "2", 2, null, null, null, null, null, null, null, null, null);
+        assertArrayEquals(new double[]{SchematicDrawing.MARGIN, SchematicDrawing.MARGIN + step},
+                SchematicDrawing.layout(new TrackSchematicDto(1L, "V", true, null, null, List.of(a, b), null)).xs(), 0.001);
+        // Dos postes cuyas mensulas se miran con tipos largos: el hueco es lo que llegan las dos, y el blanco entre ellas.
+        var longArm = new TrackSchematicDto.CantileverArm(1L, "C12R_L 2PR1-D(XX.Xm)", null, null, null, null, null);
+        var right = new TrackSchematicDto.ProfileNode(1L, "A", "1", 1, null, null, null, null, "2500", null, List.of(longArm), null, null);
+        var left = new TrackSchematicDto.ProfileNode(2L, "B", "2", 2, null, null, null, null, "-2500", null, List.of(longArm), null, null);
+        double reach = SchematicDrawing.ARM_LENGTH + 3 + 20 * 10 * SchematicDrawing.CHAR_EM + 4;
+        assertEquals(2 * reach + SchematicDrawing.GAP, SchematicDrawing.gapBetween(right, left, SchematicDrawing.LINE_Y, 0), 0.001);
+        // Un seccionador con su rotulo largo no llega al poste anterior: su hueco crece, el de los demas no.
+        var wideDisconnector = new TrackSchematicDto.DisconnectorMark(9L, "RHT-01", null, null, "PSGL", "TRACK 1 EASTERN LINE", null);
+        var withDisconnector = new TrackSchematicDto.ProfileNode(2L, "B", "2", 2, null, null, null, null, null, null, null, null,
+                List.of(wideDisconnector));
+        var c = new TrackSchematicDto.ProfileNode(3L, "C", "3", 3, null, null, null, null, null, null, null, null, null);
+        double[] wideXs = SchematicDrawing.layout(new TrackSchematicDto(1L, "V", true, null, null, List.of(a, withDisconnector, c), null)).xs();
+        assertEquals(28 + "PSGL · maniobra TRACK 1 EASTERN LINE".length() * 10 * SchematicDrawing.CHAR_EM + SchematicDrawing.BASE_HALF
+                + SchematicDrawing.GAP, wideXs[1] - wideXs[0], 0.001);
+        assertEquals(step, wideXs[2] - wideXs[1], 0.001);
+
+        // Los seccionadores de un poste, uno encima de otro.
+        assertEquals(SchematicDrawing.DISCONNECTOR_Y, SchematicDrawing.disconnectorY(0), 0.0);
+        assertEquals(SchematicDrawing.DISCONNECTOR_Y - SchematicDrawing.DISCONNECTOR_STEP, SchematicDrawing.disconnectorY(1), 0.0);
 
         // Dos tramos con la kilometracion reiniciada (README_API §4): el aislador cae en el tramo que lo contiene primero.
         var reinicio = new TrackSchematicDto.ProfileNode(3L, "P-003", "5.000", 3, null, null, null, null, null, List.of(), List.of(), null, null);
         var dosTramos = List.of(profiles.get(0), profiles.get(1), reinicio);
-        assertEquals(SchematicDrawing.xOf(0) + SchematicDrawing.STEP * 0.5, SchematicDrawing.insulatorX(dosTramos, "15.000"), 0.001);
-        assertEquals(SchematicDrawing.xOf(1) + SchematicDrawing.STEP * (20.0 - 8.0) / (20.0 - 5.0), SchematicDrawing.insulatorX(dosTramos, "8.000"), 0.001,
+        double[] threeXs = {SchematicDrawing.MARGIN, SchematicDrawing.MARGIN + step, SchematicDrawing.MARGIN + 2.0 * step};
+        assertEquals(SchematicDrawing.MARGIN + step * 0.5, SchematicDrawing.insulatorX(dosTramos, "15.000", threeXs), 0.001);
+        assertEquals(SchematicDrawing.MARGIN + step + step * (20.0 - 8.0) / (20.0 - 5.0), SchematicDrawing.insulatorX(dosTramos, "8.000", threeXs), 0.001,
                 "8.000 no cabe entre 10 y 20: cae en el tramo que baja de 20 a 5");
+
+        // El KP como en el layout (y en mto-frontend), y los rotulos de una fila en el orden de sus marcas, sin pisarse.
+        assertEquals(List.of("153+948.6", "83+114", "?", "-0+077.96", "0+000", "1+001", "KP?"),
+                Stream.of("153948.600", "83114", null, "-77.960", "0", "1000.9996", "KP?").map(SchematicDrawing::kpLabel).toList());
+        double[] centers = SchematicDrawing.spreadLabels(new double[]{100, 102, 400}, new double[]{80, 80, 40}, 0, 1000);
+        assertEquals(80, centers[1] - centers[0], 0.001);
+        assertEquals(101, (centers[0] + centers[1]) / 2, 0.001);
+        assertEquals(400, centers[2], 0.001);
+        assertArrayEquals(new double[]{40}, SchematicDrawing.spreadLabels(new double[]{5}, new double[]{80}, 0, 1000), 0.001);
+    }
+
+    /**
+     * Como en el layout, ningun texto pisa a otro, ni en una via apretada: los bloques de los postes, las mensulas que
+     * se miran, los seccionadores con su rotulo largo y seis aisladores, cuatro en el mismo vano. Lo que ocupa cada
+     * texto sale del propio SVG: su tamaño, su anclaje y sus caracteres, porque la letra es monoespaciada.
+     */
+    @Test
+    void noTextOfTheDrawingStepsOnAnotherEvenOnACrowdedTrack() {
+        Function<String[], List<TrackSchematicDto.CantileverArm>> arms = types -> {
+            List<TrackSchematicDto.CantileverArm> list = new ArrayList<>();
+            for (int i = 0; i < types.length; i++) {
+                list.add(new TrackSchematicDto.CantileverArm((long) i + 1, types[i], null, null, null, null, null));
+            }
+            return list;
+        };
+        BiFunction<Long, String[], TrackSchematicDto.InsulatorMark> insulator = (id, data) -> new TrackSchematicDto.InsulatorMark(id, data[0], data[1],
+                data.length > 2 ? "IN_TRACK" : "TRACK_CONNECTION", true, "ASK", "TRACK 2", data.length > 2 ? null : "TRACK 4",
+                List.of(new TrackSchematicDto.SwitchMark(id * 10, "W12", null, 12, null), new TrackSchematicDto.SwitchMark(id * 10 + 1, "W10", null, 12, null)));
+        var rht1 = new TrackSchematicDto.DisconnectorMark(21L, "RHT-01", null, null, "PSGL", "TRACK 1 EASTERN LINE", null);
+        var rht2 = new TrackSchematicDto.DisconnectorMark(22L, "RHT-02", null, null, "PSGL", null, null);
+        List<TrackSchematicDto.ProfileNode> profiles = List.of(
+                new TrackSchematicDto.ProfileNode(1L, "153-2.21", "153948.600", 1, "26.000", "HEB-260", null, "DEFINITIVE", null,
+                        List.of("P50(CS)"), arms.apply(new String[]{"EMT-2P", "EMT-1P"}), null, null),
+                new TrackSchematicDto.ProfileNode(2L, "153-2.22", "153974.600", 2, "29.600", "HEB-260", null, "DEFINITIVE", null,
+                        List.of("S/A"), arms.apply(new String[]{"EMT-1P", "EMT-TP"}), null, List.of(rht1, rht2)),
+                new TrackSchematicDto.ProfileNode(3L, "154-2.01", "154004.200", 3, "45.000", "2HEB-260", null, "PROVISIONAL", "-2500",
+                        List.of("P40(CS)", "S/A"), arms.apply(new String[]{"C12R_L 2PR1-D(XX.Xm)", "EMT-TP", "EMT-2P"}), null, null),
+                new TrackSchematicDto.ProfileNode(4L, "154-2.02", "154049.200", 4, "31.700", "HEB-260", null, "DEFINITIVE", null,
+                        List.of("P40(CS)", "S/A"), arms.apply(new String[]{"EMT-1P", "EMT-2P", "EMT-TP"}), null, null),
+                new TrackSchematicDto.ProfileNode(5L, "154-2.03", "154080.900", 5, "25.800", "HEB-260", null, "DEFINITIVE", null,
+                        List.of("MP"), arms.apply(new String[]{"EMT-1P"}), null, null));
+        List<TrackSchematicDto.InsulatorMark> insulators = List.of(
+                insulator.apply(31L, new String[]{"SI W22-W20", "153974.600"}),
+                insulator.apply(32L, new String[]{"SI W12-W10", "154078.000"}),
+                insulator.apply(33L, new String[]{"SI W14-W16", "154080.000"}),
+                insulator.apply(34L, new String[]{"SI W16-W18", "154080.900"}),
+                insulator.apply(35L, new String[]{"SI W1-W3", "153900.000", "en via"}),
+                insulator.apply(36L, new String[]{"SI SIN KP", null}));
+        String svg = SchematicDrawing.svg(new TrackSchematicDto(9L, "TRACK 2", true, "EP14", List.of("ASK"), profiles, insulators));
+        Matcher widthOf = Pattern.compile("<svg [^>]*width=\"(\\d+)\"").matcher(svg);
+        assertTrue(widthOf.find());
+        int width = Integer.parseInt(widthOf.group(1));
+
+        record Box(String text, double left, double right, double top, double bottom) {
+        }
+        List<Box> boxes = new ArrayList<>();
+        Matcher texts = Pattern.compile("<text ([^>]*)>([^<]*)</text>").matcher(svg);
+        while (texts.find()) {
+            String attributes = texts.group(1);
+            String content = org.springframework.web.util.HtmlUtils.htmlUnescape(texts.group(2));
+            double font = Double.parseDouble(attribute(attributes, "font-size"));
+            double length = content.codePointCount(0, content.length()) * font * SchematicDrawing.CHAR_EM;
+            double x = Double.parseDouble(attribute(attributes, "x"));
+            String anchor = attribute(attributes, "text-anchor");
+            double leftEdge = "middle".equals(anchor) ? x - length / 2 : "end".equals(anchor) ? x - length : x;
+            double y = Double.parseDouble(attribute(attributes, "y"));
+            boxes.add(new Box(content, leftEdge, leftEdge + length, y - 0.75 * font, y + 0.2 * font));
+        }
+        List<String> overlaps = new ArrayList<>();
+        for (int i = 0; i < boxes.size(); i++) {
+            for (int j = i + 1; j < boxes.size(); j++) {
+                Box one = boxes.get(i);
+                Box other = boxes.get(j);
+                if (one.left() < other.right() - 0.5 && other.left() < one.right() - 0.5
+                        && one.top() < other.bottom() - 0.5 && other.top() < one.bottom() - 0.5) {
+                    overlaps.add("«" + one.text() + "» pisa «" + other.text() + "»");
+                }
+            }
+        }
+        assertEquals(List.of(), overlaps);
+        for (Box box : boxes) {
+            assertTrue(box.left() >= 0 && box.right() <= width, box + " cabe en " + width);
+        }
+
+        // Cada aislador con su doble barra en su KP, su linea de llamada y su rotulo, en el orden de sus marcas.
+        assertEquals(6, Pattern.compile("id=\"insulator-").matcher(svg).results().count());
+        Matcher leaders = Pattern.compile("<line class=\"leader\" data-kind=\"leader\" x1=\"([-\\d.]+)\" y1=\"[-\\d.]+\" x2=\"([-\\d.]+)\"").matcher(svg);
+        List<double[]> placed = new ArrayList<>();
+        while (leaders.find()) {
+            placed.add(new double[]{Double.parseDouble(leaders.group(1)), Double.parseDouble(leaders.group(2))});
+        }
+        assertEquals(6, placed.size());
+        placed.sort(Comparator.comparingDouble(mark -> mark[0]));
+        List<Double> labels = placed.stream().map(mark -> mark[1]).toList();
+        assertEquals(labels.stream().sorted().toList(), labels, "los rotulos en el orden de sus marcas");
+        // Las filas del bloque, alineadas de un poste a otro.
+        Matcher codeRows = Pattern.compile("data-row=\"code\" x=\"[-\\d.]+\" y=\"([-\\d.]+)\"").matcher(svg);
+        Set<String> rows = new HashSet<>();
+        int codes = 0;
+        while (codeRows.find()) {
+            rows.add(codeRows.group(1));
+            codes++;
+        }
+        assertEquals(5, codes);
+        assertEquals(1, rows.size(), "el codigo de todos los postes, a la misma altura");
+        assertEquals(1, Pattern.compile(">\\(26\\)<").matcher(svg).results().count(), "el vano del primero, una vez");
+    }
+
+    private static String attribute(String attributes, String name) {
+        Matcher matcher = Pattern.compile("(?:^|\\s)" + Pattern.quote(name) + "=\"([^\"]*)\"").matcher(attributes);
+        assertTrue(matcher.find(), name + " en " + attributes);
+        return matcher.group(1);
     }
 
     /** README_API §4 desde la pantalla: la fila vuelve entera, con lo que la UI no conoce, y los hijos a null. */
@@ -2824,6 +2974,84 @@ class ViewLayerTest {
         LocatorJ._setValue(comboWithId("stations-package"), new RefItem(101L, "EP6"));
         GridKt._size(grid);
         verify(stationClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 101L)));
+    }
+
+    /**
+     * Las vias se filtran arriba, todo en el servicio y como en mto-frontend: «Paquete» ({@code executionPackageId}),
+     * «Estacion» ({@code stationId}, entre las del paquete elegido; otro paquete que no la tiene la vacia), «Estado»
+     * ({@code enabled}) y «Perfiles» ({@code hasProfiles}). Lo que no se elige no viaja.
+     */
+    @Test
+    void theTracksAreFilteredInTheServiceByPackageStationOfThePackageStateAndProfiles() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        List<TrackDto> all = new ArrayList<>(threeTracks());
+        all.add(track(6L, "TRACK 5", true, 101L, List.of(15L)));
+        Set<Long> withProfiles = Set.of(3L, 6L);
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenAnswer(call -> {
+            Map<String, Object> body = call.getArgument(3);
+            List<TrackDto> matching = all.stream()
+                    .filter(dto -> !body.containsKey("executionPackageId") || body.get("executionPackageId").equals(dto.getExecutionPackageId()))
+                    .filter(dto -> !body.containsKey("stationId") || dto.getStationIds().contains((Long) body.get("stationId")))
+                    .filter(dto -> !body.containsKey("enabled") || body.get("enabled").equals(dto.getEnabled()))
+                    .filter(dto -> !body.containsKey("hasProfiles") || body.get("hasProfiles").equals(withProfiles.contains(dto.getId())))
+                    .toList();
+            return page(matching, call.getArgument(0), call.getArgument(1));
+        });
+        when(executionPackageClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(executionPackage(100L, "EP4"), executionPackage(101L, "EP6")), 0, 50));
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(station(12L, "ATOCHA", 100L), station(13L, "CHAMARTIN", 100L), station(15L, "HER", 101L)), 0, 50));
+
+        UI.getCurrent().navigate(TRACKS_ROUTE);
+        Grid<TrackDto> grid = trackGrid();
+        assertEquals(4, GridKt._size(grid));
+        ComboBox<RefItem> station = comboWithId("tracks-station");
+        assertEquals(List.of("ATOCHA (EP4)", "CHAMARTIN (EP4)", "HER (EP6)"), ComboBoxKt.getSuggestions(station), "sin paquete, todas");
+
+        clearInvocations(trackClient);
+        LocatorJ._setValue(comboWithId("tracks-package"), new RefItem(101L, "EP6"));
+        assertEquals(List.of("TRACK 5"), names(grid));
+        assertEquals(List.of("HER (EP6)"), ComboBoxKt.getSuggestions(station), "con un paquete, la estacion se elige entre las suyas");
+        verify(trackClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 101L)));
+
+        LocatorJ._setValue(station, new RefItem(15L, "HER (EP6)"));
+        assertEquals(List.of("TRACK 5"), names(grid));
+        verify(trackClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 101L, "stationId", 15L)));
+
+        // Otro paquete que no la tiene la vacia, con una sola peticion; una del paquete se queda.
+        clearInvocations(trackClient);
+        LocatorJ._setValue(comboWithId("tracks-package"), new RefItem(100L, "EP4"));
+        assertNull(station.getValue(), "HER no es del EP4");
+        assertEquals(List.of("VIA 1", "VIA 2", "VIA MUERTA"), names(grid));
+        MockVaadin.clientRoundtrip();
+        verify(trackClient, times(1)).filter(anyInt(), anyInt(), anyList(), anyMap());
+        verify(trackClient).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 100L)));
+        LocatorJ._setValue(station, new RefItem(12L, "ATOCHA (EP4)"));
+        assertEquals(List.of("VIA 1", "VIA MUERTA"), names(grid));
+        LocatorJ._setValue(comboWithId("tracks-package"), new RefItem(100L, "EP4"));
+        assertEquals(new RefItem(12L, "ATOCHA (EP4)"), station.getValue());
+
+        @SuppressWarnings("unchecked")
+        Select<EnabledFilter> profiles = LocatorJ._get(Select.class, spec -> spec.withId("tracks-profiles"));
+        assertEquals("Sin perfiles", profiles.getItemLabelGenerator().apply(EnabledFilter.DISABLED));
+        LocatorJ._setValue(profiles, EnabledFilter.DISABLED);
+        assertEquals(List.of("VIA MUERTA"), names(grid));
+        verify(trackClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(),
+                eq(Map.of("executionPackageId", 100L, "stationId", 12L, "hasProfiles", false)));
+        @SuppressWarnings("unchecked")
+        Select<EnabledFilter> state = LocatorJ._get(Select.class, spec -> spec.withId("tracks-state"));
+        LocatorJ._setValue(state, EnabledFilter.ENABLED);
+        assertEquals(0, GridKt._size(grid));
+        verify(trackClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(),
+                eq(Map.of("executionPackageId", 100L, "stationId", 12L, "hasProfiles", false, "enabled", true)));
+    }
+
+    private static List<String> names(Grid<TrackDto> grid) {
+        List<String> names = new ArrayList<>();
+        for (int row = 0; row < GridKt._size(grid); row++) {
+            names.add(GridKt._get(grid, row).getName());
+        }
+        return names;
     }
 
     /** El codigo es obligatorio; el nombre completo, no: viaja sin espacios a los lados, y vacio, a {@code null}. */
