@@ -1000,6 +1000,13 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   su 404 `CRW-404`/`FLT-404`/`MSI-404`. Cerrar el turno dice dónde queda cada vehículo (`ParkingRows`: un sitio que
   alcanza por su movilidad, una vía y su kp, o un texto); solo viaja lo rellenado, lo evidente se dice
   en su fila antes de llamar, y lo que `mto-resources` lee de ahí es lo que lo mueve.
+- **Una estación tiene su código y su nombre completo, y su lista se filtra por paquete en el servicio**,
+  como en mto-frontend. `name` es el código (MOM: el que nombran las vías, los seccionadores y el maestro de
+  perfiles) y `fullName`, el nombre completo (Modi'n Merkaz, `V34` de `mto-configuration`, opcional: vacío
+  viaja a `null`, `StationEditor`). `StationsView` los enseña en «Codigo» y «Nombre», ordenables, y la
+  búsqueda del servicio mira los dos. «Paquete» (`stations-package`), junto a «Recargar», viaja como
+  `executionPackageId`: las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería las del
+  EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.
 - **Un punto de acceso a la vía es un maestro de `mto-configuration`, y lo aplica `mto-resources`.** Es
   un maestro más de Infraestructura (`infraestructura/accesos`, «Accesos a via», `TrackAccessPointsView`):
   la lista paginada en el servidor con el nombre de su vía y de su estación, filtrada por texto, vía

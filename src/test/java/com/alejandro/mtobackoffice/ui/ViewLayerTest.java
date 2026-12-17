@@ -2796,6 +2796,71 @@ class ViewLayerTest {
     }
 
     /**
+     * Una estacion se lista con su codigo y su nombre completo (V34 de mto-configuration), y «Paquete»,
+     * junto a Recargar, filtra en el servicio por el id del paquete: las del EP6 y ninguna mas.
+     */
+    @Test
+    void theStationsShowTheirCodeAndFullNameAndAreFilteredByPackageInTheService() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        StationDto atocha = station(12L, "ATOCHA", 100L);
+        atocha.setFullName("Madrid Puerta de Atocha");
+        StationDto herzliya = station(15L, "HER", 101L);
+        herzliya.setFullName("Herzliya");
+        when(executionPackageClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(executionPackage(100L, "EP4"), executionPackage(101L, "EP6")), 0, 50));
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.<TrackDto>of(), 0, 50));
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(atocha, station(13L, "CHAMARTIN", 100L), herzliya), 0, 50));
+
+        UI.getCurrent().navigate("infraestructura/estaciones");
+
+        @SuppressWarnings("unchecked")
+        Grid<StationDto> grid = LocatorJ._get(Grid.class);
+        assertEquals(List.of("ATOCHA", "Madrid Puerta de Atocha", "EP4"), GridKt._getFormattedRow(grid, 0).subList(0, 3));
+        assertEquals(List.of("CHAMARTIN", "", "EP4"), GridKt._getFormattedRow(grid, 1).subList(0, 3));
+        assertEquals("fullName", grid.getColumnByKey("fullName").getSortOrder(SortDirection.ASCENDING).findFirst().orElseThrow().getSorted(),
+                "el nombre completo se ordena en el servicio");
+
+        LocatorJ._setValue(comboWithId("stations-package"), new RefItem(101L, "EP6"));
+        GridKt._size(grid);
+        verify(stationClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 101L)));
+    }
+
+    /** El codigo es obligatorio; el nombre completo, no: viaja sin espacios a los lados, y vacio, a {@code null}. */
+    @Test
+    void aStationIsWrittenWithItsCodeAndItsFullNameAndAnEmptyFullNameTravelsAsNull() {
+        loginAs("config.responsable", "ROLE_CONFIG_READ", "ROLE_CONFIG_WRITE");
+        StationDto atocha = station(12L, "ATOCHA", 100L);
+        atocha.setFullName("Madrid Puerta de Atocha");
+        atocha.setVersionNumber(1);
+        when(executionPackageClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(executionPackage(100L, "EP4")), 0, 50));
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.<TrackDto>of(), 0, 50));
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(atocha), 0, 50));
+        when(stationClient.update(eq(12L), any())).thenAnswer(call -> call.getArgument(1));
+        when(stationClient.create(any())).thenAnswer(call -> call.getArgument(0));
+
+        UI.getCurrent().navigate("infraestructura/estaciones");
+        LocatorJ._click(rowAction(anyGrid(), 0, "edit-12"));
+        Dialog dialog = LocatorJ._get(Dialog.class);
+        assertEquals("ATOCHA", LocatorJ._get(dialog, TextField.class, spec -> spec.withId("station-name")).getValue());
+        LocatorJ._setValue(LocatorJ._get(dialog, TextField.class, spec -> spec.withId("station-full-name")), "  ");
+        LocatorJ._click(LocatorJ._get(dialog, Button.class, spec -> spec.withText("Guardar")));
+        verify(stationClient).update(eq(12L), argThat(dto -> "ATOCHA".equals(dto.getName()) && dto.getFullName() == null
+                && Integer.valueOf(1).equals(dto.getVersionNumber()) && dto.getTracks() == null));
+
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withText("Nuevo")));
+        dialog = LocatorJ._get(Dialog.class);
+        LocatorJ._setValue(LocatorJ._get(dialog, TextField.class, spec -> spec.withId("station-name")), "MOM");
+        LocatorJ._setValue(LocatorJ._get(dialog, TextField.class, spec -> spec.withId("station-full-name")), " Modi'n Merkaz ");
+        @SuppressWarnings("unchecked")
+        ComboBox<RefItem> executionPackage = LocatorJ._get(dialog, ComboBox.class, spec -> spec.withLabel("Paquete de ejecucion"));
+        LocatorJ._setValue(executionPackage, new RefItem(100L, "EP4"));
+        LocatorJ._click(LocatorJ._get(dialog, Button.class, spec -> spec.withText("Guardar")));
+        verify(stationClient).create(argThat(dto -> "MOM".equals(dto.getName()) && "Modi'n Merkaz".equals(dto.getFullName())
+                && Long.valueOf(100L).equals(dto.getExecutionPackageId())));
+    }
+
+    /**
      * El editor comprueba lo que dice la columna antes de llamar (el KP y las toneladas no negativos y con
      * sus cifras, las coordenadas en su rango y juntas: se marca la que falta) y devuelve entera la copia
      * de la fila, con su version y lo que la UI no conoce. Un nombre repetido en la via es el BUS-002 con
@@ -12502,9 +12567,11 @@ class ViewLayerTest {
                 revision(1, RevisionOperation.CREATED, "config.responsable", "HTTP", ep)), 0, 20));
         assertEquals("EP4 · ACME (B-1) · inicio 15/01/2026 · longitud 120000 · inicial · activo", historyLineOfTheFirstRow("infraestructura/paquetes", 100L));
 
+        StationDto stationAsItWas = station(12L, "ATOCHA", 100L);
+        stationAsItWas.setFullName("Madrid Puerta de Atocha");
         when(stationClient.revisions(eq(12L), anyInt(), anyInt())).thenReturn(page(List.of(
-                revision(1, RevisionOperation.CREATED, "config.responsable", "HTTP", station(12L, "ATOCHA", 100L))), 0, 20));
-        assertEquals("ATOCHA · EP4", historyLineOfTheFirstRow("infraestructura/estaciones", 12L));
+                revision(1, RevisionOperation.CREATED, "config.responsable", "HTTP", stationAsItWas)), 0, 20));
+        assertEquals("ATOCHA · Madrid Puerta de Atocha · EP4", historyLineOfTheFirstRow("infraestructura/estaciones", 12L));
 
         ProfileDto profile = profileWithOneCantilever();
         profile.setPoleType(new LovRef(6L, "HEB", "Perfil HEB"));
