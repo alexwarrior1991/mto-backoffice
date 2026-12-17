@@ -2,7 +2,8 @@
  * El estilo de la aplicacion: verde y blanco, con JetBrains Mono. Va detras de Lumo en el shell
  * (MtoBackofficeApplication) y solo cambia sus propiedades: la letra, los tamanos, el verde, las esquinas
  * y el fondo, y la barra, el menu y los titulos. mto-frontend lleva lo mismo (src/ui/brand.js y
- * src/styles/app.css): un cambio aqui se lleva alli.
+ * src/styles/app.css), y el login de Keycloak tambien (el tema mto de mto-platform,
+ * keycloak/themes/mto/login/resources/css/mto.css): un cambio aqui se lleva a los dos.
  *
  * Se llama styles.css y lo que pide vive en assets/ porque son las rutas estaticas que la seguridad de
  * Vaadin deja pasar (HandlerHelper.getPublicResources): cualquier otra, como styles/ o fonts/, es un 403.
