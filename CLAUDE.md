@@ -1209,7 +1209,8 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   pasar** (`HandlerHelper.getPublicResources`); en cualquier otra (`styles/`, `fonts/`) el navegador recibe un
   403 y la aplicación sale con la letra de Lumo sin decir nada. Los dibujos en Java (el esquema de una vía, el
   mapa) nombran la misma letra con `ui/support/Brand.FONT_FAMILY`. Los valores son los de `src/ui/brand.js` y
-  `src/styles/app.css` de mto-frontend: un cambio aquí se lleva allí.
+  `src/styles/app.css` de mto-frontend y los del login de Keycloak, el tema `mto` de `mto-platform`
+  (`keycloak/themes/mto/login/resources/css/mto.css`): un cambio aquí se lleva a los dos.
 - **Nada de componentes de pago.** `vaadin-spring-boot-starter` trae solo `vaadin-core-internal`.
 
 ### Tests
