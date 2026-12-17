@@ -8,7 +8,9 @@ import java.util.List;
  * para dibujar la via como una linea. Solo las claves que usa el dibujo; lo desconocido se ignora.
  *
  * <p>Los perfiles vienen en el orden fisico de la via y no se reordenan aqui. Los KP y las medidas
- * viajan como texto plano ({@code "12.345"}); las listas nunca son {@code null}.</p>
+ * viajan como texto plano ({@code "12.345"}); las listas nunca son {@code null}. {@code stationZones}
+ * dice donde esta cada estacion en la via; un servicio anterior, o una entrada cacheada antes, no la
+ * trae, y se lee vacia.</p>
  */
 public record TrackSchematicDto(
         Long trackId,
@@ -17,13 +19,21 @@ public record TrackSchematicDto(
         String executionPackageName,
         List<String> stations,
         List<ProfileNode> profiles,
-        List<InsulatorMark> sectionInsulators
+        List<InsulatorMark> sectionInsulators,
+        List<StationZone> stationZones
 ) {
 
     public TrackSchematicDto {
         stations = stations == null ? List.of() : stations;
         profiles = profiles == null ? List.of() : profiles;
         sectionInsulators = sectionInsulators == null ? List.of() : sectionInsulators;
+        stationZones = stationZones == null ? List.of() : stationZones;
+    }
+
+    /** El esquema de un servicio que aun no dice donde esta cada estacion. */
+    public TrackSchematicDto(Long trackId, String trackName, Boolean enabled, String executionPackageName, List<String> stations,
+                             List<ProfileNode> profiles, List<InsulatorMark> sectionInsulators) {
+        this(trackId, trackName, enabled, executionPackageName, stations, profiles, sectionInsulators, null);
     }
 
     /**
@@ -110,6 +120,19 @@ public record TrackSchematicDto(
             String kp,
             Integer turnoutDenominator,
             String track
+    ) {
+    }
+
+    /**
+     * Donde esta una estacion en esta via, como la situa el servicio: el menor y el mayor KP de lo que se sabe
+     * suyo en ella (sus seccionadores, sus aisladores y sus accesos). Sin {@code fromKp} ni {@code toKp}, no se
+     * sabe: solo se nombra en el resumen. {@code fullName}, el nombre completo, solo si lo tiene.
+     */
+    public record StationZone(
+            String name,
+            String fullName,
+            String fromKp,
+            String toKp
     ) {
     }
 }
