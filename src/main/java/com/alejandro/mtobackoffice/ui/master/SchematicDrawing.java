@@ -6,6 +6,7 @@ import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.Disconnec
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.InsulatorMark;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.ProfileNode;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.SwitchMark;
+import com.alejandro.mtobackoffice.ui.support.Brand;
 import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
@@ -132,16 +133,16 @@ public final class SchematicDrawing {
                 + ".dropper{stroke:#90a4ae;stroke-width:1}"
                 + ".arm{stroke:#1565c0;stroke-width:2.5;fill:none;stroke-linecap:round}"
                 + ".wire{fill:#1565c0}"
-                + ".code{font:600 12px sans-serif;fill:#263238;text-anchor:middle}"
-                + ".small{font:10px sans-serif;fill:#546e7a;text-anchor:middle}"
-                + ".name{font:600 11px sans-serif;fill:#263238}"
-                + ".kp{font:11px monospace;fill:#37474f;text-anchor:middle}"
-                + ".sect{font:600 10px sans-serif;fill:#2e7d32;text-anchor:middle}"
-                + ".arm-label{font:10px sans-serif;fill:#1565c0}"
+                + ".code{font:600 12px " + Brand.FONT_FAMILY + ";fill:#263238;text-anchor:middle}"
+                + ".small{font:10px " + Brand.FONT_FAMILY + ";fill:#546e7a;text-anchor:middle}"
+                + ".name{font:600 11px " + Brand.FONT_FAMILY + ";fill:#263238}"
+                + ".kp{font:11px " + Brand.FONT_FAMILY + ";fill:#37474f;text-anchor:middle}"
+                + ".sect{font:600 10px " + Brand.FONT_FAMILY + ";fill:#2e7d32;text-anchor:middle}"
+                + ".arm-label{font:10px " + Brand.FONT_FAMILY + ";fill:#1565c0}"
                 + ".disc{fill:#f9a825;stroke:#6d4c41;stroke-width:1.5}"
-                + ".disc-label{font:600 10px sans-serif;fill:#6d4c41}"
+                + ".disc-label{font:600 10px " + Brand.FONT_FAMILY + ";fill:#6d4c41}"
                 + ".ins{fill:#c62828}"
-                + ".ins-label{font:600 10px sans-serif;fill:#c62828;text-anchor:middle}"
+                + ".ins-label{font:600 10px " + Brand.FONT_FAMILY + ";fill:#c62828;text-anchor:middle}"
                 + "</style>");
         int lineStart = MARGIN / 3;
         // La via: el carril y, debajo, el balasto con sus traviesas, como en el mapa de produccion.

@@ -302,7 +302,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   es una dirección `http(s)`) y `FrontendConfiguration`, que la registra. El tema no vive
   aquí sino en `MtoBackofficeApplication`, el `AppShellConfigurator`: `@StyleSheet(Lumo.STYLESHEET)`
   y `@StyleSheet(Lumo.UTILITY_STYLESHEET)`. En Vaadin 25 un shell sin ellos deja la aplicación con
-  la letra y los colores del navegador, y las clases de `LumoUtility` sin efecto.
+  la letra y los colores del navegador, y las clases de `LumoUtility` sin efecto. Detrás va
+  `@StyleSheet(THEME_STYLESHEET)`, `styles.css` (en `META-INF/resources`), el estilo de la aplicación sobre
+  Lumo, y `configurePage` pone el favicon (`assets/icons/favicon.svg`).
 
 ### Reglas que no se rompen
 
@@ -1196,6 +1198,18 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   una vacía dice «Nada». Arreglarlo es cambiar la categoría en Personal o el perfil en Usuarios: aquí no se
   calcula nada. Con Keycloak caído (503 `KCK-503`) el motivo se dice en el sitio del informe, con
   «Reintentar» y sin notificación; cualquier otro fallo, como siempre.
+- **El estilo es uno en las dos aplicaciones: verde y blanco, con JetBrains Mono**, como en mto-frontend.
+  `META-INF/resources/styles.css` solo cambia propiedades de Lumo (la letra, un punto menos en cada tamaño,
+  el verde como `--lumo-primary-color`, las esquinas, las sombras y el fondo) y pinta la barra
+  (`vaadin-app-layout::part(navbar)`, verde oscuro con su raya verde clara; lo de dentro, en blanco por la
+  clase `mto-header`), el menú (blanco, de 280 px, lo elegido en verde claro con su raya) y la marca
+  (`mto-brand-mark`). La barra va a todo lo ancho, por encima del menú (`Section.NAVBAR`). La letra (OFL-1.1,
+  con su `OFL.txt`), la marca y el favicon se sirven desde la aplicación, en `assets/`: **la hoja se llama
+  `styles.css` y lo que pide vive en `assets/` porque son las rutas estáticas que la seguridad de Vaadin deja
+  pasar** (`HandlerHelper.getPublicResources`); en cualquier otra (`styles/`, `fonts/`) el navegador recibe un
+  403 y la aplicación sale con la letra de Lumo sin decir nada. Los dibujos en Java (el esquema de una vía, el
+  mapa) nombran la misma letra con `ui/support/Brand.FONT_FAMILY`. Los valores son los de `src/ui/brand.js` y
+  `src/styles/app.css` de mto-frontend: un cambio aquí se lleva allí.
 - **Nada de componentes de pago.** `vaadin-spring-boot-starter` trae solo `vaadin-core-internal`.
 
 ### Tests
@@ -1362,7 +1376,8 @@ fundida, el detalle con su `payload`; los accesos desde el enlace de una regla c
 la URL, filtrados en el servicio, un resultado nuevo como «Desconocido» y su detalle) y
 `MtoBackofficeApplicationTests` (contexto completo sin Keycloak ni gateway, con los clientes de
 cada servicio y los seis clientes cuyos roles son permisos; redirección al login; sonda de
-salud; ausencia de artefactos comerciales; las dos hojas de Lumo en el shell; la aplicación en hilos
+salud; ausencia de artefactos comerciales; las dos hojas de Lumo en el shell y la del estilo detrás, que
+pide solo lo que la aplicación sirve en `assets/`, con la letra y el verde de mto-frontend, y el favicon; la aplicación en hilos
 virtuales, también el executor de tareas que usa Vaadin, `theApplicationRunsOnVirtualThreadsAndSoDoesTheTaskExecutorVaadinUses`;
 el timeout de sesión del servlet y `vaadin.close-idle-sessions`, que `ViewLayerTest` comprueba además en el servicio de Vaadin;
 el manejador de renovación puesto en el manager, el login que canjea el código y verifica el ID token con los
