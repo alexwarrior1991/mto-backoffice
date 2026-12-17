@@ -890,9 +890,21 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   de `mto-configuration` devuelve en una llamada lo justo para dibujar (los perfiles en el orden
   físico con sus ménsulas y sus seccionadores, `disconnectors`, cada uno con la vía que maniobra si no
   es la del poste y la otra vía si pone dos en paralelo, los aisladores, las estaciones), y `SchematicDrawing`
-  solo reparte los postes a distancia uniforme, apila los rombos de los seccionadores de un poste
+  solo reparte los postes, apila los rombos de los seccionadores de un poste
   (`disconnectorY`), coloca cada aislador entre sus dos vecinos por KP y
   **escapa todo texto** antes de meterlo en el SVG (`Svg` vuelca la cadena en `innerHTML` tal cual).
+  **Ningún texto pisa a otro**, como en el layout y con las mismas cuentas que `schematicLayout.js` de
+  mto-frontend (`SchematicDrawing.layout`): el bloque de cada poste va encima, en filas alineadas de poste a
+  poste (`POLE_ROWS`: código, KP en km+m, `kpLabel`, como `formatKp` de la SPA, tipo, estado y
+  seccionamientos); entre dos postes, en azul, el vano hasta el siguiente («(52.5)», `spanLabel`); el aislador
+  es una doble barra sobre la vía y su rótulo va debajo, una línea por dato, en una fila en el orden de sus
+  marcas, lo más cerca de la suya sin pisar al de al lado (`spreadLabels`), con su línea de llamada. Los postes
+  van a la misma distancia (`STEP`) salvo donde sus rótulos piden más: cada hueco crece hasta que caben sus
+  bloques, lo que se miran sus lados (las ménsulas con su tipo y los seccionadores con su rótulo) y los rótulos
+  de los aisladores de ese vano (`gapBetween`). La letra es monoespaciada, así que el ancho de un texto sale de
+  sus caracteres (`textWidth`), y cada `<text>` lleva su `font-size` y su `text-anchor` como atributos. El tipo
+  de una ménsula lleva un fondo blanco y todo texto un halo: la catenaria no lo tacha. Una prueba dibuja una vía
+  apretada y comprueba que no se tocan las cajas de sus textos (`noTextOfTheDrawingStepsOnAnotherEvenOnACrowdedTrack`).
   Nada se ordena, suma ni interpreta aquí; si el dibujo necesita otro dato, se añade a la proyección
   en el servicio. La columna de acciones de `MasterView` existe siempre, también para quien solo
   lee, porque el esquema es lectura (`addRowActions`); modificar y borrar siguen tras sus permisos.
@@ -1007,6 +1019,11 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   búsqueda del servicio mira los dos. «Paquete» (`stations-package`), junto a «Recargar», viaja como
   `executionPackageId`: las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería las del
   EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.
+- **Las vías se filtran arriba, todo en el servicio** (`TracksView`), como en mto-frontend: el texto,
+  «Paquete» (`tracks-package`, `executionPackageId`), «Estacion» (`tracks-station`, `stationId`: con un paquete
+  elegido, entre las suyas, y cambiar de paquete la conserva si el nuevo la tiene y la vacía si no, con una sola
+  petición), «Estado» (`enabled`) y «Perfiles» (`tracks-profiles`, `hasProfiles`: con alguno sin borrar, o sin
+  ninguno). Lo que no se elige no viaja.
 - **Un punto de acceso a la vía es un maestro de `mto-configuration`, y lo aplica `mto-resources`.** Es
   un maestro más de Infraestructura (`infraestructura/accesos`, «Accesos a via», `TrackAccessPointsView`):
   la lista paginada en el servidor con el nombre de su vía y de su estación, filtrada por texto, vía
@@ -1303,8 +1320,10 @@ con el 400 del servicio en su campo, el seccionador sin estación (de ida y vuel
 cuando no queda en ningún sitio), los mensajes de sistema, el esquema de una vía desde
 su fila en una llamada con los postes en el orden recibido, el texto escapado, el fallo notificado
 sin ventana, la vía sin perfiles, un poste con dos seccionadores (los dos rombos apilados, escapados y
-contados en el resumen) y el reparto del dibujo (aisladores entre sus vecinos por KP, brazos
-al lado del poste); el sondeo compartido (cada pasada en su hilo virtual, en el hilo del reloj sin
+contados en el resumen) y el reparto del dibujo (el paso de siempre si caben sus rótulos, el hueco que crece por unas ménsulas
+que se miran o un seccionador de rótulo largo, aisladores entre sus vecinos por KP, brazos al lado del poste, el KP en
+km+m y los rótulos de una fila sin pisarse), ningún texto que pise a otro en una vía apretada, las vías filtradas por
+paquete, estación del paquete, estado y perfiles; el sondeo compartido (cada pasada en su hilo virtual, en el hilo del reloj sin
 ellos, y la que termina con su pantalla ya cerrada sin aviso) y las fechas en la zona del navegador
 (pintar, escribir, los días de un filtro y la zona por defecto); los trabajos: subir y
 lanzar una importación, el progreso llegando por `pollOnce()` + `UI.access()` hasta el enlace de

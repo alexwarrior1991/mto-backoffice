@@ -11,6 +11,7 @@ import com.alejandro.mtobackoffice.configuration.security.SecurityRoles;
 import com.alejandro.mtobackoffice.ui.MainLayout;
 import com.alejandro.mtobackoffice.ui.production.ProductionRoutes;
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.router.Menu;
@@ -38,6 +39,11 @@ import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
  * viajan en la lista ni se tocan al guardar. Cada fila ofrece ademas, a quien solo lee tambien, el
  * esquema de la via ({@link TrackSchematicDialog}): una llamada a {@code GET /tracks/{id}/schematic}.
  *
+ * <p>Se filtran arriba, todo en el servicio: el texto, «Paquete» ({@code executionPackageId}), «Estacion»
+ * ({@code stationId}: con un paquete elegido, entre las suyas, y cambiar de paquete la conserva si el nuevo
+ * la tiene y la vacia si no), «Estado» ({@code enabled}) y «Perfiles» ({@code hasProfiles}: con alguno sin
+ * borrar, o sin ninguno). Lo que no se elige no viaja. Como en mto-frontend.</p>
+ *
  * <p>«Borrar» no borra una via de la que cuelga algo (409 {@code BUS-002}, con que y cuanto). Para eso
  * esta, con el mismo permiso ({@code config-delete}), «Borrar la via entera»
  * ({@code delete-whole-<id>}), que se la lleva con todo lo suyo y tiene su propia confirmacion
@@ -53,7 +59,12 @@ public class TracksView extends MasterView<TrackDto> {
     private final ReferenceCatalog catalog;
     /** Con production-read cada fila ofrece ademas «Avance»: el avance de la obra en esa via. */
     private final boolean seesProgress;
+    private final ComboBox<RefItem> executionPackage;
+    private final ComboBox<RefItem> station;
     private final Select<EnabledFilter> state = EnabledFilter.select("Estado", "Todas", "Activas", "Inactivas");
+    private final Select<EnabledFilter> profiles = EnabledFilter.select("Perfiles", "Todas", "Con perfiles", "Sin perfiles");
+    /** Mientras el paquete recoloca la estacion: una sola peticion por cambio, la del paquete. */
+    private boolean narrowing;
 
     public TracksView(TrackClient client, ExecutionPackageClient packages, StationClient stations,
                       BusinessEntityClient companies, AuthenticationContext authentication, ObjectMapper objectMapper) {
@@ -61,19 +72,60 @@ public class TracksView extends MasterView<TrackDto> {
         this.tracks = client;
         this.catalog = new ReferenceCatalog(packages, stations, client, companies);
         this.seesProgress = authentication.hasRole(ProductionRoles.PRODUCTION_READ);
+        executionPackage = Pickers.reference("Paquete", catalog.packages());
+        executionPackage.setId("tracks-package");
+        station = Pickers.reference("Estacion", catalog.stations());
+        station.setId("tracks-station");
+        state.setId("tracks-state");
+        profiles.setId("tracks-profiles");
+        executionPackage.addValueChangeListener(change -> {
+            narrowStations(change.getValue());
+            refresh();
+        });
+        station.addValueChangeListener(change -> {
+            if (!narrowing) {
+                refresh();
+            }
+        });
         state.addValueChangeListener(change -> refresh());
+        profiles.addValueChangeListener(change -> refresh());
         init();
+    }
+
+    /**
+     * Las estaciones que ofrece «Estacion»: las del paquete elegido, o todas sin paquete. La elegida se queda si
+     * el paquete nuevo la tiene; si no, se vacia, para que nunca viaje una estacion que el desplegable no ofrece.
+     */
+    private void narrowStations(RefItem pkg) {
+        List<RefItem> offered = pkg == null ? catalog.stations() : catalog.stationsIn(pkg.id());
+        RefItem chosen = station.getValue();
+        narrowing = true;
+        try {
+            station.setItems(offered);
+            station.setValue(chosen != null && offered.contains(chosen) ? chosen : null);
+        } finally {
+            narrowing = false;
+        }
     }
 
     @Override
     protected List<Component> extraFilters() {
-        return List.of(state);
+        return List.of(executionPackage, station, state, profiles);
     }
 
     @Override
     protected void addFilters(Map<String, Object> filter) {
+        if (executionPackage.getValue() != null) {
+            filter.put("executionPackageId", executionPackage.getValue().id());
+        }
+        if (station.getValue() != null) {
+            filter.put("stationId", station.getValue().id());
+        }
         if (state.getValue() != null && state.getValue().value() != null) {
             filter.put("enabled", state.getValue().value());
+        }
+        if (profiles.getValue() != null && profiles.getValue().value() != null) {
+            filter.put("hasProfiles", profiles.getValue().value());
         }
     }
 
