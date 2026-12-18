@@ -88,8 +88,8 @@ public class ProfileEditor extends MasterEditorDialog<ProfileDto> {
         MultiSelectComboBox<LovRef> sectioningFeedings = Pickers.lovs("Aparatos de seccionamiento y alimentacion", lovs.of(LovResource.DISCONNECTOR_FUNCTIONS));
         BigDecimalField span = new BigDecimalField("Vano hasta el siguiente (m)");
         BigDecimalField heightCantileverSupport = new BigDecimalField("Altura del soporte de mensula (mm)");
-        BigDecimalField poleGaugeLocation = new BigDecimalField("Separacion del poste al galibo (mm)");
-        BigDecimalField railPoleDistance = new BigDecimalField("Distancia carril-poste (mm, con signo)");
+        BigDecimalField poleGaugeLocation = new BigDecimalField("Distancia del eje de la via al poste (mm)");
+        BigDecimalField railPoleDistance = new BigDecimalField("Desnivel del carril a la base del soporte (mm, con signo)");
 
         binder.forField(profileId).asRequired("El identificador es obligatorio").bind("profileId");
         // Recortado antes de comprobarlo y de enviarlo, como en mto-frontend.
@@ -111,7 +111,8 @@ public class ProfileEditor extends MasterEditorDialog<ProfileDto> {
         binder.forField(anchorages).withConverter(Pickers.lovSetToList()).bind("anchorages");
         binder.forField(sectioningFeedings).withConverter(Pickers.lovSetToList()).bind("sectioningFeedings");
         // Las columnas de README_API.md §4 bis: el vano no es negativo, las tres en mm son enteras y
-        // solo la distancia carril-poste lleva signo. Los limites de cifras los dice el servicio.
+        // solo el desnivel del carril a la base del soporte lleva signo (negativo con la base por encima,
+        // un soporte de tunel). Los limites de cifras los dice el servicio.
         binder.forField(span).withValidator(Numbers.nonNegative()).bind("span");
         binder.forField(heightCantileverSupport).withValidator(Numbers.whole(false)).bind("heightCantileverSupport");
         binder.forField(poleGaugeLocation).withValidator(Numbers.whole(false)).bind("poleGaugeLocation");
@@ -127,9 +128,9 @@ public class ProfileEditor extends MasterEditorDialog<ProfileDto> {
         cantilevers = new ChildrenEditor<>("Mensulas", "cantilevers", dto.getCantilevers(), MAX_CANTILEVERS, CantileverDto::new,
                 (child, accepted) -> new CantileverDialog(child, lovs, accepted).open(), grid -> {
                     grid.addColumn(child -> child.getCantileverType() == null ? "" : child.getCantileverType().label()).setHeader("Tipo").setAutoWidth(true).setFlexGrow(1);
-                    grid.addColumn(CantileverDto::getCwHeight).setHeader("Altura hilo (mm)").setAutoWidth(true);
-                    grid.addColumn(CantileverDto::getStagger).setHeader("Descentramiento (mm)").setAutoWidth(true);
-                    grid.addColumn(CantileverDto::getCatenaryHeight).setHeader("Altura sustentador (mm)").setAutoWidth(true);
+                    grid.addColumn(CantileverDto::getCwHeight).setHeader("Altura del hilo (m)").setAutoWidth(true);
+                    grid.addColumn(CantileverDto::getStagger).setHeader("Descentramiento (cm)").setAutoWidth(true);
+                    grid.addColumn(CantileverDto::getCatenaryHeight).setHeader("Altura del sistema (m)").setAutoWidth(true);
                     grid.addColumn(ProfileEditor::armOf).setHeader("Brazo de atirantado").setAutoWidth(true);
                 });
 

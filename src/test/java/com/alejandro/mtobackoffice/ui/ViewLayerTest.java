@@ -351,6 +351,15 @@ import com.alejandro.mtobackoffice.ui.lov.LovBulkCreateDialog;
 import com.alejandro.mtobackoffice.ui.lov.LovCrudView;
 import com.alejandro.mtobackoffice.ui.master.EnabledFilter;
 import com.alejandro.mtobackoffice.ui.master.ProfileEditor;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import com.vaadin.flow.component.Key;
+import com.github.mvysny.kaributesting.v10.ShortcutsKt;
+import com.vaadin.flow.component.html.NativeTable;
+import com.vaadin.flow.component.html.NativeTableRow;
+import com.alejandro.mtobackoffice.client.dto.master.ProfileSheetDto;
+import com.alejandro.mtobackoffice.ui.master.ProfileDrawing;
+import com.alejandro.mtobackoffice.ui.master.ProfileSheetDialog;
 import com.alejandro.mtobackoffice.ui.master.RefItem;
 import com.alejandro.mtobackoffice.ui.master.TracksView;
 import com.alejandro.mtobackoffice.ui.views.HomeView;
@@ -576,6 +585,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -585,6 +595,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -1654,7 +1665,7 @@ class ViewLayerTest {
     }
 
     private static TrackSchematicDto schematicOfVia1() {
-        var arm = new TrackSchematicDto.CantileverArm(21L, "PT1", "-200", "5300", "1400", "SA1", 1200L);
+        var arm = new TrackSchematicDto.CantileverArm(21L, "PT1", "-30", "5.300", "1.400", "SA1", 1200L);
         // Cuelga de un poste de VIA 1 y une otras dos: un haz de vias.
         var disconnector = new TrackSchematicDto.DisconnectorMark(40L, "SEC-40", true, "FEED", "ATOCHA", "VIA 3", "VIA 2");
         var p1 = new TrackSchematicDto.ProfileNode(1L, "P-001", "10.000", 1, "55.000", "HEB", null, "OK", "-2.500",
@@ -1702,14 +1713,16 @@ class ViewLayerTest {
         String svg = drawing(dialog);
         assertTrue(svg.startsWith("<svg "), svg);
         assertTrue(svg.indexOf("id=\"pole-1\"") < svg.indexOf("id=\"pole-2\""), "los postes van en el orden recibido, sin reordenar");
-        assertTrue(svg.contains("id=\"pole-1\" data-side=\"top\"") && svg.contains("id=\"pole-2\" data-side=\"bottom\""),
-                "en planta: el poste de la izquierda segun crece el KP (railPoleDistance negativo) arriba de la via; el otro, abajo");
+        assertTrue(svg.contains("id=\"pole-1\" data-side=\"bottom\"") && svg.contains("id=\"pole-2\" data-side=\"bottom\""),
+                "en planta, los postes debajo de la via: el maestro no dice a que lado esta cada uno, y el desnivel negativo del "
+                        + "primero (un soporte de tunel) no es un lado");
         assertTrue(svg.contains(">P-001<") && svg.contains(">0+010<") && svg.contains(">HEB<") && svg.contains(">OK<"),
                 "codigo, KP (km+m), tipo y estado del poste, cada uno en su fila");
         assertTrue(svg.contains(">P-002<") && svg.contains(">0+020<"));
         assertTrue(svg.contains("data-kind=\"span\"") && svg.contains(">(55)<"), "el vano hasta el siguiente poste, entre los dos");
         assertTrue(svg.contains("id=\"arm-21\"") && svg.contains("data-row=\"arms\"") && svg.contains(">PT1<"), "la mensula, y su tipo en el bloque");
-        assertTrue(svg.contains("Mensula PT1 · descentramiento -200 · altura hilo 5300 · altura catenaria 1400 · brazo SA1 1200 mm"));
+        assertTrue(svg.contains("Mensula PT1 · descentramiento -30 cm · altura hilo 5.300 m · altura del sistema 1.400 m · brazo SA1 1200 mm"),
+                "cada medida con su unidad: el descentramiento en cm");
         assertTrue(svg.contains(">S1<"), "los seccionamientos del poste");
         assertTrue(svg.contains("id=\"disconnector-40\"") && svg.contains(">SEC-40 · maniobra VIA 3<"),
                 "el seccionador en su poste, y en su bloque con la via que maniobra, que no es la del poste");
@@ -1983,7 +1996,12 @@ class ViewLayerTest {
     void theDrawingKeepsTheUsualStepWhereTheLabelsFitAndPlacesInsulatorsBetweenTheirNeighboursByKp() {
         TrackSchematicDto via1 = schematicOfVia1();
         List<TrackSchematicDto.ProfileNode> profiles = via1.profiles(); // KP 10.000 y 20.000
-        SchematicDrawing.Layout layout = SchematicDrawing.layout(via1);
+        // El maestro no dice el lado de un poste y todos van abajo; el reparto sabe ponerlos a los dos lados, y aqui se prueba
+        // con uno arriba.
+        assertEquals(List.of(SchematicDrawing.Side.BOTTOM, SchematicDrawing.Side.BOTTOM), profiles.stream().map(SchematicDrawing::sideOf).toList());
+        Function<TrackSchematicDto.ProfileNode, SchematicDrawing.Side> twoSides = profile -> List.of("P-001", "B").contains(profile.code())
+                ? SchematicDrawing.Side.TOP : SchematicDrawing.Side.BOTTOM;
+        SchematicDrawing.Layout layout = SchematicDrawing.layout(via1, twoSides);
         double[] xs = layout.xs();
         double trackY = layout.trackY();
         int step = SchematicDrawing.STEP;
@@ -1997,10 +2015,8 @@ class ViewLayerTest {
         assertEquals(xs[1] + step / 2.0, SchematicDrawing.insulatorX(profiles, null, xs), 0.001, "sin KP, al final");
         assertEquals(xs[1] + step / 2.0, SchematicDrawing.insulatorX(profiles, "diez", xs), 0.001, "un KP que no es un numero, al final");
 
-        // A la izquierda segun crece el KP (railPoleDistance negativo), arriba; si no, abajo. El codigo, junto a la via.
+        // Arriba o abajo de la via, con el codigo junto a ella.
         assertEquals(List.of(SchematicDrawing.Side.TOP, SchematicDrawing.Side.BOTTOM), layout.sides());
-        var nowhere = new TrackSchematicDto.ProfileNode(1L, "A", "1", 1, null, null, null, null, null, null, null, null, null);
-        assertEquals(SchematicDrawing.Side.BOTTOM, SchematicDrawing.sideOf(nowhere));
         var top = layout.poles().get(0);
         var bottom = layout.poles().get(1);
         assertTrue(top.poleY() < trackY && bottom.poleY() > trackY);
@@ -2018,11 +2034,14 @@ class ViewLayerTest {
         assertEquals((xs[0] + xs[1]) / 2, layout.spans().getFirst().x(), 0.001);
         assertTrue(layout.spans().getFirst().y() > trackY);
 
-        // La mensula acaba en el hilo, apartado del eje lo que dice su descentramiento (25 mm por px, hasta 12).
+        // La mensula acaba en el hilo, apartado del eje lo que dice su descentramiento: en cm, 3 por px y hasta 12, hacia el
+        // poste el negativo.
         Function<String, Double> stagger = value -> SchematicDrawing.staggerOffset(
                 new TrackSchematicDto.CantileverArm(1L, null, value, null, null, null, null));
-        assertEquals(List.of(-8.0, 10.0, 12.0, 0.0, 0.0), Stream.of("-200", "250", "1000", null, "x").map(stagger).toList());
-        assertEquals(trackY - 8, top.arms().getFirst().wireY(), 0.001);
+        assertEquals(List.of(10.0, -8.0, -12.0, 0.0, 0.0), Stream.of("-30", "24", "100", null, "x").map(stagger).toList());
+        assertEquals(trackY - 10, top.arms().getFirst().wireY(), 0.001);
+        SchematicDrawing.Layout bottomOnly = SchematicDrawing.layout(via1);
+        assertEquals(bottomOnly.trackY() + 10, bottomOnly.poles().getFirst().arms().getFirst().wireY(), 0.001);
         // El hilo, por la primera mensula de cada poste que la tiene; la segunda, de poste a poste si los dos la llevan.
         BiFunction<Long, String[], List<TrackSchematicDto.CantileverArm>> staggered = (id, values) -> {
             List<TrackSchematicDto.CantileverArm> list = new ArrayList<>();
@@ -2032,12 +2051,12 @@ class ViewLayerTest {
             return list;
         };
         SchematicDrawing.Layout zigzag = SchematicDrawing.layout(new TrackSchematicDto(1L, "V", true, null, null, List.of(
-                new TrackSchematicDto.ProfileNode(1L, null, "1", 1, null, null, null, null, null, null, staggered.apply(1L, new String[]{"-200", "200"}), null, null),
-                new TrackSchematicDto.ProfileNode(2L, null, "2", 2, null, null, null, null, null, null, staggered.apply(2L, new String[]{"200", "-200"}), null, null),
+                new TrackSchematicDto.ProfileNode(1L, null, "1", 1, null, null, null, null, null, null, staggered.apply(1L, new String[]{"-24", "24"}), null, null),
+                new TrackSchematicDto.ProfileNode(2L, null, "2", 2, null, null, null, null, null, null, staggered.apply(2L, new String[]{"24", "-24"}), null, null),
                 new TrackSchematicDto.ProfileNode(3L, null, "3", 3, null, null, null, null, null, null, List.of(), null, null),
-                new TrackSchematicDto.ProfileNode(4L, null, "4", 4, null, null, null, null, null, null, staggered.apply(4L, new String[]{"-200"}), null, null)),
+                new TrackSchematicDto.ProfileNode(4L, null, "4", 4, null, null, null, null, null, null, staggered.apply(4L, new String[]{"-24"}), null, null)),
                 null));
-        assertEquals(List.of("true:-8,8,-8", "false:8,-8"), zigzag.wires().stream()
+        assertEquals(List.of("true:8,-8,8", "false:-8,8"), zigzag.wires().stream()
                 .map(wire -> wire.main() + ":" + wire.points().stream().map(point -> String.valueOf(Math.round(point[1] - zigzag.trackY())))
                         .collect(Collectors.joining(","))).toList());
 
@@ -2052,11 +2071,12 @@ class ViewLayerTest {
         double wanted = SchematicDrawing.textWidth(longType, 10) + SchematicDrawing.GAP;
         var longA = new TrackSchematicDto.ProfileNode(1L, "A", "1", 1, null, longType, null, null, null, null, null, null, null);
         var longB = new TrackSchematicDto.ProfileNode(2L, "B", "2", 2, null, longType, null, null, null, null, null, null, null);
-        var longTop = new TrackSchematicDto.ProfileNode(2L, "B", "2", 2, null, longType, null, null, "-2500", null, null, null, null);
+        var longTop = new TrackSchematicDto.ProfileNode(2L, "B", "2", 2, null, longType, null, null, null, null, null, null, null);
         var longC = new TrackSchematicDto.ProfileNode(3L, "C", "3", 3, null, longType, null, null, null, null, null, null, null);
         double[] sameXs = SchematicDrawing.layout(new TrackSchematicDto(1L, "V", true, null, null, List.of(longA, longB), null)).xs();
         assertEquals(wanted, sameXs[1] - sameXs[0], 0.001);
-        double[] facingXs = SchematicDrawing.layout(new TrackSchematicDto(1L, "V", true, null, null, List.of(longA, longTop, longC), null)).xs();
+        double[] facingXs = SchematicDrawing.layout(new TrackSchematicDto(1L, "V", true, null, null, List.of(longA, longTop, longC), null),
+                twoSides).xs();
         assertEquals(step, facingXs[1] - facingXs[0], 0.001);
         assertEquals(wanted, facingXs[2] - facingXs[0], 0.001);
 
@@ -2078,7 +2098,7 @@ class ViewLayerTest {
         SchematicDrawing.Layout lanes = SchematicDrawing.layout(new TrackSchematicDto(3L, "VIA 1", true, "EP4", via1.stations(), profiles,
                 via1.sectionInsulators(), List.of(new TrackSchematicDto.StationZone("A", null, "11.000", "19.000"),
                 new TrackSchematicDto.StationZone("B", null, "15.000", "15.000"), new TrackSchematicDto.StationZone("C", null, "30.000", "30.000"),
-                new TrackSchematicDto.StationZone("D", null, null, null))));
+                new TrackSchematicDto.StationZone("D", null, null, null))), twoSides);
         assertEquals(List.of("A:0", "B:1", "C:0"), lanes.stations().stream().map(station -> station.zone().name() + ":" + station.lane()).toList());
         assertEquals(2 * SchematicDrawing.ZONE_HALF, lanes.stations().get(1).x2() - lanes.stations().get(1).x1(), 0.001);
         assertEquals(SchematicDrawing.LANE, lanes.trackY() - layout.trackY(), 0.001);
@@ -2102,8 +2122,8 @@ class ViewLayerTest {
     }
 
     /**
-     * Como en el layout, ningun texto pisa a otro ni a un poste o un seccionador, ni en una via apretada: postes a los
-     * dos lados, mensulas con tipos largos, seccionadores con su rotulo largo, seis aisladores (cuatro en el mismo vano) y
+     * Como en el layout, ningun texto pisa a otro ni a un poste o un seccionador, ni en una via apretada: soportes de
+     * tunel entre mastiles (todos debajo de la via), mensulas con tipos largos, seccionadores con su rotulo largo, seis aisladores (cuatro en el mismo vano) y
      * tres estaciones, una dentro de otra. Lo que ocupa cada texto sale del propio SVG: su tamano, su anclaje y sus
      * caracteres, porque la letra es monoespaciada.
      */
@@ -2112,7 +2132,7 @@ class ViewLayerTest {
         Function<String[], List<TrackSchematicDto.CantileverArm>> arms = types -> {
             List<TrackSchematicDto.CantileverArm> list = new ArrayList<>();
             for (int i = 0; i < types.length; i++) {
-                list.add(new TrackSchematicDto.CantileverArm((long) i + 1, types[i], i % 2 == 0 ? "-200" : "200", null, null, null, null));
+                list.add(new TrackSchematicDto.CantileverArm((long) i + 1, types[i], i % 2 == 0 ? "-30" : "30", null, null, null, null));
             }
             return list;
         };
@@ -2214,21 +2234,20 @@ class ViewLayerTest {
         var w1210 = layout.insulators().stream().filter(one -> "SI W12-W10".equals(one.mark().name())).findFirst().orElseThrow();
         double half = w1210.lines().stream().mapToDouble(line -> SchematicDrawing.textWidth(line.text(), 10)).max().orElseThrow() / 2;
         assertTrue(w1210.labelX() - half > xs[3] && w1210.labelX() + half < xs[4], "dentro de su vano");
-        // Las filas del bloque, alineadas de un poste a otro de su lado; el vano, una vez.
-        for (String side : List.of("top", "bottom")) {
-            Matcher pole = Pattern.compile("data-side=\"" + side + "\">.*?</g>(?=<g id=\"pole-|<g id=\"insulator-|</svg>)").matcher(svg);
-            Set<String> rows = new HashSet<>();
-            int codes = 0;
-            while (pole.find()) {
-                Matcher code = Pattern.compile("data-row=\"code\" x=\"[-\\d.]+\" y=\"([-\\d.]+)\"").matcher(pole.group());
-                while (code.find()) {
-                    rows.add(code.group(1));
-                    codes++;
-                }
+        // Las filas del bloque, alineadas de un poste a otro; el vano, una vez.
+        assertFalse(svg.contains("data-side=\"top\""), "todos debajo de la via");
+        Matcher pole = Pattern.compile("data-side=\"bottom\">.*?</g>(?=<g id=\"pole-|<g id=\"insulator-|</svg>)").matcher(svg);
+        Set<String> rows = new HashSet<>();
+        int codes = 0;
+        while (pole.find()) {
+            Matcher code = Pattern.compile("data-row=\"code\" x=\"[-\\d.]+\" y=\"([-\\d.]+)\"").matcher(pole.group());
+            while (code.find()) {
+                rows.add(code.group(1));
+                codes++;
             }
-            assertTrue(codes > 1, side);
-            assertEquals(1, rows.size(), "el codigo de todos los postes de " + side + ", a la misma altura");
         }
+        assertEquals(6, codes);
+        assertEquals(1, rows.size(), "el codigo de todos los postes, a la misma altura");
         assertEquals(1, Pattern.compile(">\\(26\\)<").matcher(svg).results().count(), "el vano del primero, una vez");
         assertEquals(3, Pattern.compile("data-kind=\"station\"").matcher(svg).results().count(), "las tres estaciones, con su banda");
     }
@@ -2573,7 +2592,7 @@ class ViewLayerTest {
         LocatorJ._setValue(status, new LovRef(5L, "PT1", "Poste tipo 1"));
         BigDecimalField span = LocatorJ._get(dialog, BigDecimalField.class, spec -> spec.withLabel("Vano hasta el siguiente (m)"));
         BigDecimalField support = LocatorJ._get(dialog, BigDecimalField.class, spec -> spec.withLabel("Altura del soporte de mensula (mm)"));
-        BigDecimalField railPole = LocatorJ._get(dialog, BigDecimalField.class, spec -> spec.withLabel("Distancia carril-poste (mm, con signo)"));
+        BigDecimalField railPole = LocatorJ._get(dialog, BigDecimalField.class, spec -> spec.withLabel("Desnivel del carril a la base del soporte (mm, con signo)"));
         LocatorJ._setValue(span, new BigDecimal("-47.970"));
         LocatorJ._setValue(support, new BigDecimal("5300.5"));
         LocatorJ._setValue(railPole, new BigDecimal("-2400"));
@@ -2582,7 +2601,7 @@ class ViewLayerTest {
         assertEquals("No puede ser negativo", span.getErrorMessage());
         assertEquals("Un numero entero, sin decimales", support.getErrorMessage());
         assertTrue(span.isInvalid() && support.isInvalid());
-        assertFalse(railPole.isInvalid(), "la distancia carril-poste lleva signo");
+        assertFalse(railPole.isInvalid(), "el desnivel del carril a la base del soporte lleva signo: negativo, un soporte de tunel");
         verify(profileClient, never()).create(any());
 
         LocatorJ._click(LocatorJ._get(dialog, Button.class, spec -> spec.withId("cantilevers-add")));
@@ -2590,19 +2609,19 @@ class ViewLayerTest {
         @SuppressWarnings("unchecked")
         ComboBox<LovRef> type = LocatorJ._get(cantilever, ComboBox.class, spec -> spec.withLabel("Tipo de mensula"));
         LocatorJ._setValue(type, new LovRef(5L, "PT1", "Poste tipo 1"));
-        BigDecimalField cwHeight = LocatorJ._get(cantilever, BigDecimalField.class, spec -> spec.withLabel("Altura del hilo de contacto (mm)"));
-        BigDecimalField stagger = LocatorJ._get(cantilever, BigDecimalField.class, spec -> spec.withLabel("Descentramiento (mm)"));
-        BigDecimalField elevation = LocatorJ._get(cantilever, BigDecimalField.class, spec -> spec.withLabel("Elevacion del hilo (mm)"));
-        LocatorJ._setValue(cwHeight, new BigDecimal("-5300"));
-        LocatorJ._setValue(stagger, new BigDecimal("200.5"));
+        BigDecimalField cwHeight = LocatorJ._get(cantilever, BigDecimalField.class, spec -> spec.withLabel("Altura del hilo de contacto (m)"));
+        BigDecimalField stagger = LocatorJ._get(cantilever, BigDecimalField.class, spec -> spec.withLabel("Descentramiento (cm, con signo)"));
+        BigDecimalField elevation = LocatorJ._get(cantilever, BigDecimalField.class, spec -> spec.withLabel("Elevacion del hilo (m)"));
+        LocatorJ._setValue(cwHeight, new BigDecimal("-5.300"));
+        LocatorJ._setValue(stagger, new BigDecimal("20.5"));
         LocatorJ._setValue(elevation, new BigDecimal("-0.050"));
         Button accept = LocatorJ._get(cantilever, Button.class, spec -> spec.withId("cantilever-accept"));
         LocatorJ._click(accept);
         assertTrue(cwHeight.isInvalid() && stagger.isInvalid(), "la altura no es negativa y el descentramiento es entero");
         assertFalse(elevation.isInvalid(), "la elevacion lleva signo y decimales");
         assertFalse(LocatorJ._find(CantileverDialog.class).isEmpty(), "la mensula sigue abierta con lo escrito");
-        LocatorJ._setValue(cwHeight, new BigDecimal("5300"));
-        LocatorJ._setValue(stagger, new BigDecimal("-200"));
+        LocatorJ._setValue(cwHeight, new BigDecimal("5.300"));
+        LocatorJ._setValue(stagger, new BigDecimal("-30"));
         LocatorJ._click(accept);
         assertTrue(LocatorJ._find(CantileverDialog.class).isEmpty());
 
@@ -2614,7 +2633,7 @@ class ViewLayerTest {
                 && new BigDecimal("5300").equals(dto.getHeightCantileverSupport())
                 && new BigDecimal("-2400").equals(dto.getRailPoleDistance())
                 && dto.getCantilevers().size() == 1
-                && new BigDecimal("-200").equals(dto.getCantilevers().getFirst().getStagger())));
+                && new BigDecimal("-30").equals(dto.getCantilevers().getFirst().getStagger())));
 
         UI.getCurrent().navigate(SECTION_INSULATORS_ROUTE);
         LocatorJ._click(button("Nuevo"));
@@ -2664,7 +2683,7 @@ class ViewLayerTest {
         CantileverDto cantilever = new CantileverDto();
         cantilever.setId(21L);
         cantilever.setCantileverType(new LovRef(5L, "PT1", "Poste tipo 1"));
-        cantilever.setCwHeight(new BigDecimal("5300"));
+        cantilever.setCwHeight(new BigDecimal("5.300"));
         SteadyArmDto arm = new SteadyArmDto();
         arm.setId(31L);
         arm.setLength(1200L);
@@ -2765,7 +2784,7 @@ class ViewLayerTest {
         @SuppressWarnings("unchecked")
         ComboBox<LovRef> type = LocatorJ._get(cantilever, ComboBox.class, spec -> spec.withLabel("Tipo de mensula"));
         LocatorJ._setValue(type, new LovRef(5L, "PT1", "Poste tipo 1"));
-        LocatorJ._setValue(LocatorJ._get(cantilever, BigDecimalField.class, spec -> spec.withLabel("Descentramiento (mm)")), new BigDecimal("-200"));
+        LocatorJ._setValue(LocatorJ._get(cantilever, BigDecimalField.class, spec -> spec.withLabel("Descentramiento (cm, con signo)")), new BigDecimal("-30"));
         LocatorJ._setValue(LocatorJ._get(cantilever, Checkbox.class, spec -> spec.withId("cantilever-with-arm")), true);
         @SuppressWarnings("unchecked")
         ComboBox<LovRef> armType = LocatorJ._get(cantilever, ComboBox.class, spec -> spec.withLabel("Tipo de brazo"));
@@ -2781,7 +2800,7 @@ class ViewLayerTest {
                 && Long.valueOf(21L).equals(dto.getCantilevers().get(0).getId())
                 && Long.valueOf(1200L).equals(dto.getCantilevers().get(0).getSteadyArm().getLength())
                 && dto.getCantilevers().get(1).getId() == null
-                && new BigDecimal("-200").equals(dto.getCantilevers().get(1).getStagger())
+                && new BigDecimal("-30").equals(dto.getCantilevers().get(1).getStagger())
                 && "PT1".equals(dto.getCantilevers().get(1).getCantileverType().code())
                 && Long.valueOf(900L).equals(dto.getCantilevers().get(1).getSteadyArm().getLength())));
         assertTrue(LocatorJ._find(Dialog.class).isEmpty(), "el dialogo se cierra al guardar");
@@ -2942,6 +2961,415 @@ class ViewLayerTest {
         none.setDisconnectors(List.of());
         assertEquals("Ninguno", ProfileEditor.disconnectorsText(none));
         assertEquals("Ninguno", ProfileEditor.disconnectorsText(profileWithOneCantilever()));
+    }
+
+    /**
+     * Perfiles se eligen arriba por paquete y por una de sus vias, todo en el servicio, y sin orden elegido salen en el que
+     * da el servicio, el fisico de su via. Cada fila dice lo principal, con el KP en km+m. Como en mto-frontend.
+     */
+    @Test
+    void theProfilesArePickedByPackageAndOneOfItsTracksInTheServiceAndEachRowSaysTheMainThings() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        List<TrackDto> tracks = new ArrayList<>(threeTracks());
+        tracks.add(track(6L, "TRACK 5", true, 101L, List.of()));
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(tracks, 0, 50));
+        when(executionPackageClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(executionPackage(100L, "EP4"), executionPackage(101L, "EP6")), 0, 50));
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.<StationDto>of(), 0, 50));
+        ProfileDto main = new ProfileDto();
+        main.setId(7L);
+        main.setProfileId("17-1.20");
+        main.setKp("17525.000");
+        main.setTrackId(3L);
+        main.setSpan(new BigDecimal("47.970"));
+        main.setProfileStatus(new LovRef(2L, "OK", null));
+        main.setPoleType(new LovRef(5L, "PT1", null));
+        main.setSectionings(List.of(new LovRef(1L, "A/S", null)));
+        CantileverDto first = new CantileverDto();
+        first.setCantileverType(new LovRef(4L, "CT1", null));
+        CantileverDto second = new CantileverDto();
+        second.setCantileverType(new LovRef(8L, "CT2", null));
+        main.setCantilevers(List.of(first, second));
+        ProfileDto origin = new ProfileDto();
+        origin.setId(8L);
+        origin.setProfileId("0-0.01");
+        origin.setKp("-77.960");
+        origin.setTrackId(6L);
+        origin.setProfileStatus(new LovRef(2L, "OK", null));
+        origin.setSectionings(List.of());
+        origin.setCantilevers(List.of());
+        List<ProfileDto> all = List.of(main, origin);
+        // El paquete lo mira el servicio en la via del perfil.
+        Map<Long, Long> packageOf = Map.of(7L, 100L, 8L, 101L);
+        when(profileClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenAnswer(call -> {
+            Map<String, Object> body = call.getArgument(3);
+            List<ProfileDto> matching = all.stream()
+                    .filter(dto -> !body.containsKey("executionPackageId") || body.get("executionPackageId").equals(packageOf.get(dto.getId())))
+                    .filter(dto -> !body.containsKey("trackId") || body.get("trackId").equals(dto.getTrackId()))
+                    .toList();
+            return page(matching, call.getArgument(0), call.getArgument(1));
+        });
+
+        UI.getCurrent().navigate(PROFILES_ROUTE);
+        Grid<Object> grid = anyGrid();
+        assertEquals(List.of("17-1.20", "17+525", "VIA 1 (EP4)", "PT1", "CT1, CT2", "A/S", "47.97", "OK"),
+                GridKt._getFormattedRow(grid, 0).subList(0, 8));
+        assertEquals(List.of("0-0.01", "-0+077.96", "TRACK 5 (EP6)", "", "", "", "", "OK"), GridKt._getFormattedRow(grid, 1).subList(0, 8),
+                "un poste antes del origen de la kilometracion, con su signo");
+        verify(profileClient, atLeastOnce()).filter(eq(0), anyInt(), eq(List.of()), eq(Map.of()));
+        ComboBox<RefItem> track = comboWithId("profiles-track");
+        assertEquals(List.of("VIA 1 (EP4)", "VIA 2 (EP4)", "VIA MUERTA (EP4)", "TRACK 5 (EP6)"), ComboBoxKt.getSuggestions(track),
+                "sin paquete, todas");
+
+        clearInvocations(profileClient);
+        LocatorJ._setValue(comboWithId("profiles-package"), new RefItem(101L, "EP6"));
+        assertEquals(List.of("0-0.01"), profileCodes(grid));
+        verify(profileClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 101L)));
+        assertEquals(List.of("TRACK 5 (EP6)"), ComboBoxKt.getSuggestions(track), "con un paquete, la via se elige entre las suyas");
+        LocatorJ._setValue(track, new RefItem(6L, "TRACK 5 (EP6)"));
+        assertEquals(List.of("0-0.01"), profileCodes(grid));
+        verify(profileClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 101L, "trackId", 6L)));
+
+        // Otro paquete que no la tiene la vacia, con una sola peticion.
+        clearInvocations(profileClient);
+        LocatorJ._setValue(comboWithId("profiles-package"), new RefItem(100L, "EP4"));
+        assertNull(track.getValue(), "TRACK 5 no es del EP4");
+        assertEquals(List.of("17-1.20"), profileCodes(grid));
+        MockVaadin.clientRoundtrip();
+        verify(profileClient, times(1)).filter(anyInt(), anyInt(), anyList(), anyMap());
+        verify(profileClient).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 100L)));
+        LocatorJ._setValue(track, new RefItem(3L, "VIA 1 (EP4)"));
+        assertEquals(List.of("17-1.20"), profileCodes(grid));
+        verify(profileClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 100L, "trackId", 3L)));
+        assertEquals("Ficha", sheetButton(grid, 0, 7L).getTooltip().getText());
+    }
+
+    private static List<String> profileCodes(Grid<Object> grid) {
+        List<String> codes = new ArrayList<>();
+        for (int row = 0; row < GridKt._size(grid); row++) {
+            codes.add(((ProfileDto) GridKt._get(grid, row)).getProfileId());
+        }
+        return codes;
+    }
+
+    private static Button sheetButton(Grid<Object> grid, int row, long id) {
+        return LocatorJ._get(GridKt._getCellComponent(grid, row, "actions"), Button.class, spec -> spec.withId("sheet-" + id));
+    }
+
+    /** Un perfil de la via 3 con la forma de su detalle: un mastil, una mensula atirantada con su brazo y dos seccionadores. */
+    private static ProfileDto sheetProfile(long id, String code, String kp) {
+        ProfileDto dto = new ProfileDto();
+        dto.setId(id);
+        dto.setProfileId(code);
+        dto.setKp(kp);
+        dto.setTrackId(3L);
+        dto.setOrderInTrack((int) id);
+        dto.setVersionNumber(1);
+        dto.setSpan(new BigDecimal("47.970"));
+        dto.setPoleGaugeLocation(new BigDecimal("2500"));
+        dto.setRailPoleDistance(new BigDecimal("550"));
+        dto.setHeightCantileverSupport(new BigDecimal("6000"));
+        dto.setProfileStatus(new LovRef(2L, "OK", "Correcto"));
+        dto.setPoleType(new LovRef(5L, "PT1", "Poste tipo 1"));
+        dto.setSectionings(List.of(new LovRef(1L, "A/S", null)));
+        dto.setAnchorages(List.of());
+        dto.setSectioningFeedings(List.of());
+        CantileverDto cantilever = new CantileverDto();
+        cantilever.setId(21L);
+        cantilever.setCantileverType(new LovRef(4L, "CT1", "Mensula tipo 1"));
+        cantilever.setCwHeight(new BigDecimal("5.300"));
+        cantilever.setCatenaryHeight(new BigDecimal("1.400"));
+        cantilever.setStagger(new BigDecimal("-30"));
+        cantilever.setArmAngle(new BigDecimal("-7.5"));
+        SteadyArmDto arm = new SteadyArmDto();
+        arm.setId(31L);
+        arm.setLength(1150L);
+        arm.setSteadyArmType(new LovRef(6L, "SA1", null));
+        cantilever.setSteadyArm(arm);
+        dto.setCantilevers(new ArrayList<>(List.of(cantilever)));
+        dto.setDisconnectors(List.of(disconnectorOnPole(5L, "SEC-1", "Disc"), disconnectorOnPole(6L, "SEC-2", "Disc")));
+        return dto;
+    }
+
+    /** El servicio simulado de la ficha: el perfil, su puesto en la via y sus vecinos, en el orden de la lista. */
+    private void stubSheets(List<ProfileDto> track, List<Long> asked) {
+        when(profileClient.sheet(anyLong())).thenAnswer(call -> {
+            Long id = call.getArgument(0);
+            asked.add(id);
+            int index = 0;
+            while (!track.get(index).getId().equals(id)) {
+                index++;
+            }
+            Function<Integer, ProfileSheetDto.Neighbour> neighbour = at -> at < 0 || at >= track.size() ? null
+                    : new ProfileSheetDto.Neighbour(track.get(at).getId(), track.get(at).getProfileId(), track.get(at).getKp());
+            return new ProfileSheetDto(track.get(index), index + 1, track.size(), neighbour.apply(index - 1), neighbour.apply(index + 1));
+        });
+    }
+
+    private static Map<String, String> factsOf(ProfileSheetDialog dialog, String id) {
+        NativeTable table = LocatorJ._get(dialog, NativeTable.class, spec -> spec.withId(id));
+        Map<String, String> facts = new LinkedHashMap<>();
+        for (NativeTableRow row : table.getBody().getRows()) {
+            facts.put(row.getHeaderCells().getFirst().getText(), row.getDataCells().getFirst().getText());
+        }
+        return facts;
+    }
+
+    private static String sheetText(ProfileSheetDialog dialog, String id) {
+        return LocatorJ._get(dialog, Span.class, spec -> spec.withId(id)).getText();
+    }
+
+    private static Button sheetArrow(ProfileSheetDialog dialog, String id) {
+        return LocatorJ._get(dialog, Button.class, spec -> spec.withId(id));
+    }
+
+    private static String sheetDrawing(ProfileSheetDialog dialog) {
+        return LocatorJ._get(dialog, Svg.class, spec -> spec.withId(ProfileSheetDialog.DRAWING_ID)).getElement().getProperty("innerHTML");
+    }
+
+    /**
+     * La ficha se abre desde su fila, tambien a quien solo lee: el perfil dibujado con sus cotas en sus unidades, sus datos,
+     * sus medidas y sus mensulas; y con las flechas (o ← y →) al perfil anterior o al siguiente de su via. Como en
+     * mto-frontend.
+     */
+    @Test
+    void theSheetOpensFromItsRowWithTheDrawingItsDataItsCantileversAndArrowsAlongTheTrack() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        stubTracks(threeTracks());
+        List<ProfileDto> track = List.of(sheetProfile(6L, "17-1.19", "17473.500"), sheetProfile(7L, "17-1.20", "17525.000"),
+                sheetProfile(8L, "17-1.21", "17580.000"));
+        track.get(2).setCantilevers(List.of());
+        track.get(2).setDisconnectors(List.of());
+        track.get(2).setPoleGaugeLocation(null);
+        when(profileClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(track.get(1)), 0, 50));
+        List<Long> asked = new ArrayList<>();
+        stubSheets(track, asked);
+
+        UI.getCurrent().navigate(PROFILES_ROUTE);
+        Grid<Object> grid = anyGrid();
+        assertTrue(LocatorJ._find(GridKt._getCellComponent(grid, 0, "actions"), Button.class, spec -> spec.withId("edit-7")).isEmpty(),
+                "quien solo lee no modifica, pero ve la ficha");
+        LocatorJ._click(sheetButton(grid, 0, 7L));
+
+        ProfileSheetDialog dialog = LocatorJ._get(ProfileSheetDialog.class);
+        assertEquals(List.of(7L), asked);
+        assertEquals("Perfil 17-1.20 · KP 17+525", dialog.getHeaderTitle());
+        assertEquals("Via VIA 1 (EP4) · Perfil 2 de 3 de la via", sheetText(dialog, ProfileSheetDialog.WHERE_ID));
+        assertEquals("2 / 3", sheetText(dialog, ProfileSheetDialog.POSITION_ID));
+
+        // El dibujo, con las cotas del poste y de su mensula en sus unidades.
+        String svg = sheetDrawing(dialog);
+        assertTrue(svg.startsWith("<svg ") && svg.contains("aria-label=\"Seccion del perfil 17-1.20\""), svg);
+        Matcher dimension = Pattern.compile("data-dim=\"([^\"]+)\">.*?<text [^>]*>([^<]*)</text>").matcher(svg);
+        Map<String, String> dims = new HashMap<>();
+        while (dimension.find()) {
+            dims.put(dimension.group(1), dimension.group(2));
+        }
+        assertEquals(Map.of("railToBase", "550 mm", "supportHeight", "6000 mm", "cwHeight-0", "5.3 m", "systemHeight-0", "1.4 m",
+                "gauge", "2500 mm", "stagger-0", "-30 cm"), dims);
+        assertTrue(svg.contains("data-support=\"mast\""));
+        // Atirantada (descentramiento negativo): el brazo sale del lado del poste, a la izquierda del hilo.
+        Matcher steadyArm = Pattern.compile("data-kind=\"steady-arm\"><title>Brazo de atirantado · SA1 · 1150 mm</title>"
+                + "<line [^>]*x1=\"([-\\d.]+)\" y1=\"[-\\d.]+\" x2=\"([-\\d.]+)\"").matcher(svg);
+        assertTrue(steadyArm.find(), svg);
+        assertTrue(Double.parseDouble(steadyArm.group(1)) < Double.parseDouble(steadyArm.group(2)));
+        assertTrue(sheetText(dialog, ProfileSheetDialog.LEGEND_ID).startsWith("Seccion por el poste, a escala"));
+
+        Map<String, String> facts = factsOf(dialog, ProfileSheetDialog.FACTS_ID);
+        assertEquals("17-1.20", facts.get("Identificador"));
+        assertEquals("17+525", facts.get("KP"));
+        assertEquals("VIA 1 (EP4)", facts.get("Via"));
+        assertEquals("7", facts.get("Orden en la via"));
+        assertEquals("OK · Correcto", facts.get("Estado"));
+        assertEquals("PT1 · Poste tipo 1", facts.get("Tipo de poste"));
+        assertEquals("—", facts.get("Portico"));
+        assertEquals("A/S", facts.get("Seccionamientos"));
+        assertEquals("SEC-1, SEC-2", facts.get("Seccionadores en el poste"));
+        assertEquals(16, facts.size());
+        assertEquals(Map.of("Vano hasta el siguiente", "47.97 m", "Distancia del eje de la via al poste", "2500 mm",
+                "Desnivel del carril a la base del soporte", "550 mm", "Altura del soporte de la mensula", "6000 mm"),
+                factsOf(dialog, ProfileSheetDialog.MEASURES_ID));
+        NativeTable cantilevers = LocatorJ._get(dialog, NativeTable.class, spec -> spec.withId(ProfileSheetDialog.CANTILEVERS_ID));
+        assertEquals(List.of(List.of("1", "CT1 · Mensula tipo 1", "5.3 m", "1.4 m", "—", "—", "-30 cm", "-7.5 °", "SA1 · 1150 mm")),
+                cantilevers.getBody().getRows().stream().map(row -> row.getDataCells().stream()
+                        .map(cell -> cell.getElement().getTextRecursively()).toList()).toList());
+
+        // Al siguiente de la via: el ultimo, sin siguiente; y de vuelta con la flecha del teclado.
+        Button next = sheetArrow(dialog, ProfileSheetDialog.NEXT_ID);
+        assertEquals("Perfil siguiente: 17-1.21 (kp 17+580)", next.getAriaLabel().orElseThrow());
+        LocatorJ._click(next);
+        assertEquals(List.of(7L, 8L), asked);
+        assertEquals("Perfil 17-1.21 · KP 17+580", dialog.getHeaderTitle());
+        assertEquals("Via VIA 1 (EP4) · Perfil 3 de 3 de la via", sheetText(dialog, ProfileSheetDialog.WHERE_ID));
+        assertFalse(sheetArrow(dialog, ProfileSheetDialog.NEXT_ID).isEnabled(), "es el ultimo de la via");
+        assertEquals("Perfil siguiente", sheetArrow(dialog, ProfileSheetDialog.NEXT_ID).getAriaLabel().orElseThrow());
+        assertEquals("Este perfil no tiene mensulas.", sheetText(dialog, ProfileSheetDialog.NO_CANTILEVERS_ID));
+        assertFalse(sheetDrawing(dialog).contains("data-dim=\"gauge\""), "sin la distancia al poste, la tipica y sin su cota");
+        ShortcutsKt._fireShortcut(dialog, Key.ARROW_LEFT);
+        assertEquals("Perfil 17-1.20 · KP 17+525", dialog.getHeaderTitle());
+        LocatorJ._click(sheetArrow(dialog, ProfileSheetDialog.PREVIOUS_ID));
+        assertEquals("Perfil 17-1.19 · KP 17+473.5", dialog.getHeaderTitle());
+        assertFalse(sheetArrow(dialog, ProfileSheetDialog.PREVIOUS_ID).isEnabled(), "es el primero de la via");
+        ShortcutsKt._fireShortcut(dialog, Key.ARROW_LEFT);
+        assertEquals(List.of(7L, 8L, 7L, 6L), asked, "en el primero, ← no pide nada");
+
+        LocatorJ._click(LocatorJ._get(dialog, Button.class, spec -> spec.withText("Cerrar")));
+        assertTrue(LocatorJ._find(ProfileSheetDialog.class).isEmpty());
+    }
+
+    /**
+     * Una ficha que ya no existe se avisa y lo dice su ventana; un vecino que desaparecio entre medias se avisa y se sigue
+     * viendo la ficha de antes.
+     */
+    @Test
+    void aSheetThatNoLongerExistsIsNotifiedAndANeighbourThatVanishedKeepsTheSheetShown() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        stubTracks(threeTracks());
+        ProfileDto profile = sheetProfile(7L, "17-1.20", "17525.000");
+        when(profileClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(profile), 0, 50));
+        ApiProblem problem = new ApiProblem("https://api.mto-configuration/errors/not-001", "Recurso no encontrado", 404,
+                "Profile not found with id 7", null, "NOT-001", "t-7", null, null, false, List.of(), null);
+        when(profileClient.sheet(7L)).thenThrow(
+                BackofficeApiException.of(HttpStatus.NOT_FOUND, problem, "corr-7", null, "GET /api/configuration/profiles/7/sheet"));
+
+        UI.getCurrent().navigate(PROFILES_ROUTE);
+        LocatorJ._click(sheetButton(anyGrid(), 0, 7L));
+
+        ProfileSheetDialog dialog = LocatorJ._get(ProfileSheetDialog.class);
+        assertEquals("Ficha del perfil", dialog.getHeaderTitle());
+        assertEquals("No se ha podido leer la ficha del perfil.", sheetText(dialog, ProfileSheetDialog.FAILURE_ID));
+        LocatorJ._get(NotificationsKt.getNotifications().getLast(), Span.class, spec -> spec.withText("Ese perfil ya no existe."));
+        dialog.close();
+
+        // El siguiente desaparecio despues de leer esta ficha.
+        reset(profileClient);
+        when(profileClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(profile), 0, 50));
+        when(profileClient.sheet(7L)).thenReturn(new ProfileSheetDto(profile, 1, 2, null, new ProfileSheetDto.Neighbour(8L, "17-1.21", "17580.000")));
+        when(profileClient.sheet(8L)).thenThrow(
+                BackofficeApiException.of(HttpStatus.NOT_FOUND, problem, "corr-8", null, "GET /api/configuration/profiles/8/sheet"));
+        LocatorJ._click(sheetButton(anyGrid(), 0, 7L));
+        ProfileSheetDialog again = LocatorJ._find(ProfileSheetDialog.class).getLast();
+        LocatorJ._click(sheetArrow(again, ProfileSheetDialog.NEXT_ID));
+        LocatorJ._get(NotificationsKt.getNotifications().getLast(), Span.class, spec -> spec.withText("Ese perfil ya no existe."));
+        assertEquals("Perfil 17-1.20 · KP 17+525", again.getHeaderTitle(), "se sigue viendo la de antes");
+        assertEquals("1 / 2", sheetText(again, ProfileSheetDialog.POSITION_ID));
+    }
+
+    /** El dibujo de un perfil: a escala, con lo que falta a trazos y sin cota, y ningun texto pisa a otro. Como en mto-frontend. */
+    @Test
+    void theDrawingOfAProfileIsToScaleWithWhatIsMissingDashedAndNoTextStepsOnAnother() {
+        BiFunction<String, String, CantileverDto> arm = (code, stagger) -> {
+            CantileverDto cantilever = new CantileverDto();
+            cantilever.setCantileverType(new LovRef(null, code, null));
+            cantilever.setCwHeight(new BigDecimal("5.500"));
+            cantilever.setCatenaryHeight(new BigDecimal("1.400"));
+            cantilever.setStagger(new BigDecimal(stagger));
+            cantilever.setArmAngle(new BigDecimal(stagger.startsWith("-") ? "-7.5" : "7.5"));
+            SteadyArmDto steadyArm = new SteadyArmDto();
+            steadyArm.setLength(1150L);
+            steadyArm.setSteadyArmType(new LovRef(null, "PH", null));
+            cantilever.setSteadyArm(steadyArm);
+            return cantilever;
+        };
+        Function<Object[], ProfileDto> profile = values -> {
+            ProfileDto dto = new ProfileDto();
+            dto.setProfileId((String) values[0]);
+            dto.setPoleGaugeLocation(values[1] == null ? null : new BigDecimal((String) values[1]));
+            dto.setRailPoleDistance(values[2] == null ? null : new BigDecimal((String) values[2]));
+            dto.setHeightCantileverSupport(values[3] == null ? null : new BigDecimal((String) values[3]));
+            @SuppressWarnings("unchecked")
+            List<CantileverDto> cantilevers = (List<CantileverDto>) values[4];
+            dto.setCantilevers(cantilevers);
+            return dto;
+        };
+        CantileverDto push = arm.apply("EMT-2", "25");
+        push.setCwHeight(new BigDecimal("5.800"));
+        push.setCatenaryHeight(new BigDecimal("1.300"));
+        CantileverDto bare = arm.apply("EMT-1", "-20");
+        bare.setSteadyArm(null);
+        ProfileDto mast = profile.apply(new Object[]{"M", "2300", "650", "6000", List.of(arm.apply("EMT-1", "-20"), push, bare)});
+        CantileverDto inTunnelArm = arm.apply("TUN", "30");
+        inTunnelArm.setCwHeight(new BigDecimal("5.000"));
+        inTunnelArm.setCatenaryHeight(new BigDecimal("0.400"));
+        ProfileDto tunnel = profile.apply(new Object[]{"T", "1475", "-4960", "200", List.of(inTunnelArm)});
+        CantileverDto unknown = new CantileverDto();
+        unknown.setCantileverType(new LovRef(null, "EMT-1", null));
+        ProfileDto empty = profile.apply(new Object[]{"X", null, null, null, List.of(unknown)});
+        CantileverDto wildArm = arm.apply("EMT-1", "-999");
+        wildArm.setCwHeight(new BigDecimal("9.999"));
+        wildArm.setCatenaryHeight(new BigDecimal("0.001"));
+        ProfileDto wild = profile.apply(new Object[]{"W", "99999", "9125", "1", List.of(wildArm)});
+        ProfileDto none = profile.apply(new Object[]{"sin mensulas", null, null, null, null});
+
+        for (ProfileDto each : List.of(mast, tunnel, empty, wild, none)) {
+            ProfileDrawing.Layout layout = ProfileDrawing.layout(each);
+            List<ProfileDrawing.Box> boxes = layout.texts().stream().map(ProfileDrawing::box).toList();
+            List<String> overlaps = new ArrayList<>();
+            for (int i = 0; i < boxes.size(); i++) {
+                for (int j = i + 1; j < boxes.size(); j++) {
+                    ProfileDrawing.Box a = boxes.get(i);
+                    ProfileDrawing.Box b = boxes.get(j);
+                    if (a.left() < b.right() && b.left() < a.right() && a.top() < b.bottom() && b.top() < a.bottom()) {
+                        overlaps.add(layout.texts().get(i).text() + " pisa " + layout.texts().get(j).text());
+                    }
+                }
+            }
+            assertEquals(List.of(), overlaps, each.getProfileId());
+            for (ProfileDrawing.Box box : boxes) {
+                assertTrue(box.left() >= 0 && box.right() <= layout.width() && box.top() >= 0 && box.bottom() <= layout.height(),
+                        each.getProfileId() + ": " + box + " cabe en " + layout.width() + "x" + layout.height());
+            }
+            for (ProfileDrawing.Badge badge : layout.badges()) {
+                assertTrue(badge.x() - ProfileDrawing.BADGE_R >= 0 && badge.x() + ProfileDrawing.BADGE_R <= layout.width());
+            }
+            assertTrue(ProfileDrawing.svg(each).startsWith("<svg "), each.getProfileId());
+        }
+
+        // Atirantada, el brazo sale del lado del poste; empujada, del otro. Sin brazo, la mensula llega al hilo sin el.
+        List<ProfileDrawing.Arm> arms = ProfileDrawing.layout(mast).arms();
+        assertTrue(arms.get(0).root().x() < arms.get(0).contact().x());
+        assertTrue(arms.get(1).root().x() > arms.get(1).contact().x());
+        assertTrue(arms.get(1).registrationTo().x() > arms.get(1).contact().x());
+        assertEquals(arms.get(2).contact().x(), arms.get(2).root().x(), 0.001);
+        // Las tres mensulas llevan su numero, sin tocarse.
+        List<Double> badges = ProfileDrawing.layout(mast).badges().stream().map(ProfileDrawing.Badge::x).sorted().toList();
+        assertTrue(badges.get(1) - badges.get(0) >= 2 * ProfileDrawing.BADGE_R);
+        assertTrue(badges.get(2) - badges.get(1) >= 2 * ProfileDrawing.BADGE_R);
+
+        // Un soporte de tunel: la base por encima del carril.
+        ProfileDrawing.Layout inTunnel = ProfileDrawing.layout(tunnel);
+        assertTrue(inTunnel.tunnel());
+        assertEquals(4960, inTunnel.baseY(), 0.001);
+        assertEquals("-4960 mm", dimensionText(inTunnel, "railToBase"));
+        assertTrue(ProfileDrawing.svg(tunnel).contains("data-support=\"tunnel\""));
+
+        // Lo que falta se supone, a trazos, y no lleva cota.
+        ProfileDrawing.Layout missing = ProfileDrawing.layout(empty);
+        assertEquals(List.of(), missing.dimensions());
+        assertEquals(List.of(true, true, true), List.of(missing.gauge().assumed(), missing.arms().getFirst().cw().assumed(),
+                missing.arms().getFirst().stagger().assumed()));
+        assertEquals(ProfileDrawing.TYPICAL.get("gauge"), missing.gauge().drawn(), 0.001);
+        assertTrue(ProfileDrawing.svg(empty).contains("stroke-dasharray=\"6 4\""), "a trazos");
+
+        // Lo que se sale de lo razonable se dibuja en el tope, y su cota dice el valor de verdad.
+        ProfileDrawing.Layout outOfScale = ProfileDrawing.layout(wild);
+        assertTrue(outOfScale.gauge().outOfScale());
+        assertEquals(7000, outOfScale.gauge().drawn(), 0.001);
+        assertEquals("99999 mm", dimensionText(outOfScale, "gauge"));
+        assertEquals("-999 cm", dimensionText(outOfScale, "stagger-0"));
+        assertEquals(-800, outOfScale.arms().getFirst().stagger().drawn(), 0.001);
+
+        // Todo texto del servicio se escapa antes de ser SVG.
+        ProfileDrawing.Layout unused = ProfileDrawing.layout(none);
+        assertTrue(unused.arms().isEmpty());
+        ProfileDto evil = profile.apply(new Object[]{"<script>P</script>", "2500", "550", "6000", List.of(arm.apply("<b>", "-20"))});
+        String svg = ProfileDrawing.svg(evil);
+        assertFalse(svg.contains("<script>") || svg.contains("<b>"), svg);
+        assertTrue(svg.contains("&lt;script&gt;P&lt;/script&gt;") && svg.contains("Mensula 1 · &lt;b&gt;"));
+    }
+
+    private static String dimensionText(ProfileDrawing.Layout layout, String key) {
+        return layout.dimensions().stream().filter(dim -> key.equals(dim.key())).findFirst().orElseThrow().text();
     }
 
     private static DisconnectorDto disconnectorOnPole(long id, String name, String function) {
@@ -3341,7 +3769,7 @@ class ViewLayerTest {
         @SuppressWarnings("unchecked")
         Grid<DisconnectorDto> grid = LocatorJ._get(Grid.class);
         assertEquals(2, GridKt._size(grid));
-        assertTrue(GridKt._getFormattedRow(grid, 0).contains("P-007 (kp 12.345)"), GridKt._getFormattedRow(grid, 0).toString());
+        assertTrue(GridKt._getFormattedRow(grid, 0).contains("P-007 (kp 0+012.345)"), GridKt._getFormattedRow(grid, 0).toString());
         assertTrue(GridKt._getFormattedRow(grid, 1).contains("#8"), "sin identificador, el id sigue siendo mejor que nada");
     }
 
@@ -3593,7 +4021,7 @@ class ViewLayerTest {
 
         @SuppressWarnings("unchecked")
         ComboBox<RefItem> profile = LocatorJ._get(dialog, ComboBox.class, spec -> spec.withLabel("Perfil"));
-        LocatorJ._setValue(profile, new RefItem(7L, "P-007 (kp 12.345)"));
+        LocatorJ._setValue(profile, new RefItem(7L, "P-007 (kp 0+012.345)"));
         assertEquals("", kp.getValue());
         assertFalse(kp.isEnabled());
         assertEquals(3L, track.getValue().id());
@@ -12974,7 +13402,7 @@ class ViewLayerTest {
                 revision(1, RevisionOperation.CREATED, "config.responsable", "HTTP", offPole)), 0, 20));
         UI.getCurrent().navigate("infraestructura/seccionadores");
         LocatorJ._click(rowAction(anyGrid(), 0, "history-40"));
-        assertEquals("SEC-40 · ATOCHA (EP4) · Disc · perfil P-007 (kp 12.345) · en carga · normalmente cerrado · accionamiento motor"
+        assertEquals("SEC-40 · ATOCHA (EP4) · Disc · perfil P-007 (kp 0+012.345) · en carga · normalmente cerrado · accionamiento motor"
                 + " · via conectada VIA 2 (EP4)", GridKt._getFormattedRow(gridWithId("revisions-grid"), 0).get(5));
         assertEquals("SEC-40 · sin poste, KP 110176.000 · sin carga · via propia VIA 1 (EP4)",
                 GridKt._getFormattedRow(gridWithId("revisions-grid"), 1).get(5), "sin estacion ni poste, como admite el servicio");

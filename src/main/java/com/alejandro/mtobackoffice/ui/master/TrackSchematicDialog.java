@@ -39,11 +39,11 @@ public class TrackSchematicDialog extends Dialog {
     public static final String ZOOM_RESET_ID = "schematic-zoom-reset";
 
     static final String LEGEND = "En planta, como el layout: la via en horizontal con sus dos carriles y el hilo de contacto en azul, en "
-            + "zigzag segun el descentramiento de cada mensula. Cada poste es un cuadrado a su lado de la via (arriba los de la "
-            + "izquierda segun crece el KP, abajo los de la derecha), con sus mensulas hasta el hilo y, hacia fuera, sus seccionadores "
-            + "(el interruptor naranja) y su bloque: codigo, KP (km+m), tipo, mensulas, seccionamientos, estado y seccionadores. Entre "
-            + "dos postes, en azul, el vano. La doble barra roja sobre la via es un aislador de seccion, con su rotulo al otro lado, y "
-            + "la banda rosa, el tramo de una estacion, con su nombre arriba. El detalle de cada elemento sale al pasar por encima.";
+            + "zigzag segun el descentramiento de cada mensula (hacia el poste el negativo). Cada poste es un cuadrado debajo de la via "
+            + "(el maestro no dice a que lado esta), con sus mensulas hasta el hilo y, hacia fuera, sus seccionadores (el interruptor "
+            + "naranja) y su bloque: codigo, KP (km+m), tipo, mensulas, seccionamientos, estado y seccionadores. Entre dos postes, en "
+            + "azul, el vano. La doble barra roja sobre la via es un aislador de seccion, con su rotulo arriba, y la banda rosa, el "
+            + "tramo de una estacion, con su nombre arriba. El detalle de cada elemento sale al pasar por encima.";
 
     private final TrackSchematicDto schematic;
     private Svg drawing;

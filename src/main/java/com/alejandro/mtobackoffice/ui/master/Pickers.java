@@ -3,6 +3,7 @@ package com.alejandro.mtobackoffice.ui.master;
 import com.alejandro.mtobackoffice.client.configuration.MasterFilters;
 import com.alejandro.mtobackoffice.client.configuration.ProfileClient;
 import com.alejandro.mtobackoffice.client.dto.master.DisconnectorDto;
+import com.alejandro.mtobackoffice.client.dto.master.KpFormat;
 import com.alejandro.mtobackoffice.client.dto.master.LovRef;
 import com.alejandro.mtobackoffice.client.dto.master.ProfileDto;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
@@ -91,7 +92,7 @@ public final class Pickers {
     }
 
     public static RefItem profileRef(ProfileDto profile) {
-        return new RefItem(profile.getId(), profile.getProfileId() + " (kp " + profile.getKp() + ")");
+        return new RefItem(profile.getId(), KpFormat.profileLabel(profile.getProfileId(), profile.getKp()));
     }
 
     /** El perfil al que apunta un id, para ensenarlo mientras se edita; {@code #id} si no se encuentra. */

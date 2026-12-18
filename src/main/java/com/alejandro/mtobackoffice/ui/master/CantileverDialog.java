@@ -35,11 +35,13 @@ public class CantileverDialog extends Dialog {
 
         ComboBox<LovRef> cantileverType = Pickers.lov("Tipo de mensula", lovs.of(LovResource.CANTILEVER_TYPES));
         cantileverType.setRequiredIndicatorVisible(true);
-        BigDecimalField cwHeight = new BigDecimalField("Altura del hilo de contacto (mm)");
-        BigDecimalField stagger = new BigDecimalField("Descentramiento (mm)");
-        BigDecimalField catenaryHeight = new BigDecimalField("Altura del sustentador (mm)");
-        BigDecimalField cwElevation = new BigDecimalField("Elevacion del hilo (mm)");
-        BigDecimalField windDeflection = new BigDecimalField("Desplazamiento por viento (mm)");
+        BigDecimalField cwHeight = new BigDecimalField("Altura del hilo de contacto (m)");
+        BigDecimalField stagger = new BigDecimalField("Descentramiento (cm, con signo)");
+        stagger.setHelperText("Negativo, hacia el poste");
+        BigDecimalField catenaryHeight = new BigDecimalField("Altura del sistema (m)");
+        catenaryHeight.setHelperText("Del hilo de contacto al sustentador");
+        BigDecimalField cwElevation = new BigDecimalField("Elevacion del hilo (m)");
+        BigDecimalField windDeflection = new BigDecimalField("Desplazamiento por viento (m)");
         BigDecimalField armAngle = new BigDecimalField("Angulo del brazo (grados)");
         Checkbox withArm = new Checkbox("Lleva brazo de atirantado");
         withArm.setId("cantilever-with-arm");
