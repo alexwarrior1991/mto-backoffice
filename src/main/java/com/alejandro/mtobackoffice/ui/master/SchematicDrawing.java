@@ -1,5 +1,6 @@
 package com.alejandro.mtobackoffice.ui.master;
 
+import com.alejandro.mtobackoffice.client.dto.master.KpFormat;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.CantileverArm;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.DisconnectorMark;
@@ -11,7 +12,6 @@ import com.alejandro.mtobackoffice.ui.support.Brand;
 import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -31,10 +31,10 @@ import java.util.stream.Collectors;
  * su detalle. Las mismas cuentas que {@code schematicLayout.js} de mto-frontend, con los mismos numeros.
  *
  * <p>La via va en horizontal, con sus dos carriles, y los postes en el orden en que los manda el servicio, que es
- * el fisico, a la misma distancia ({@link #STEP}) salvo donde sus rotulos piden mas sitio. Cada poste va a su lado
- * de la via ({@link #sideOf}: arriba si {@code railPoleDistance} es negativo, a la izquierda segun crece el KP;
- * abajo si no), con sus mensulas hasta el hilo de contacto, que hace zigzag segun el descentramiento de cada una.
- * Hacia fuera, sus seccionadores y su bloque: codigo, KP (km+m), tipo, mensulas, seccionamientos, estado y
+ * el fisico, a la misma distancia ({@link #STEP}) salvo donde sus rotulos piden mas sitio. Los postes van debajo de
+ * la via (el maestro no dice a que lado esta cada uno: {@link #sideOf}), con sus mensulas hasta el hilo de contacto,
+ * que hace zigzag segun el descentramiento de cada una (en cm; hacia el poste, el negativo). Hacia fuera, sus
+ * seccionadores y su bloque: codigo, KP (km+m), tipo, mensulas, seccionamientos, estado y
  * seccionadores, cada dato en su fila ({@link #POLE_ROWS}), con el codigo junto a la via como en el layout y las
  * filas alineadas de poste a poste. Ningun texto pisa a otro:</p>
  * <ul>
@@ -74,8 +74,11 @@ public final class SchematicDrawing {
     public static final int CORE = 16;
     /** La mitad del ancho de via, entre carril y carril. */
     public static final int RAIL = 3;
-    /** Cuantos mm de descentramiento son un px, y lo mas que se aparta el hilo del eje. */
-    public static final int STAGGER_MM_PER_PX = 25;
+    /**
+     * Cuantos cm de descentramiento son un px, y lo mas que se aparta el hilo del eje: los ±35 cm de siempre son unos
+     * 12 px, y el zigzag se ve.
+     */
+    public static final int STAGGER_CM_PER_PX = 3;
     public static final int STAGGER_MAX = 12;
     /** Lo que se separan dos mensulas de un mismo poste, que van en paralelo. */
     public static final int ARM_SPACING = 5;
@@ -214,20 +217,7 @@ public final class SchematicDrawing {
      * «?»; lo que no es un numero, tal cual. El mismo de {@code formatKp} de mto-frontend.
      */
     public static String kpLabel(String kp) {
-        if (kp == null || kp.isBlank()) {
-            return "?";
-        }
-        BigDecimal metres = number(kp);
-        if (metres == null) {
-            return kp.trim();
-        }
-        BigDecimal absolute = metres.abs();
-        BigDecimal kilometres = absolute.divide(BigDecimal.valueOf(1000), 0, RoundingMode.DOWN);
-        BigDecimal rest = absolute.subtract(kilometres.multiply(BigDecimal.valueOf(1000))).setScale(3, RoundingMode.HALF_UP)
-                .stripTrailingZeros();
-        String[] parts = rest.toPlainString().split("\\.");
-        String whole = "0".repeat(Math.max(0, 3 - parts[0].length())) + parts[0];
-        return (metres.signum() < 0 ? "-" : "") + kilometres.toPlainString() + "+" + whole + (parts.length > 1 ? "." + parts[1] : "");
+        return kp == null || kp.isBlank() ? "?" : KpFormat.format(kp);
     }
 
     /** El vano hasta el poste siguiente, «(52.5)», o {@code null} si no se sabe. */
@@ -249,16 +239,24 @@ public final class SchematicDrawing {
         return join(" · ", name, disconnector.track() == null ? null : "maniobra " + disconnector.track());
     }
 
-    /** El lado de la via de un poste: arriba si esta a la izquierda ({@code railPoleDistance} negativo), abajo si no. */
+    /**
+     * El lado de la via de un poste: abajo, todos. El maestro no dice a que lado esta cada uno: {@code railPoleDistance}
+     * es el desnivel de la cabeza del carril a la base del soporte, negativo en un tunel (README_API.md §4 bis de
+     * mto-configuration), y repartir por su signo ponia arriba los soportes de tunel. El reparto sabe poner postes a los
+     * dos lados ({@link #layout(TrackSchematicDto, Function)}); arriba quedan los rotulos de los aisladores. Como
+     * {@code sideOf} de mto-frontend.
+     */
     public static Side sideOf(ProfileNode profile) {
-        BigDecimal distance = number(profile.railPoleDistance());
-        return distance != null && distance.signum() < 0 ? Side.TOP : Side.BOTTOM;
+        return Side.BOTTOM;
     }
 
-    /** Lo que se aparta el hilo del eje en una mensula, en px: hacia arriba con descentramiento negativo. */
+    /**
+     * Lo que se aparta el hilo del eje en una mensula, en px, hacia el poste: el descentramiento va en cm, negativo hacia
+     * el poste (una mensula atirantada) y positivo hacia el otro lado (una empujada).
+     */
     public static double staggerOffset(CantileverArm arm) {
         BigDecimal stagger = arm == null ? null : number(arm.stagger());
-        return stagger == null ? 0 : Math.max(-STAGGER_MAX, Math.min(STAGGER_MAX, stagger.doubleValue() / STAGGER_MM_PER_PX));
+        return stagger == null ? 0 : Math.max(-STAGGER_MAX, Math.min(STAGGER_MAX, -stagger.doubleValue() / STAGGER_CM_PER_PX));
     }
 
     /** Donde va la mensula {@code k} de {@code n} de un poste, respecto a su eje: en paralelo, centradas. */
@@ -435,9 +433,17 @@ public final class SchematicDrawing {
      * aisladores con su rotulo y su linea de llamada, y las estaciones con su banda y su nombre.
      */
     public static Layout layout(TrackSchematicDto schematic) {
+        return layout(schematic, SchematicDrawing::sideOf);
+    }
+
+    /**
+     * El reparto, con el lado de cada poste que diga {@code sideOf}: {@link #sideOf}, abajo todos, mientras el maestro
+     * no lo diga.
+     */
+    public static Layout layout(TrackSchematicDto schematic, Function<ProfileNode, Side> sideOf) {
         List<ProfileNode> profiles = schematic.profiles();
         List<InsulatorMark> insulators = schematic.sectionInsulators();
-        List<Side> sides = profiles.stream().map(SchematicDrawing::sideOf).toList();
+        List<Side> sides = profiles.stream().map(sideOf).toList();
         long top = sides.stream().filter(side -> side == Side.TOP).count();
         long bottom = sides.size() - top;
         // Los rotulos de los aisladores, del lado con menos postes; los vanos, del otro.
@@ -586,7 +592,7 @@ public final class SchematicDrawing {
                 CantileverArm arm = profile.cantilevers().get(k);
                 // La mensula sale del cuadrado hacia la via y acaba en el hilo.
                 arms.add(new PlacedArm(arm, x + armOffset(k, n), at(side, trackY, where.pole() - POLE_HALF),
-                        trackY + staggerOffset(arm)));
+                        at(side, trackY, staggerOffset(arm))));
             }
             List<PlacedDisconnector> disconnectors = new ArrayList<>();
             for (int k = 0; k < profile.disconnectors().size(); k++) {
@@ -851,7 +857,7 @@ public final class SchematicDrawing {
         addIf(parts, "poste ", profile.poleType());
         addIf(parts, "apoyo ", profile.supportType());
         addIf(parts, "estado ", profile.profileStatus());
-        addIf(parts, "distancia carril-poste ", profile.railPoleDistance());
+        addIf(parts, "desnivel carril-base ", profile.railPoleDistance(), " mm");
         if (!profile.sectionings().isEmpty()) {
             parts.add("seccionamiento " + String.join(", ", profile.sectionings()));
         }
@@ -861,9 +867,9 @@ public final class SchematicDrawing {
     static String armTitle(CantileverArm arm) {
         List<String> parts = new ArrayList<>();
         parts.add(arm.type() == null ? "Mensula" : "Mensula " + arm.type());
-        addIf(parts, "descentramiento ", arm.stagger());
-        addIf(parts, "altura hilo ", arm.cwHeight());
-        addIf(parts, "altura catenaria ", arm.catenaryHeight());
+        addIf(parts, "descentramiento ", arm.stagger(), " cm");
+        addIf(parts, "altura hilo ", arm.cwHeight(), " m");
+        addIf(parts, "altura del sistema ", arm.catenaryHeight(), " m");
         if (arm.steadyArmType() != null || arm.steadyArmLength() != null) {
             parts.add(join(" ", "brazo", arm.steadyArmType(), arm.steadyArmLength() == null ? null : arm.steadyArmLength() + " mm"));
         }
@@ -944,8 +950,12 @@ public final class SchematicDrawing {
     }
 
     private static void addIf(List<String> parts, String prefix, String value) {
+        addIf(parts, prefix, value, "");
+    }
+
+    private static void addIf(List<String> parts, String prefix, String value, String unit) {
         if (value != null && !value.isBlank()) {
-            parts.add(prefix + value);
+            parts.add(prefix + value + unit);
         }
     }
 

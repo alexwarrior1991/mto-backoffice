@@ -186,8 +186,10 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   pantalla; `Pickers`, desplegables y conversores; `EnabledFilter`, el filtro de tres estados;
   `ChildrenEditor<C>`, la tabla de hijos dentro del editor del padre, con `CantileverDialog` y
   `SwitchDialog`; `TrackSchematicDialog`, la ventana con el esquema en planta de una vía y su escala, y
-  `SchematicDrawing`, el SVG que la dibuja en Java puro; `MasterView.addRowActions` y `rowButton`, el gancho de acciones
-  de fila con el que `TracksView` pone el botón «Esquema»), `ui/jobs` (`JobsView` en `trabajos`: los lanzadores y la lista del servicio,
+  `SchematicDrawing`, el SVG que la dibuja en Java puro; `ProfileSheetDialog`, la ficha de un perfil con sus flechas a
+  los vecinos de su vía, y `ProfileDrawing`, el SVG de su sección a escala con sus cotas, en Java puro;
+  `MasterView.addRowActions` y `rowButton`, el gancho de acciones de fila con el que `TracksView` pone el botón
+  «Esquema» y `ProfilesView`, «Ficha»), `ui/jobs` (`JobsView` en `trabajos`: los lanzadores y la lista del servicio,
   paginada y filtrada; `JobLog`, lo que solo sabe la sesión de sus trabajos —la etiqueta y el
   último estado— en la `VaadinSession`; `JobErrorsDialog`), `ui/users` (`UsersView` en `usuarios`:
   la lista paginada en el servidor con `LazyPages` sobre `GET /api/users` y
@@ -895,13 +897,16 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   (`Svg` vuelca la cadena en `innerHTML` tal cual). Nada se ordena, suma ni interpreta aquí; si el
   dibujo necesita otro dato, se añade a la proyección en el servicio. La columna de acciones de
   `MasterView` existe siempre, también para quien solo lee, porque el esquema es lectura
-  (`addRowActions`); modificar y borrar siguen tras sus permisos.
+  (`addRowActions`); modificar y borrar siguen tras sus permisos. Va fija a la derecha (`setFrozenToEnd`),
+  como en mto-frontend: con muchas columnas (Perfiles) la tabla se desplaza en horizontal, y un botón que
+  queda cortado en el borde no se puede pulsar.
 - **El esquema de una vía es en planta, como el layout, y no pisa ningún texto**, con las mismas cuentas
   que `schematicLayout.js` de mto-frontend (`SchematicDrawing.layout`). La catenaria vista desde arriba: la
   vía en horizontal con sus dos carriles y el hilo de contacto en zigzag (lo que se aparta en cada ménsula
-  sale de su `stagger`, `staggerOffset`: 25 mm por px, hasta 12; la segunda ménsula de dos postes seguidos,
-  otro hilo a trazos, como en un solape). Cada poste va a su lado (`sideOf`: arriba si `railPoleDistance` es
-  negativo, a la izquierda según crece el KP; abajo si no), con sus ménsulas hasta el hilo y, hacia fuera,
+  sale de su `stagger`, en cm, `staggerOffset`: 3 cm por px, hasta 12, hacia el poste el negativo; la segunda
+  ménsula de dos postes seguidos, otro hilo a trazos, como en un solape). Los postes van debajo de la vía
+  (`sideOf`): el maestro no dice a qué lado está cada uno, y `railPoleDistance` es un desnivel, no un lado; el
+  reparto sabe ponerlos a los dos (`SchematicDrawing.layout(esquema, sideOf)`). Cada poste, con sus ménsulas hasta el hilo y, hacia fuera,
   sus seccionadores (el interruptor de la leyenda, uno tras otro) y su bloque, con el código junto a la vía
   como en el layout y cada dato en su fila (`POLE_ROWS`: código, KP en km+m, `kpLabel`, como `formatKp` de la
   SPA, tipo, ménsulas, seccionamientos y estado; detrás, una fila por seccionador), alineada con la de los
@@ -914,12 +919,41 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se pisan; la que no se
   sitúa, y las de un servicio anterior, solo salen en el resumen. La letra es monoespaciada, así que el ancho
   de un texto sale de sus caracteres (`textWidth`), cada `<text>` lleva su `font-size` y su `text-anchor` como
-  atributos y todo texto lleva un halo. Una prueba dibuja una vía apretada, con postes a los dos lados y
-  estaciones, y comprueba que no se tocan las cajas de sus textos ni las de los postes y los seccionadores
+  atributos y todo texto lleva un halo. Una prueba dibuja una vía apretada, con sus estaciones, y comprueba que no se tocan las cajas de sus textos ni las de los postes y los seccionadores
   (`noTextOfTheDrawingStepsOnAnotherEvenOnACrowdedTrack`). La ventana ocupa casi toda la pantalla
   (`min(96vw, 110rem)`) con desplazamiento en las dos direcciones, y el dibujo se ve a su tamaño real, de la
   mitad al doble («Alejar», «Acercar», «Tamano real», `schematic-zoom-*`) o ajustado al ancho
   (`schematic-fit`, `SchematicDrawing.FIT`).
+- **Los perfiles se eligen por paquete y por vía, y cada uno abre su ficha** (`ProfilesView`), como en mto-frontend.
+  Arriba, «Paquete» (`profiles-package`, `executionPackageId`), «Via» (`profiles-track`, `trackId`; con un paquete
+  elegido, entre las suyas, y cambiar de paquete la conserva si el nuevo la tiene y la vacía si no, con una sola
+  petición) y «Estado», todo en el servicio. Sin orden elegido la lista sale en el **orden físico** de cada vía, el del
+  servicio (`orderInTrack`, `kp`, `id`). Cada fila dice lo principal: identificador, KP en km+m («17+525»,
+  `KpFormat`, el `formatKp` de la SPA; también en el nombre de un perfil en todo el backoffice, `Pickers.profileRef` y
+  `DisconnectorDto.profileLabel`), vía, tipo de poste, los tipos de sus ménsulas, sus seccionamientos, el vano y el
+  estado, y ofrece «Ficha» (`sheet-<id>`) también a quien solo lee.
+- **La ficha de un perfil es la de `GET /profiles/{id}/sheet`** (`ProfileSheetDialog`, `ProfileClient.sheet`): el
+  perfil con la forma de su detalle, su puesto en el orden físico de su vía y su anterior y su siguiente. Las flechas
+  (`profile-sheet-previous`, `profile-sheet-next`, y ← y → del teclado) piden la ficha del vecino; si no llega, se avisa
+  («Ese perfil ya no existe.» con un 404) y se sigue viendo la de antes. En el primero no hay anterior y en el último,
+  siguiente. Enseña su sección dibujada (`ProfileDrawing`), sus datos con sus catálogos, sus medidas y una fila por
+  ménsula, con una raya lo que no viene. Una que no se puede leer al abrir se avisa y la ventana lo dice. Las dos
+  columnas (el dibujo, y los datos) se parten en línea en una pantalla estrecha, y el dibujo no se encoge por debajo de
+  lo que se lee (`ProfileDrawing.MIN_SCALE`): se desplaza.
+- **La sección de un perfil es a escala y con las unidades del maestro** (`ProfileDrawing`, las mismas cuentas que
+  `profileDrawing.js` de la SPA; README_API.md §4 bis de `mto-configuration`): la vía (carriles a 1.435), el poste con
+  su cara a `poleGaugeLocation` mm del eje, su base `railPoleDistance` mm por debajo del carril (un mástil, con su
+  macizo) o, con el desnivel negativo, por encima (un soporte de túnel o de muro), y la ménsula a
+  `heightCantileverSupport` mm de la base; cada ménsula (hasta tres, cada una con su color y su número) con su tubo, su
+  tirante, su tubo de atirantado y su brazo hasta el hilo, a `cwHeight` m, con el sustentador `catenaryHeight` m más
+  arriba y el descentramiento (`stagger`, **en cm**) respecto al eje: negativo hacia el poste (atirantada) y positivo
+  hacia el otro (empujada). Las cotas van en columnas (las del poste a la izquierda, una por ménsula a la derecha) y en
+  filas abajo, así que ningún texto pisa a otro (lo comprueba una prueba con tres ménsulas, un túnel, lo que falta y lo
+  que se sale). Lo que el perfil no trae se dibuja con un valor típico, a trazos y sin cota; lo que se sale de lo
+  razonable, en el tope y con su valor de verdad en la cota. **Todo texto se escapa** antes de ser SVG. El maestro no
+  dice a qué lado está el poste: se dibuja a la izquierda. Los editores dicen las mismas unidades (`ProfileEditor`,
+  `CantileverDialog`): el descentramiento en cm, con signo, y la altura del hilo, la del sistema, la elevación y el
+  viento en m.
 - **Un trabajo se lanza y se sigue; no se espera.** Lanzar responde 202 con el trabajo, o 429 con
   el trabajo ya rechazado y un `Retry-After` (`TooManyRequestsApiException` trae ese cuerpo, y
   `JobsView` lo apunta como rechazado en vez de tratarlo como un fallo). El progreso lo trae
@@ -1262,7 +1296,7 @@ parámetros de página y orden del `/filter` (sin orden no viaja `sort`, como en
 `null` en un `PUT`, referencias a catálogo como `{id, code}`, las ménsulas tipadas con su brazo y
 los seccionadores del perfil (varios en un poste, y el `disconnector` de siempre) de vuelta en un `PUT`, el seccionador con su estado normal, su accionamiento y sin poste,
 con su KP y su vía, y el que pone dos vías en paralelo con su vía conectada, que se quita a `null`,
-el esquema de una vía con sus records anidados, varios seccionadores en un poste (y `disconnector` solo, de un servicio anterior, como lista de uno) y sus estaciones situadas (sin `stationZones`, de un servicio anterior, ninguna), una operación fallida con un código que no es estándar; los trabajos: la importación como parte multipart con `dryRun` en
+el esquema de una vía con sus records anidados, varios seccionadores en un poste (y `disconnector` solo, de un servicio anterior, como lista de uno) y sus estaciones situadas (sin `stationZones`, de un servicio anterior, ninguna), la ficha de un perfil con su puesto en la vía y sus vecinos (y su 404 tipado), el KP en km+m, una operación fallida con un código que no es estándar; los trabajos: la importación como parte multipart con `dryRun` en
 la query, el 429 con el trabajo rechazado y el `Retry-After`, la lista paginada con sus filtros,
 el estado por familia y el fichero con sus cabeceras, qué es descargable, un tipo o un estado
 desconocidos leídos como `UNKNOWN`; los usuarios: la
@@ -1332,12 +1366,16 @@ con el 400 del servicio en su campo, el seccionador sin estación (de ida y vuel
 cuando no queda en ningún sitio), los mensajes de sistema, el esquema de una vía desde
 su fila en una llamada con los postes en el orden recibido, el texto escapado, el fallo notificado
 sin ventana, la vía sin perfiles, sus estaciones como bandas con su nombre y su escala, un poste con dos
-seccionadores (los dos uno tras otro hacia fuera, escapados y contados en el resumen) y el reparto en planta (cada
-poste a su lado, sus filas alineadas, el paso de siempre entre postes de lados distintos y el hueco que crece entre
-dos del mismo lado, el zigzag del hilo, aisladores entre sus vecinos por KP con el rótulo en su vano, el KP en km+m
-y las estaciones en filas que no se pisan), ningún texto que pise a otro, ni a un poste ni a un seccionador, en una
-vía apretada con postes a los dos lados y estaciones, las vías filtradas por
-paquete, estación del paquete, estado y perfiles; el sondeo compartido (cada pasada en su hilo virtual, en el hilo del reloj sin
+seccionadores (los dos uno tras otro hacia fuera, escapados y contados en el resumen) y el reparto en planta (todos
+los postes debajo, y con un lado para cada uno, sus filas alineadas, el paso de siempre entre postes de lados distintos
+y el hueco que crece entre dos del mismo lado, el zigzag del hilo con el descentramiento en cm, aisladores entre sus
+vecinos por KP con el rótulo en su vano, el KP en km+m y las estaciones en filas que no se pisan), ningún texto que
+pise a otro, ni a un poste ni a un seccionador, en una vía apretada con sus estaciones, las vías filtradas por
+paquete, estación del paquete, estado y perfiles; los perfiles elegidos por paquete y por una de sus vías con lo
+principal de cada fila y el KP en km+m, su ficha desde la fila (el dibujo con sus cotas en sus unidades, sus datos,
+sus medidas y sus ménsulas, y las flechas y ← y → por los vecinos de la vía), la que ya no existe y el vecino que
+desapareció, y el dibujo de un perfil (a escala, lo que falta a trazos y sin cota, lo que se sale en el tope, un
+túnel, ningún texto que pise a otro y el texto escapado); el sondeo compartido (cada pasada en su hilo virtual, en el hilo del reloj sin
 ellos, y la que termina con su pantalla ya cerrada sin aviso) y las fechas en la zona del navegador
 (pintar, escribir, los días de un filtro y la zona por defecto); los trabajos: subir y
 lanzar una importación, el progreso llegando por `pollOnce()` + `UI.access()` hasta el enlace de

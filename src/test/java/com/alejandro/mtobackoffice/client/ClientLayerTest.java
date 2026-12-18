@@ -45,8 +45,10 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.OperationStatus;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ShiftVehicleDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.VehicleParkingRequest;
 import com.alejandro.mtobackoffice.client.dto.master.BusinessEntityDto;
+import com.alejandro.mtobackoffice.client.dto.master.KpFormat;
 import com.alejandro.mtobackoffice.client.dto.master.LovRef;
 import com.alejandro.mtobackoffice.client.dto.master.ProfileDto;
+import com.alejandro.mtobackoffice.client.dto.master.ProfileSheetDto;
 import com.alejandro.mtobackoffice.client.dto.master.StationDto;
 import com.alejandro.mtobackoffice.client.dto.master.TrackAccessPointDto;
 import com.alejandro.mtobackoffice.client.dto.master.TrackAccessPointKind;
@@ -174,6 +176,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import com.alejandro.mtobackoffice.client.dto.master.CantileverDto;
 import com.alejandro.mtobackoffice.client.dto.master.DisconnectorDriveType;
@@ -1123,6 +1126,54 @@ class ClientLayerTest {
         server.verify();
     }
 
+    /**
+     * README_API §4 bis del servicio: la ficha de un perfil es una llamada, con el perfil entero, su puesto en el orden
+     * fisico de su via y sus dos vecinos; el primero no tiene anterior. Un perfil que ya no existe es el 404 tipado.
+     */
+    @Test
+    void theSheetOfAProfileIsOneCallWithItsPlaceInTheTrackAndItsNeighbours() {
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/7/sheet"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer token-for-" + PRINCIPAL))
+                .andRespond(withSuccess("""
+                        {"profile":{"id":7,"profileId":"17-1.20","kp":"17525.000","trackId":3,"orderInTrack":2,
+                                    "poleGaugeLocation":2500,"railPoleDistance":550,"heightCantileverSupport":6000,
+                                    "cantilevers":[{"id":21,"stagger":-30,"cwHeight":5.300,"catenaryHeight":1.400,
+                                                    "steadyArm":{"id":31,"length":1150}}],"versionNumber":4},
+                         "position":1,"count":312,"previous":null,
+                         "next":{"id":8,"profileId":"17-1.21","kp":"17580.500","fieldOfTomorrow":true}}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/9/sheet"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_PROBLEM_JSON).body("""
+                        {"title":"Recurso no encontrado","status":404,"detail":"Profile not found with id 9","code":"NOT-001"}
+                        """));
+
+        ProfileSheetDto sheet = asUser(() -> profileClient.sheet(7L));
+
+        assertEquals("17-1.20", sheet.profile().getProfileId());
+        assertEquals(new BigDecimal("-30"), sheet.profile().getCantilevers().getFirst().getStagger());
+        assertEquals(1150L, sheet.profile().getCantilevers().getFirst().getSteadyArm().getLength());
+        assertEquals(1, sheet.position());
+        assertEquals(312, sheet.count());
+        assertNull(sheet.previous(), "el primero de su via no tiene anterior");
+        assertEquals(new ProfileSheetDto.Neighbour(8L, "17-1.21", "17580.500"), sheet.next());
+        assertEquals("17-1.21 (kp 17+580.5)", sheet.next().label());
+        assertEquals("#8", new ProfileSheetDto.Neighbour(8L, null, null).label());
+        NotFoundApiException missing = assertThrows(NotFoundApiException.class, () -> asUser(() -> profileClient.sheet(9L)));
+        assertEquals("NOT-001", missing.getProblem().code());
+        server.verify();
+    }
+
+    /** El KP como en el layout (y en mto-frontend): km+m, con su signo y sin ceros de mas; lo que no es un numero, tal cual. */
+    @Test
+    void aKpIsSaidAsInTheLayout() {
+        assertEquals(List.of("17+525", "153+948.6", "-0+077.96", "0+012.345", "0+013", "0+000", "1+001", "1+000", "", "KP?"),
+                Stream.of("17525.000", "153948.600", "-77.960", "12.345", "13.000", "0", "1000.9996", "999.9996", null, "KP?")
+                        .map(KpFormat::format).toList());
+        assertEquals("17-1.20 (kp 17+525)", KpFormat.profileLabel("17-1.20", "17525.000"));
+        assertEquals("17-1.20", KpFormat.profileLabel("17-1.20", " "));
+    }
+
     @Test
     void lovReferencesTravelAsIdAndCodeAndACreateHasNoId() {
         server.expect(requestTo(GATEWAY + "/api/configuration/profiles"))
@@ -1627,7 +1678,7 @@ class ClientLayerTest {
 
         ProfileDto profile = asUser(() -> profileClient.findById(7L));
         assertEquals("SEC-1", profile.getDisconnector().getName());
-        assertEquals("P-007 (kp 12.345)", profile.getDisconnector().profileLabel());
+        assertEquals("P-007 (kp 0+012.345)", profile.getDisconnector().profileLabel(), "el KP como en el layout, en km+m");
         assertEquals(List.of("SEC-1", "SEC-2"), profile.getDisconnectors().stream().map(DisconnectorDto::getName).toList());
         assertFalse(profile.extras().containsKey("disconnectors"), "es un campo, no un extra que viaje dos veces");
         assertEquals(1200L, profile.getCantilevers().getFirst().getSteadyArm().getLength());
