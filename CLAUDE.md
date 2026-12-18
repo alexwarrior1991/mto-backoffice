@@ -897,7 +897,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   (`Svg` vuelca la cadena en `innerHTML` tal cual). Nada se ordena, suma ni interpreta aquí; si el
   dibujo necesita otro dato, se añade a la proyección en el servicio. La columna de acciones de
   `MasterView` existe siempre, también para quien solo lee, porque el esquema es lectura
-  (`addRowActions`); modificar y borrar siguen tras sus permisos.
+  (`addRowActions`); modificar y borrar siguen tras sus permisos. Va fija a la derecha (`setFrozenToEnd`),
+  como en mto-frontend: con muchas columnas (Perfiles) la tabla se desplaza en horizontal, y un botón que
+  queda cortado en el borde no se puede pulsar.
 - **El esquema de una vía es en planta, como el layout, y no pisa ningún texto**, con las mismas cuentas
   que `schematicLayout.js` de mto-frontend (`SchematicDrawing.layout`). La catenaria vista desde arriba: la
   vía en horizontal con sus dos carriles y el hilo de contacto en zigzag (lo que se aparta en cada ménsula

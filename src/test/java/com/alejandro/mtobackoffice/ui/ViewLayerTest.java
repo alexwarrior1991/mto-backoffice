@@ -3016,6 +3016,8 @@ class ViewLayerTest {
                 GridKt._getFormattedRow(grid, 0).subList(0, 8));
         assertEquals(List.of("0-0.01", "-0+077.96", "TRACK 5 (EP6)", "", "", "", "", "OK"), GridKt._getFormattedRow(grid, 1).subList(0, 8),
                 "un poste antes del origen de la kilometracion, con su signo");
+        assertTrue(grid.getColumnByKey("actions").isFrozenToEnd(),
+                "con tantas columnas la tabla se desplaza, y los botones de cada fila (la ficha) se ven sin desplazarla");
         verify(profileClient, atLeastOnce()).filter(eq(0), anyInt(), eq(List.of()), eq(Map.of()));
         ComboBox<RefItem> track = comboWithId("profiles-track");
         assertEquals(List.of("VIA 1 (EP4)", "VIA 2 (EP4)", "VIA MUERTA (EP4)", "TRACK 5 (EP6)"), ComboBoxKt.getSuggestions(track),
