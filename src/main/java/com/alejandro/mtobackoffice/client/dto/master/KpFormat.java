@@ -39,6 +39,11 @@ public final class KpFormat {
         return (metres.signum() < 0 ? "-" : "") + kilometres.toPlainString() + "+" + whole + (parts.length > 1 ? "." + parts[1] : "");
     }
 
+    /** El KP de lo que lo trae como numero (un punto de acceso a la via), en km+m; sin KP, la cadena vacia. */
+    public static String format(BigDecimal kp) {
+        return kp == null ? "" : format(kp.toPlainString());
+    }
+
     /** Un perfil por su identificador y su KP, «17-1.20 (kp 17+525)»; sin KP, solo el identificador. */
     public static String profileLabel(String code, String kp) {
         String formatted = format(kp);

@@ -3497,7 +3497,7 @@ class ViewLayerTest {
         LocatorJ._get(H2.class, spec -> spec.withText("Accesos a via"));
         @SuppressWarnings("unchecked")
         Grid<TrackAccessPointDto> grid = LocatorJ._get(Grid.class);
-        assertEquals(List.of("Acceso km 110+176", "TRACK 1 (EP4)", "ATOCHA (EP4)", "110176.000", "Acceso preparado", "Izquierda", "Si", "12.500",
+        assertEquals(List.of("Acceso km 110+176", "TRACK 1 (EP4)", "ATOCHA (EP4)", "110+176", "Acceso preparado", "Izquierda", "Si", "12.500",
                 "40.000", "Si"), GridKt._getFormattedRow(grid, 0).subList(0, 10));
         assertEquals(List.of("Rampa del puerto", "", "FERRY_RAMP", "Los dos lados", "No"),
                 List.of(GridKt._getFormattedRow(grid, 1).get(0), GridKt._getFormattedRow(grid, 1).get(2), GridKt._getFormattedRow(grid, 1).get(4),
@@ -3514,6 +3514,83 @@ class ViewLayerTest {
         GridKt._size(grid);
         verify(trackAccessPointClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(),
                 eq(Map.of("trackId", 3L, "kind", "PREPARED_ACCESS", "enabled", false)));
+    }
+
+    /**
+     * Los accesos a via se eligen arriba por paquete y por una de sus vias, todo en el servicio, como los perfiles, y sin
+     * orden elegido salen en el que da el servicio, via a via y por KP. El KP va en km+m. Como en mto-frontend.
+     */
+    @Test
+    void theAccessPointsArePickedByPackageAndOneOfItsTracksInTheServiceWithTheKpInKmAndMetres() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        List<TrackDto> tracks = new ArrayList<>(threeTracks());
+        tracks.add(track(6L, "TRACK 5", true, 101L, List.of()));
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(tracks, 0, 50));
+        when(executionPackageClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(executionPackage(100L, "EP4"), executionPackage(101L, "EP6")), 0, 50));
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.<StationDto>of(), 0, 50));
+        TrackAccessPointDto herzliya = accessPointRow();
+        herzliya.setId(79L);
+        herzliya.setName("Acceso Herzliya");
+        herzliya.setTrackId(6L);
+        herzliya.setStationId(null);
+        herzliya.setKp(new BigDecimal("-77.960"));
+        List<TrackAccessPointDto> all = List.of(accessPointRow(), herzliya);
+        // El paquete lo mira el servicio en la via del acceso.
+        Map<Long, Long> packageOf = Map.of(77L, 100L, 79L, 101L);
+        when(trackAccessPointClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenAnswer(call -> {
+            Map<String, Object> body = call.getArgument(3);
+            List<TrackAccessPointDto> matching = all.stream()
+                    .filter(dto -> !body.containsKey("executionPackageId") || body.get("executionPackageId").equals(packageOf.get(dto.getId())))
+                    .filter(dto -> !body.containsKey("trackId") || body.get("trackId").equals(dto.getTrackId()))
+                    .toList();
+            return page(matching, call.getArgument(0), call.getArgument(1));
+        });
+
+        UI.getCurrent().navigate(TrackAccessPointsView.ROUTE);
+        @SuppressWarnings("unchecked")
+        Grid<TrackAccessPointDto> grid = LocatorJ._get(Grid.class);
+        assertEquals("110+176", GridKt._getFormattedRow(grid, 0).get(3));
+        assertEquals("-0+077.96", GridKt._getFormattedRow(grid, 1).get(3), "antes del origen de la kilometracion, con su signo");
+        // Sin orden elegido no viaja ninguno: el servicio los da via a via y por KP.
+        verify(trackAccessPointClient, atLeastOnce()).filter(eq(0), anyInt(), eq(List.of()), eq(Map.of()));
+        ComboBox<RefItem> track = comboWithId("access-points-track");
+        assertEquals(List.of("VIA 1 (EP4)", "VIA 2 (EP4)", "VIA MUERTA (EP4)", "TRACK 5 (EP6)"), ComboBoxKt.getSuggestions(track),
+                "sin paquete, todas");
+
+        clearInvocations(trackAccessPointClient);
+        LocatorJ._setValue(comboWithId("access-points-package"), new RefItem(101L, "EP6"));
+        assertEquals(List.of("Acceso Herzliya"), accessPointNames(grid));
+        verify(trackAccessPointClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 101L)));
+        assertEquals(List.of("TRACK 5 (EP6)"), ComboBoxKt.getSuggestions(track), "con un paquete, la via se elige entre las suyas");
+        LocatorJ._setValue(track, new RefItem(6L, "TRACK 5 (EP6)"));
+        assertEquals(List.of("Acceso Herzliya"), accessPointNames(grid));
+        verify(trackAccessPointClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(),
+                eq(Map.of("executionPackageId", 101L, "trackId", 6L)));
+
+        // Otro paquete que no la tiene la vacia, con una sola peticion.
+        clearInvocations(trackAccessPointClient);
+        LocatorJ._setValue(comboWithId("access-points-package"), new RefItem(100L, "EP4"));
+        assertNull(track.getValue(), "TRACK 5 no es del EP4");
+        assertEquals(List.of("Acceso km 110+176"), accessPointNames(grid));
+        MockVaadin.clientRoundtrip();
+        verify(trackAccessPointClient, times(1)).filter(anyInt(), anyInt(), anyList(), anyMap());
+        verify(trackAccessPointClient).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 100L)));
+
+        // Sin paquete, la via elegida se queda: todas se ofrecen.
+        LocatorJ._setValue(track, new RefItem(3L, "VIA 1 (EP4)"));
+        LocatorJ._setValue(comboWithId("access-points-package"), null);
+        assertEquals(new RefItem(3L, "VIA 1 (EP4)"), track.getValue());
+        assertEquals(List.of("Acceso km 110+176"), accessPointNames(grid));
+        verify(trackAccessPointClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("trackId", 3L)));
+    }
+
+    private static List<String> accessPointNames(Grid<TrackAccessPointDto> grid) {
+        List<String> names = new ArrayList<>();
+        for (int row = 0; row < GridKt._size(grid); row++) {
+            names.add(GridKt._get(grid, row).getName());
+        }
+        return names;
     }
 
     /**

@@ -1172,6 +1172,10 @@ class ClientLayerTest {
                         .map(KpFormat::format).toList());
         assertEquals("17-1.20 (kp 17+525)", KpFormat.profileLabel("17-1.20", "17525.000"));
         assertEquals("17-1.20", KpFormat.profileLabel("17-1.20", " "));
+        // Lo que lo trae como numero (un punto de acceso a la via), igual.
+        assertEquals("110+176", KpFormat.format(new BigDecimal("110176.000")));
+        assertEquals("-0+077.96", KpFormat.format(new BigDecimal("-77.960")));
+        assertEquals("", KpFormat.format((BigDecimal) null));
     }
 
     @Test
