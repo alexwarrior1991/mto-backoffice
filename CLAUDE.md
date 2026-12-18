@@ -185,8 +185,8 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `ReferenceCatalog` y `LovCatalog`, los nombres y las entradas de catálogo cargados una vez por
   pantalla; `Pickers`, desplegables y conversores; `EnabledFilter`, el filtro de tres estados;
   `ChildrenEditor<C>`, la tabla de hijos dentro del editor del padre, con `CantileverDialog` y
-  `SwitchDialog`; `TrackSchematicDialog`, la ventana con el esquema de una vía, y `SchematicDrawing`,
-  el SVG que la dibuja en Java puro; `MasterView.addRowActions` y `rowButton`, el gancho de acciones
+  `SwitchDialog`; `TrackSchematicDialog`, la ventana con el esquema en planta de una vía y su escala, y
+  `SchematicDrawing`, el SVG que la dibuja en Java puro; `MasterView.addRowActions` y `rowButton`, el gancho de acciones
   de fila con el que `TracksView` pone el botón «Esquema»), `ui/jobs` (`JobsView` en `trabajos`: los lanzadores y la lista del servicio,
   paginada y filtrada; `JobLog`, lo que solo sabe la sesión de sus trabajos —la etiqueta y el
   último estado— en la `VaadinSession`; `JobErrorsDialog`), `ui/users` (`UsersView` en `usuarios`:
@@ -889,25 +889,37 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
 - **El esquema de una vía es una proyección del servicio, cacheada allí.** `GET /tracks/{id}/schematic`
   de `mto-configuration` devuelve en una llamada lo justo para dibujar (los perfiles en el orden
   físico con sus ménsulas y sus seccionadores, `disconnectors`, cada uno con la vía que maniobra si no
-  es la del poste y la otra vía si pone dos en paralelo, los aisladores, las estaciones), y `SchematicDrawing`
-  solo reparte los postes, apila los rombos de los seccionadores de un poste
-  (`disconnectorY`), coloca cada aislador entre sus dos vecinos por KP y
-  **escapa todo texto** antes de meterlo en el SVG (`Svg` vuelca la cadena en `innerHTML` tal cual).
-  **Ningún texto pisa a otro**, como en el layout y con las mismas cuentas que `schematicLayout.js` de
-  mto-frontend (`SchematicDrawing.layout`): el bloque de cada poste va encima, en filas alineadas de poste a
-  poste (`POLE_ROWS`: código, KP en km+m, `kpLabel`, como `formatKp` de la SPA, tipo, estado y
-  seccionamientos); entre dos postes, en azul, el vano hasta el siguiente («(52.5)», `spanLabel`); el aislador
-  es una doble barra sobre la vía y su rótulo va debajo, una línea por dato, en una fila en el orden de sus
-  marcas, lo más cerca de la suya sin pisar al de al lado (`spreadLabels`), con su línea de llamada. Los postes
-  van a la misma distancia (`STEP`) salvo donde sus rótulos piden más: cada hueco crece hasta que caben sus
-  bloques, lo que se miran sus lados (las ménsulas con su tipo y los seccionadores con su rótulo) y los rótulos
-  de los aisladores de ese vano (`gapBetween`). La letra es monoespaciada, así que el ancho de un texto sale de
-  sus caracteres (`textWidth`), y cada `<text>` lleva su `font-size` y su `text-anchor` como atributos. El tipo
-  de una ménsula lleva un fondo blanco y todo texto un halo: la catenaria no lo tacha. Una prueba dibuja una vía
-  apretada y comprueba que no se tocan las cajas de sus textos (`noTextOfTheDrawingStepsOnAnotherEvenOnACrowdedTrack`).
-  Nada se ordena, suma ni interpreta aquí; si el dibujo necesita otro dato, se añade a la proyección
-  en el servicio. La columna de acciones de `MasterView` existe siempre, también para quien solo
-  lee, porque el esquema es lectura (`addRowActions`); modificar y borrar siguen tras sus permisos.
+  es la del poste y la otra vía si pone dos en paralelo, los aisladores, las estaciones y, en
+  `stationZones`, el tramo de KP de cada estación que sitúa por lo suyo en la vía), y
+  `SchematicDrawing` solo reparte lo que llega y **escapa todo texto** antes de meterlo en el SVG
+  (`Svg` vuelca la cadena en `innerHTML` tal cual). Nada se ordena, suma ni interpreta aquí; si el
+  dibujo necesita otro dato, se añade a la proyección en el servicio. La columna de acciones de
+  `MasterView` existe siempre, también para quien solo lee, porque el esquema es lectura
+  (`addRowActions`); modificar y borrar siguen tras sus permisos.
+- **El esquema de una vía es en planta, como el layout, y no pisa ningún texto**, con las mismas cuentas
+  que `schematicLayout.js` de mto-frontend (`SchematicDrawing.layout`). La catenaria vista desde arriba: la
+  vía en horizontal con sus dos carriles y el hilo de contacto en zigzag (lo que se aparta en cada ménsula
+  sale de su `stagger`, `staggerOffset`: 25 mm por px, hasta 12; la segunda ménsula de dos postes seguidos,
+  otro hilo a trazos, como en un solape). Cada poste va a su lado (`sideOf`: arriba si `railPoleDistance` es
+  negativo, a la izquierda según crece el KP; abajo si no), con sus ménsulas hasta el hilo y, hacia fuera,
+  sus seccionadores (el interruptor de la leyenda, uno tras otro) y su bloque, con el código junto a la vía
+  como en el layout y cada dato en su fila (`POLE_ROWS`: código, KP en km+m, `kpLabel`, como `formatKp` de la
+  SPA, tipo, ménsulas, seccionamientos y estado; detrás, una fila por seccionador), alineada con la de los
+  demás postes de su lado. Dos postes del mismo lado se separan hasta que caben sus bloques fila a fila
+  (aunque haya otro del otro lado entre ellos); a los dos lados no se estorban. Entre dos postes, en azul, el
+  vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. El aislador es una doble
+  barra sobre la vía en su KP entre sus vecinos, y su rótulo va al otro lado (el de menos postes), una línea
+  por dato, dentro de su vano y lo más cerca de su marca sin pisar al de al lado (`spreadLabels`), con su
+  línea de llamada; el vano crece hasta que caben. Cada estación que el servicio sitúa (`stationZones`) es una
+  banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se pisan; la que no se
+  sitúa, y las de un servicio anterior, solo salen en el resumen. La letra es monoespaciada, así que el ancho
+  de un texto sale de sus caracteres (`textWidth`), cada `<text>` lleva su `font-size` y su `text-anchor` como
+  atributos y todo texto lleva un halo. Una prueba dibuja una vía apretada, con postes a los dos lados y
+  estaciones, y comprueba que no se tocan las cajas de sus textos ni las de los postes y los seccionadores
+  (`noTextOfTheDrawingStepsOnAnotherEvenOnACrowdedTrack`). La ventana ocupa casi toda la pantalla
+  (`min(96vw, 110rem)`) con desplazamiento en las dos direcciones, y el dibujo se ve a su tamaño real, de la
+  mitad al doble («Alejar», «Acercar», «Tamano real», `schematic-zoom-*`) o ajustado al ancho
+  (`schematic-fit`, `SchematicDrawing.FIT`).
 - **Un trabajo se lanza y se sigue; no se espera.** Lanzar responde 202 con el trabajo, o 429 con
   el trabajo ya rechazado y un `Retry-After` (`TooManyRequestsApiException` trae ese cuerpo, y
   `JobsView` lo apunta como rechazado en vez de tratarlo como un fallo). El progreso lo trae
@@ -1250,7 +1262,7 @@ parámetros de página y orden del `/filter` (sin orden no viaja `sort`, como en
 `null` en un `PUT`, referencias a catálogo como `{id, code}`, las ménsulas tipadas con su brazo y
 los seccionadores del perfil (varios en un poste, y el `disconnector` de siempre) de vuelta en un `PUT`, el seccionador con su estado normal, su accionamiento y sin poste,
 con su KP y su vía, y el que pone dos vías en paralelo con su vía conectada, que se quita a `null`,
-el esquema de una vía con sus records anidados y varios seccionadores en un poste (y `disconnector` solo, de un servicio anterior, como lista de uno), una operación fallida con un código que no es estándar; los trabajos: la importación como parte multipart con `dryRun` en
+el esquema de una vía con sus records anidados, varios seccionadores en un poste (y `disconnector` solo, de un servicio anterior, como lista de uno) y sus estaciones situadas (sin `stationZones`, de un servicio anterior, ninguna), una operación fallida con un código que no es estándar; los trabajos: la importación como parte multipart con `dryRun` en
 la query, el 429 con el trabajo rechazado y el `Retry-After`, la lista paginada con sus filtros,
 el estado por familia y el fichero con sus cabeceras, qué es descargable, un tipo o un estado
 desconocidos leídos como `UNKNOWN`; los usuarios: la
@@ -1319,10 +1331,12 @@ y vaciada de vuelta a la del poste, la vía conectada en la lista y en el editor
 con el 400 del servicio en su campo, el seccionador sin estación (de ida y vuelta, y con el 400 del servicio sobre la estación
 cuando no queda en ningún sitio), los mensajes de sistema, el esquema de una vía desde
 su fila en una llamada con los postes en el orden recibido, el texto escapado, el fallo notificado
-sin ventana, la vía sin perfiles, un poste con dos seccionadores (los dos rombos apilados, escapados y
-contados en el resumen) y el reparto del dibujo (el paso de siempre si caben sus rótulos, el hueco que crece por unas ménsulas
-que se miran o un seccionador de rótulo largo, aisladores entre sus vecinos por KP, brazos al lado del poste, el KP en
-km+m y los rótulos de una fila sin pisarse), ningún texto que pise a otro en una vía apretada, las vías filtradas por
+sin ventana, la vía sin perfiles, sus estaciones como bandas con su nombre y su escala, un poste con dos
+seccionadores (los dos uno tras otro hacia fuera, escapados y contados en el resumen) y el reparto en planta (cada
+poste a su lado, sus filas alineadas, el paso de siempre entre postes de lados distintos y el hueco que crece entre
+dos del mismo lado, el zigzag del hilo, aisladores entre sus vecinos por KP con el rótulo en su vano, el KP en km+m
+y las estaciones en filas que no se pisan), ningún texto que pise a otro, ni a un poste ni a un seccionador, en una
+vía apretada con postes a los dos lados y estaciones, las vías filtradas por
 paquete, estación del paquete, estado y perfiles; el sondeo compartido (cada pasada en su hilo virtual, en el hilo del reloj sin
 ellos, y la que termina con su pantalla ya cerrada sin aviso) y las fechas en la zona del navegador
 (pintar, escribir, los días de un filtro y la zona por defecto); los trabajos: subir y

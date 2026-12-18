@@ -1071,10 +1071,19 @@ class ClientLayerTest {
                          "sectionInsulators":[
                            {"id":50,"name":"AIS-50","kp":"15.000","installationType":"TRACK_CONNECTION","enabled":true,
                             "station":"ATOCHA","track":"VIA 1","connectedTrack":"VIA 2",
-                            "switches":[{"id":60,"code":"W31","kp":"15.500","turnoutDenominator":9,"track":"VIA 1"}]}]}
+                            "switches":[{"id":60,"code":"W31","kp":"15.500","turnoutDenominator":9,"track":"VIA 1"}]}],
+                         "stationZones":[
+                           {"name":"ATOCHA","fullName":"Madrid Puerta de Atocha","fromKp":"12.345","toKp":"15.000","colourOfTomorrow":"red"},
+                           {"name":"CHAMARTIN"}]}
+                        """, MediaType.APPLICATION_JSON));
+        // Un servicio anterior, o una entrada cacheada antes, no dice donde esta cada estacion.
+        server.expect(requestTo(GATEWAY + "/api/configuration/tracks/4/schematic"))
+                .andRespond(withSuccess("""
+                        {"trackId":4,"trackName":"VIA 2","stations":["ATOCHA"],"profiles":[],"sectionInsulators":[]}
                         """, MediaType.APPLICATION_JSON));
 
         TrackSchematicDto schematic = asUser(() -> trackClient.schematic(3L));
+        TrackSchematicDto older = asUser(() -> trackClient.schematic(4L));
 
         assertEquals("VIA 1", schematic.trackName());
         assertEquals("EP4", schematic.executionPackageName());
@@ -1106,6 +1115,11 @@ class ClientLayerTest {
         assertEquals("VIA 2", insulator.connectedTrack());
         assertEquals("W31", insulator.switches().getFirst().code());
         assertEquals(9, insulator.switches().getFirst().turnoutDenominator());
+        assertEquals(List.of(new TrackSchematicDto.StationZone("ATOCHA", "Madrid Puerta de Atocha", "12.345", "15.000"),
+                        new TrackSchematicDto.StationZone("CHAMARTIN", null, null, null)), schematic.stationZones(),
+                "donde esta cada estacion en la via, como la situa el servicio; la que no se situa, sin KP");
+        assertEquals(List.of(), older.stationZones(), "sin la clave, ninguna situada");
+        assertEquals(List.of("ATOCHA"), older.stations());
         server.verify();
     }
 

@@ -141,6 +141,8 @@ public abstract class MasterView<D extends MasterDto> extends VerticalLayout {
         search.addValueChangeListener(change -> refresh());
         filters.add(search);
         filters.setAlignItems(FlexComponent.Alignment.BASELINE);
+        // En una pantalla estrecha los filtros bajan de linea en vez de salirse por la derecha.
+        filters.setWrap(true);
 
         Button reload = new Button("Recargar", VaadinIcon.REFRESH.create(), click -> refresh());
         Button create = new Button("Nuevo", VaadinIcon.PLUS.create(), click -> edit(null));
@@ -150,6 +152,7 @@ public abstract class MasterView<D extends MasterDto> extends VerticalLayout {
         HorizontalLayout toolbar = new HorizontalLayout(filters, reload, count, create);
         toolbar.setWidthFull();
         toolbar.setAlignItems(FlexComponent.Alignment.BASELINE);
+        toolbar.setWrap(true);
         toolbar.expand(count);
         return toolbar;
     }
