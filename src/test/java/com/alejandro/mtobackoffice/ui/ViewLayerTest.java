@@ -37,7 +37,9 @@ import com.alejandro.mtobackoffice.client.configuration.TrackClient;
 import com.alejandro.mtobackoffice.client.configuration.LovResource;
 import com.alejandro.mtobackoffice.client.dto.LovDto;
 import com.alejandro.mtobackoffice.client.dto.PageMetadata;
+import com.alejandro.mtobackoffice.client.dto.jobs.ExportFormatDto;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobDto;
+import com.alejandro.mtobackoffice.client.dto.jobs.JobFamily;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobItemError;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobStatus;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobType;
@@ -356,6 +358,9 @@ import java.util.LinkedHashMap;
 import com.vaadin.flow.component.Key;
 import com.github.mvysny.kaributesting.v10.ShortcutsKt;
 import com.vaadin.flow.component.html.NativeTable;
+import com.vaadin.flow.component.html.Pre;
+import com.vaadin.flow.component.popover.Popover;
+import com.vaadin.flow.component.popover.PopoverPosition;
 import com.vaadin.flow.component.html.NativeTableRow;
 import com.alejandro.mtobackoffice.client.dto.master.ProfileSheetDto;
 import com.alejandro.mtobackoffice.ui.master.ProfileDrawing;
@@ -575,6 +580,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -4209,6 +4215,139 @@ class ViewLayerTest {
                     .toList();
             return page(matching, call.getArgument(0), call.getArgument(1));
         }).when(jobsClient).list(anyInt(), anyInt(), any(), any());
+    }
+
+    /** Lo que el servicio dice de cada formato de exportacion (GET /profiles/jobs/export/formats). */
+    private static final List<ExportFormatDto> EXPORT_FORMATS = List.of(
+            new ExportFormatDto("basic", "Básico", "El perfil, su KP y su vía: lo justo para localizar cada poste.", true,
+                    List.of(new ExportFormatDto.Column("profileId", "El identificador del perfil.", "17-1.20"),
+                            new ExportFormatDto.Column("kp", "El punto kilométrico, en metros.", "17858.000"),
+                            new ExportFormatDto.Column("track", "El nombre de su vía.", "TRACK 1")),
+                    "CSV (.csv)", ";", "UTF-8, sin BOM", true, "N/A", "Un perfil por línea, en el orden de la vía.",
+                    "profileId;kp;track\n17-1.20;17858.000;TRACK 1", List.of("Ningún valor va entre comillas.")),
+            new ExportFormatDto("technical", "Técnico", "Cimentación y poste de cada perfil.", false,
+                    List.of(new ExportFormatDto.Column("profileId", "El identificador del perfil.", "17-1.20"),
+                            new ExportFormatDto.Column("kp", "El punto kilométrico, en metros.", "17858.000"),
+                            new ExportFormatDto.Column("foundation", "El código de su cimentación.", "C4R"),
+                            new ExportFormatDto.Column("poleType", "El código de su tipo de poste.", "HEB-260")),
+                    "CSV (.csv)", ";", "UTF-8, sin BOM", true, "N/A", "Por KP.",
+                    "profileId;kp;foundation;poleType\n17-1.20;17858.000;C4R;HEB-260", List.of()));
+
+    private static List<String> columnNames(Popover popover) {
+        NativeTable table = LocatorJ._get(popover, NativeTable.class, spec -> spec.withId("export-format-columns"));
+        return table.getBody().getRows().stream()
+                .map(row -> row.getDataCells().get(1).getChildren().findFirst().map(name -> ((Span) name).getText()).orElse(""))
+                .toList();
+    }
+
+    /**
+     * El formato se elige por su titulo, con lo que es debajo, y «Que contiene» lo ensena en un Popover que se
+     * abre con el raton y con el foco; pulsarlo lo deja fijo y pulsarlo otra vez lo cierra, como en mto-frontend.
+     */
+    @Test
+    void theExportFormatIsChosenByItsTitleAndItsPopoverTellsWhatItContains() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        stubJobHistory(List.of());
+        when(jobsClient.exportFormats()).thenReturn(EXPORT_FORMATS);
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(track(3L, "TRACK 1", true, 100L, List.of())), 0, 50));
+        when(jobsClient.exportProfiles(3L, "technical")).thenReturn(job(JobType.PROFILE_EXPORT, JobStatus.PENDING, null, 0, 0, 0, null));
+        UI.getCurrent().navigate(JobsView.ROUTE);
+
+        @SuppressWarnings("unchecked")
+        Select<String> format = LocatorJ._get(Select.class, spec -> spec.withId("export-format"));
+        assertEquals("basic", format.getValue());
+        assertEquals(List.of("Básico", "Técnico"), List.of(format.getItemLabelGenerator().apply("basic"),
+                format.getItemLabelGenerator().apply("technical")));
+        assertEquals("El perfil, su KP y su vía: lo justo para localizar cada poste.", format.getHelperText());
+
+        Button info = LocatorJ._get(Button.class, spec -> spec.withId("export-format-info"));
+        assertEquals("Que contiene «Básico»", info.getText());
+        assertEquals("Que contiene el formato Básico", info.getElement().getAttribute("aria-label"));
+        Popover popover = LocatorJ._get(Popover.class);
+        assertSame(info, popover.getTarget());
+        assertTrue(popover.isOpenOnHover(), "se abre al pasar el raton");
+        assertTrue(popover.isOpenOnFocus(), "y al llegar con el teclado");
+        assertFalse(popover.isOpenOnClick(), "el clic lo fija el servidor: el de Vaadin cerraria lo que el raton abrio");
+        assertEquals(PopoverPosition.BOTTOM_START, popover.getPosition());
+        assertEquals(180, popover.getHideDelay(), "un momento para pasar del boton al recuadro");
+
+        assertEquals("Por defecto", LocatorJ._get(popover, Span.class, spec -> spec.withId("export-format-default")).getText());
+        assertEquals(List.of("CSV (.csv)", "Separador «;»", "UTF-8, sin BOM", "Con cabecera", "Vacio: N/A"),
+                LocatorJ._get(popover, Div.class, spec -> spec.withId("export-format-facts")).getChildren()
+                        .map(fact -> ((Span) fact).getText()).toList());
+        assertEquals(List.of("profileId", "kp", "track"), columnNames(popover));
+        assertEquals("profileId;kp;track\n17-1.20;17858.000;TRACK 1",
+                LocatorJ._get(popover, Pre.class, spec -> spec.withId("export-format-sample")).getText());
+        LocatorJ._get(popover, ListItem.class, spec -> spec.withText("Ningún valor va entre comillas."));
+
+        LocatorJ._click(info);
+        assertTrue(popover.isOpened(), "pulsarlo lo abre y lo deja fijo");
+        LocatorJ._click(info);
+        assertFalse(popover.isOpened(), "pulsarlo otra vez lo cierra");
+
+        LocatorJ._setValue(format, "technical");
+        assertEquals("Que contiene «Técnico»", info.getText());
+        assertEquals("Cimentación y poste de cada perfil.", format.getHelperText());
+        assertEquals(List.of("profileId", "kp", "foundation", "poleType"), columnNames(popover));
+        LocatorJ._assertNone(popover, Span.class, spec -> spec.withId("export-format-default"));
+
+        @SuppressWarnings("unchecked")
+        ComboBox<RefItem> track = LocatorJ._get(ComboBox.class, spec -> spec.withId("export-track"));
+        LocatorJ._setValue(track, new RefItem(3L, "TRACK 1 (EP4)"));
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("export-profiles")));
+        verify(jobsClient).exportProfiles(3L, "technical");
+    }
+
+    /** Si el servicio no dice los formatos, se eligen por su nombre de siempre, se dice en la tarjeta sin notificarlo y se exporta igual. */
+    @Test
+    void withoutTheFormatsTheExportGoesOnWithTheirUsualNames() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        stubJobHistory(List.of());
+        when(jobsClient.exportFormats()).thenThrow(BackofficeApiException.of(HttpStatus.SERVICE_UNAVAILABLE, ApiProblem.empty(),
+                "corr-21", Duration.ofSeconds(5), "GET /api/configuration/profiles/jobs/export/formats"));
+        UI.getCurrent().navigate(JobsView.ROUTE);
+
+        @SuppressWarnings("unchecked")
+        Select<String> format = LocatorJ._get(Select.class, spec -> spec.withId("export-format"));
+        assertEquals("basic", format.getValue());
+        assertEquals(JobsView.FORMATS_UNAVAILABLE, LocatorJ._get(Span.class, spec -> spec.withId("export-formats-unavailable")).getText());
+        LocatorJ._assertNone(Button.class, spec -> spec.withId("export-format-info"));
+        LocatorJ._assertNone(Popover.class);
+        assertTrue(NotificationsKt.getNotifications().isEmpty(), "su fallo no se notifica: lo dice la tarjeta");
+    }
+
+    /** Cada importacion ofrece su plantilla con sus instrucciones, servida a traves de esta aplicacion con el token. */
+    @Test
+    void eachImportOffersItsTemplateServedThroughTheApplication() {
+        loginAs("config.responsable", "ROLE_CONFIG_READ", "ROLE_CONFIG_IMPORT", "ROLE_LOV_MANAGE");
+        stubJobHistory(List.of());
+        byte[] profiles = {0x50, 0x4b, 0x01};
+        byte[] lovs = {0x50, 0x4b, 0x02};
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentDisposition(ContentDisposition.attachment().filename("plantilla-maestro-perfiles.xlsx").build());
+        when(jobsClient.importTemplate(JobFamily.PROFILE_JOBS)).thenReturn(new ResponseEntity<>(profiles, headers, HttpStatus.OK));
+        when(jobsClient.importTemplate(JobFamily.LOV_JOBS)).thenReturn(ResponseEntity.ok(lovs));
+        UI.getCurrent().navigate(JobsView.ROUTE);
+
+        Anchor profileTemplate = anchorWithId("template-profiles");
+        assertEquals("Descargar la plantilla del maestro de perfiles", profileTemplate.getElement().getAttribute("aria-label"));
+        assertEquals("Plantilla (.xlsx)", profileTemplate.getText());
+        assertArrayEquals(profiles, DownloadKt._download(profileTemplate));
+        assertArrayEquals(lovs, DownloadKt._download(anchorWithId("template-lovs")));
+        verify(jobsClient).importTemplate(JobFamily.PROFILE_JOBS);
+        verify(jobsClient).importTemplate(JobFamily.LOV_JOBS);
+    }
+
+    /** Quien no importa no ve las tarjetas de importacion, y con ellas sus plantillas. */
+    @Test
+    void whoDoesNotImportSeesNoTemplate() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        stubJobHistory(List.of());
+        UI.getCurrent().navigate(JobsView.ROUTE);
+
+        LocatorJ._assertNone(Anchor.class, spec -> spec.withId("template-profiles"));
+        LocatorJ._assertNone(Anchor.class, spec -> spec.withId("template-lovs"));
     }
 
     /** Subir, lanzar, y ver el progreso llegar por @Push sin que el navegador pregunte. */

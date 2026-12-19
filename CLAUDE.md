@@ -88,7 +88,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   resuelve el genérico contra la subinterfaz; y `revisions`, el historial de una fila, como el de `LovClient` para una entrada), `BusinessEntityClient` (solo lectura), `MasterFilters` (cuerpo y orden
   del `/filter`) y `JobsClient` (los trabajos en segundo plano: importaciones multipart con
   `@RequestPart Resource`, exportación, republicado, la lista de todas las familias (`GET /jobs`,
-  paginada y filtrable por tipo y estado), estado y fichero por familia, `JobFamily`);
+  paginada y filtrable por tipo y estado), estado y fichero por familia, `JobFamily`; la plantilla de
+  cada importación, `importTemplate`, y lo que contiene cada formato de exportación, `exportFormats`,
+  `ExportFormatDto`, tolerante: sin `defaultFormat` no es el de por defecto, sin `headerRow` lleva cabecera);
   `client/users/UsersClient` (toda la API de `mto-users` bajo `/api/users`: búsqueda paginada
   `first`/`max`, alta, modificación parcial, activar, borrado, contraseña temporal, correo de
   acciones, sesiones normales y offline, credenciales, roles de cliente —quitar es un `DELETE`
@@ -191,7 +193,8 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `MasterView.addRowActions` y `rowButton`, el gancho de acciones de fila con el que `TracksView` pone el botón
   «Esquema» y `ProfilesView`, «Ficha»), `ui/jobs` (`JobsView` en `trabajos`: los lanzadores y la lista del servicio,
   paginada y filtrada; `JobLog`, lo que solo sabe la sesión de sus trabajos —la etiqueta y el
-  último estado— en la `VaadinSession`; `JobErrorsDialog`), `ui/users` (`UsersView` en `usuarios`:
+  último estado— en la `VaadinSession`; `JobErrorsDialog`; `ExportFormatPopover`, lo que contiene el
+  formato elegido), `ui/users` (`UsersView` en `usuarios`:
   la lista paginada en el servidor con `LazyPages` sobre `GET /api/users` y
   `first`/`max`; `UserEditorDialog`, el `Binder` sobre el modelo mutable `UserForm`, cuyas
   propiedades se llaman como los campos del servicio para `ServerValidation`; `UserAttributes`,
@@ -974,6 +977,27 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   informe de esos errores (`JobDto.isDownloadable`), y solo entonces se dice que el informe los trae
   todos (`JobDto.hasErrorReport`). El navegador solo vería una descarga fallida, así que
   `Downloads.link` notifica el fallo en la pantalla; un 410 pide relanzar el trabajo.
+- **Cómo se prepara una importación y qué trae una exportación lo dice el servicio**, como en
+  mto-frontend, con la misma definición con la que lee o escribe; aquí no se copia ninguna columna.
+  - Cada tarjeta de importación ofrece su plantilla («¿Como se prepara el fichero?», «Plantilla
+    (.xlsx)», `template-profiles` y `template-lovs`; `JobsClient.importTemplate`,
+    `GET /{familia}/jobs/import/template`, con `config-read`): un libro con una hoja de instrucciones y
+    las hojas que lee el importador con su cabecera, servido con `Downloads.link` (primera regla).
+  - El formato de exportar se elige por su título (`export-format`, con lo que es en cada opción y en la
+    ayuda del campo) y «Que contiene «…»» (`export-format-info`) abre su detalle en un `Popover`
+    (`ExportFormatPopover`, `GET /profiles/jobs/export/formats`, una vez al construir la vista): la
+    cabecera en el verde de la barra, el fichero en etiquetas, las columnas en orden en una
+    `NativeTable` (qué es y un ejemplo), el orden de las filas, cómo empieza el fichero en un `Pre`
+    oscuro que se desplaza en horizontal, y sus notas. Todo es texto, nunca HTML.
+  - Se abre con los disparadores de Vaadin de pasar el ratón (y se cierra al salir, con
+    `HIDE_DELAY_MS` para llegar al recuadro) y de foco; el clic **no** es un disparador de Vaadin a
+    propósito, porque cerraría lo que el ratón acaba de abrir y, al tocar en un móvil (que emula el ratón
+    antes del clic), se abriría y se cerraría a la vez: lo lleva el servidor, que lo fija al pulsarlo y
+    lo cierra al pulsarlo otra vez; pulsar fuera y Escape también lo cierran. Debajo del botón, nunca más
+    ancho que la pantalla, con el cuerpo desplazable, y en un recuadro estrecho el ejemplo de cada columna
+    va bajo su nombre (una consulta de contenedor en `styles.css`). Si el servicio no dice los formatos,
+    se eligen por su nombre de siempre, se dice en la tarjeta (`export-formats-unavailable`) sin
+    notificarlo y se exporta igual.
 - **Una colección de hijos que el editor gestiona va entera o no va.** `ChildrenEditor` trabaja
   sobre una lista propia y `edited()` solo la devuelve si alguien la tocó; `prepare(dto)` del
   editor la pone entonces en el DTO, ya después de `forgetChildren()`, y si no, se queda el

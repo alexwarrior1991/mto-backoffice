@@ -1,6 +1,7 @@
 package com.alejandro.mtobackoffice.client.configuration;
 
 import com.alejandro.mtobackoffice.client.dto.PageResponse;
+import com.alejandro.mtobackoffice.client.dto.jobs.ExportFormatDto;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobDto;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobStatus;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobType;
@@ -15,6 +16,7 @@ import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.HttpExchange;
 import org.springframework.web.service.annotation.PostExchange;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -24,7 +26,8 @@ import java.util.UUID;
  * produce fichero, se descarga por id. Cada familia vive bajo su prefijo ({@link JobFamily}).
  *
  * <p>Permisos del servicio: exportar y consultar, {@code config-read}; importar y republicar,
- * {@code config-import}; importar el catalogo de LOV, ademas {@code lov-manage}.</p>
+ * {@code config-import}; importar el catalogo de LOV, ademas {@code lov-manage}. La plantilla de una
+ * importacion y lo que contiene cada formato de exportacion son lecturas: {@code config-read}.</p>
  */
 @HttpExchange("/api/configuration")
 public interface JobsClient {
@@ -37,6 +40,25 @@ public interface JobsClient {
 
     @PostExchange("/profiles/jobs/export")
     JobDto exportProfiles(@RequestParam("trackId") Long trackId, @RequestParam("mapperType") String mapperType);
+
+    /**
+     * Lo que contiene cada formato de exportacion, con la misma lista con la que el servicio escribe la
+     * cabecera del CSV: su nombre (el {@code mapperType}), su titulo, sus columnas en orden y como es el
+     * fichero.
+     */
+    @GetExchange("/profiles/jobs/export/formats")
+    List<ExportFormatDto> exportFormats();
+
+    /**
+     * La plantilla del maestro de perfiles: un .xlsx con una hoja de instrucciones y las hojas que lee el
+     * importador, con su cabecera.
+     */
+    @GetExchange("/profiles/jobs/import/template")
+    ResponseEntity<byte[]> profileImportTemplate();
+
+    /** La plantilla del catalogo de LOV, con sus instrucciones. */
+    @GetExchange("/lovs/jobs/import/template")
+    ResponseEntity<byte[]> lovImportTemplate();
 
     /**
      * Vuelve a emitir los eventos de datos maestros. {@code entity}: {@code profile},
@@ -79,6 +101,15 @@ public interface JobsClient {
             case PROFILE_JOBS -> profileJob(jobId);
             case LOV_JOBS -> lovJob(jobId);
             case REPUBLISH -> republishJob(jobId);
+        };
+    }
+
+    /** La plantilla de la importacion de una familia; el republicado no importa nada. */
+    default ResponseEntity<byte[]> importTemplate(JobFamily family) {
+        return switch (family) {
+            case PROFILE_JOBS -> profileImportTemplate();
+            case LOV_JOBS -> lovImportTemplate();
+            case REPUBLISH -> throw new IllegalArgumentException("Un republicado no tiene plantilla");
         };
     }
 

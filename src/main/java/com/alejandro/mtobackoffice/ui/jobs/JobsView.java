@@ -7,7 +7,9 @@ import com.alejandro.mtobackoffice.client.configuration.StationClient;
 import com.alejandro.mtobackoffice.client.configuration.TrackClient;
 import com.alejandro.mtobackoffice.client.dto.PageMetadata;
 import com.alejandro.mtobackoffice.client.dto.PageResponse;
+import com.alejandro.mtobackoffice.client.dto.jobs.ExportFormatDto;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobDto;
+import com.alejandro.mtobackoffice.client.dto.jobs.JobFamily;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobStatus;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobType;
 import com.alejandro.mtobackoffice.client.dto.jobs.UploadedFile;
@@ -39,6 +41,7 @@ import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.Icon;
 import com.vaadin.flow.component.icon.VaadinIcon;
 import com.vaadin.flow.component.notification.Notification;
 import com.vaadin.flow.component.notification.NotificationVariant;
@@ -68,6 +71,7 @@ import java.time.Duration;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -110,6 +114,10 @@ public class JobsView extends VerticalLayout {
     static final int MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
     public static final String XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     static final List<String> MAPPER_TYPES = List.of("basic", "default", "technical");
+    /** Los nombres con los que se guarda cada plantilla si el servicio no manda el suyo. */
+    static final String PROFILE_TEMPLATE = "plantilla-maestro-perfiles.xlsx";
+    static final String LOV_TEMPLATE = "plantilla-catalogo-lov.xlsx";
+    public static final String FORMATS_UNAVAILABLE = "No se ha podido leer que contiene cada formato; se exporta igual.";
     /** Lo que se puede republicar, con su etiqueta: el parametro {@code entity} del servicio. */
     static final Map<String, String> REPUBLISH_TARGETS = Map.of(
             "profile", "Perfiles", "disconnector", "Seccionadores", "section-insulator", "Aisladores de seccion",
@@ -168,11 +176,13 @@ public class JobsView extends VerticalLayout {
         if (canImport) {
             launchers.add(importCard("Importar el maestro de perfiles", "profile-master.xlsx: paquetes, estaciones, vias, perfiles y mensulas",
                     "import-profiles", file -> profileMaster = file, () -> profileMaster,
-                    (file, dryRun) -> client.importProfiles(file.asResource(), dryRun)));
+                    (file, dryRun) -> client.importProfiles(file.asResource(), dryRun),
+                    templateBox(JobFamily.PROFILE_JOBS, "template-profiles", "maestro de perfiles", PROFILE_TEMPLATE)));
             if (canManageLovs) {
                 launchers.add(importCard("Importar el catalogo de LOV", "lov-master.xlsx: las 17 listas de valores por codigo",
                         "import-lovs", file -> lovMaster = file, () -> lovMaster,
-                        (file, dryRun) -> client.importLovs(file.asResource(), dryRun)));
+                        (file, dryRun) -> client.importLovs(file.asResource(), dryRun),
+                        templateBox(JobFamily.LOV_JOBS, "template-lovs", "catalogo de LOV", LOV_TEMPLATE)));
             }
             launchers.add(republishCard());
         }
@@ -208,13 +218,55 @@ public class JobsView extends VerticalLayout {
 
     // --- Lanzadores -----------------------------------------------------------------------------
 
+    /**
+     * Exportar en CSV los perfiles de una via. El formato se elige por su titulo, con lo que es debajo de
+     * cada opcion y del campo, y «Que contiene» abre su detalle ({@link ExportFormatPopover}), tal como lo
+     * cuenta el servicio ({@code GET /profiles/jobs/export/formats}); si no contesta, se elige por el
+     * nombre de siempre, se dice en la tarjeta sin notificarlo y se exporta igual.
+     */
     private Component exportCard() {
         ComboBox<RefItem> track = Pickers.reference("Via", catalog.tracks());
         track.setId("export-track");
+        Map<String, ExportFormatDto> formats = new LinkedHashMap<>();
+        boolean formatsFailed = false;
+        try {
+            for (ExportFormatDto format : Optional.ofNullable(client.exportFormats()).orElse(List.of())) {
+                if (format != null && format.name() != null && !format.name().isBlank()) {
+                    formats.putIfAbsent(format.name(), format);
+                }
+            }
+        } catch (BackofficeApiException failure) {
+            LOGGER.warn("No se han podido leer los formatos de exportacion: {}", failure.getMessage());
+            formatsFailed = true;
+        }
+        List<String> names = formats.isEmpty() ? MAPPER_TYPES : List.copyOf(formats.keySet());
         Select<String> mapper = new Select<>();
+        mapper.setId("export-format");
         mapper.setLabel("Formato");
-        mapper.setItems(MAPPER_TYPES);
-        mapper.setValue(MAPPER_TYPES.getFirst());
+        mapper.setItems(names);
+        ExportFormatPopover details = new ExportFormatPopover();
+        if (!formats.isEmpty()) {
+            mapper.setItemLabelGenerator(name -> formats.get(name).titleOrName());
+            mapper.setRenderer(new ComponentRenderer<>(name -> formatOption(formats.get(name))));
+            mapper.addValueChangeListener(change -> {
+                ExportFormatDto format = formats.get(change.getValue());
+                mapper.setHelperText(format == null || format.summary() == null ? null : format.summary());
+                if (format != null) {
+                    details.show(format);
+                }
+            });
+        }
+        mapper.setValue(names.contains(MAPPER_TYPES.getFirst()) ? MAPPER_TYPES.getFirst() : names.getFirst());
+        Div formatBox = new Div(mapper);
+        formatBox.addClassName("mto-format-field");
+        if (!formats.isEmpty()) {
+            formatBox.add(details.trigger(), details.popover());
+        } else if (formatsFailed) {
+            Span unavailable = new Span(FORMATS_UNAVAILABLE);
+            unavailable.setId("export-formats-unavailable");
+            unavailable.addClassNames(LumoUtility.FontSize.XSMALL, LumoUtility.TextColor.SECONDARY);
+            formatBox.add(unavailable);
+        }
         Button export = new Button("Exportar", VaadinIcon.DOWNLOAD.create());
         export.setId("export-profiles");
         export.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
@@ -228,7 +280,56 @@ public class JobsView extends VerticalLayout {
             launch("Exportacion de " + selected.label(), () -> client.exportProfiles(selected.id(), mapper.getValue()));
         });
         return card("Exportar los perfiles de una via", "Un CSV con todos los perfiles de la via, en el formato elegido",
-                track, mapper, export);
+                track, formatBox, export);
+    }
+
+    /** Una opcion del desplegable de formatos: su titulo, si es el de por defecto, que es y cuantas columnas. */
+    private static Component formatOption(ExportFormatDto format) {
+        Span title = new Span(format.titleOrName());
+        title.addClassName("mto-format-option__title");
+        Div option = new Div(title);
+        option.addClassName("mto-format-option");
+        if (format.byDefault()) {
+            Span byDefault = new Span(" · por defecto");
+            byDefault.addClassName("mto-format-option__default");
+            title.add(byDefault);
+        }
+        if (format.summary() != null && !format.summary().isBlank()) {
+            Span summary = new Span(format.summary());
+            summary.addClassName("mto-format-option__summary");
+            option.add(summary);
+        }
+        int columns = format.columnsOrEmpty().size();
+        if (columns > 0) {
+            Span count = new Span(columns == 1 ? "1 columna" : columns + " columnas");
+            count.addClassName("mto-format-option__count");
+            option.add(count);
+        }
+        return option;
+    }
+
+    /**
+     * La plantilla de una importacion, encima de su fichero: un .xlsx con una hoja de instrucciones (los
+     * pasos, las reglas y, de cada hoja, sus columnas con su formato y un ejemplo) y las hojas que lee el
+     * importador, con su cabecera. Se sirve a traves de esta aplicacion ({@link Downloads}), con el token,
+     * y su fallo se notifica en la pantalla.
+     */
+    private Component templateBox(JobFamily family, String id, String what, String fallbackName) {
+        Icon icon = VaadinIcon.TABLE.create();
+        icon.addClassName("mto-template-box__icon");
+        Span title = new Span("¿Como se prepara el fichero?");
+        title.addClassName("mto-template-box__title");
+        Span text = new Span("La plantilla trae sus hojas y columnas, y las instrucciones para rellenarla.");
+        text.addClassName("mto-template-box__hint");
+        Div texts = new Div(title, text);
+        texts.addClassName("mto-template-box__text");
+        Anchor link = Downloads.link(id, "Plantilla (.xlsx)", fallbackName, () -> client.importTemplate(family));
+        link.addComponentAsFirst(VaadinIcon.DOWNLOAD_ALT.create());
+        link.getElement().setAttribute("aria-label", "Descargar la plantilla del " + what);
+        link.addClassName("mto-template-link");
+        Div box = new Div(icon, texts, link);
+        box.addClassName("mto-template-box");
+        return box;
     }
 
     private interface ImportCall {
@@ -236,7 +337,7 @@ public class JobsView extends VerticalLayout {
     }
 
     private Component importCard(String title, String hint, String buttonId,
-                                 Consumer<UploadedFile> keep, Supplier<UploadedFile> loaded, ImportCall call) {
+                                 Consumer<UploadedFile> keep, Supplier<UploadedFile> loaded, ImportCall call, Component template) {
         Button start = new Button("Importar", VaadinIcon.UPLOAD.create());
         start.setId(buttonId);
         start.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
@@ -269,7 +370,7 @@ public class JobsView extends VerticalLayout {
                 start.setEnabled(false);
             }
         });
-        return card(title, hint, upload, dryRun, start);
+        return card(title, hint, template, upload, dryRun, start);
     }
 
     private Component republishCard() {

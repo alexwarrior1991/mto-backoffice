@@ -34,6 +34,7 @@ import com.alejandro.mtobackoffice.client.configuration.TrackClient;
 import com.alejandro.mtobackoffice.client.configuration.LovResource;
 import com.alejandro.mtobackoffice.client.dto.LovDto;
 import com.alejandro.mtobackoffice.client.dto.PageResponse;
+import com.alejandro.mtobackoffice.client.dto.jobs.ExportFormatDto;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobDto;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobFamily;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobStatus;
@@ -1306,6 +1307,56 @@ class ClientLayerTest {
         assertEquals("{\"dryRun\":true}", new String(file.getBody(), StandardCharsets.UTF_8));
         assertEquals("lov-import-report.json", file.getHeaders().getContentDisposition().getFilename());
         assertThrows(IllegalArgumentException.class, () -> jobsClient.file(JobFamily.REPUBLISH, JOB_ID));
+        server.verify();
+    }
+
+    /**
+     * Lo que contiene cada formato de exportacion se lee del servicio, con sus columnas en orden (lo que
+     * falta, vacio; lo desconocido, ignorado), y la plantilla de cada importacion llega como fichero bajo
+     * su familia; el republicado no tiene.
+     */
+    @Test
+    void theExportFormatsAndTheImportTemplatesAreReadFromTheService() {
+        String xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/jobs/export/formats"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        [{"name":"basic","title":"Básico","summary":"El perfil, su KP y su vía.","defaultFormat":true,
+                          "columns":[{"name":"profileId","description":"El identificador del perfil.","example":"17-1.20"},{"name":"kp"},{}],
+                          "fileType":"CSV (.csv)","separator":";","encoding":"UTF-8, sin BOM","headerRow":true,"missingValue":"N/A",
+                          "rowOrder":"Por KP.","sample":"profileId;kp;track\\n17-1.20;17858.000;VIA 1","notes":["Sin comillas."],"estreno":1},
+                         {"name":"technical"}]
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/jobs/import/template"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(new byte[]{0x50, 0x4b}, MediaType.parseMediaType(xlsx))
+                        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"plantilla-maestro-perfiles.xlsx\""));
+        server.expect(requestTo(GATEWAY + "/api/configuration/lovs/jobs/import/template"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(new byte[]{0x50, 0x4b, 0x03}, MediaType.parseMediaType(xlsx)));
+
+        List<ExportFormatDto> formats = asUser(jobsClient::exportFormats);
+        assertEquals(List.of("basic", "technical"), formats.stream().map(ExportFormatDto::name).toList());
+        ExportFormatDto basic = formats.getFirst();
+        assertEquals("Básico", basic.titleOrName());
+        assertTrue(basic.byDefault());
+        assertEquals(List.of(new ExportFormatDto.Column("profileId", "El identificador del perfil.", "17-1.20"),
+                new ExportFormatDto.Column("kp", null, null)), basic.columnsOrEmpty());
+        assertEquals(List.of("CSV (.csv)", "Separador «;»", "UTF-8, sin BOM", "Con cabecera", "Vacio: N/A"), basic.facts());
+        assertEquals("profileId;kp;track\n17-1.20;17858.000;VIA 1", basic.sample());
+        ExportFormatDto technical = formats.get(1);
+        assertEquals("technical", technical.titleOrName(), "sin titulo, su nombre");
+        assertFalse(technical.byDefault());
+        assertTrue(technical.columnsOrEmpty().isEmpty());
+        assertTrue(technical.notesOrEmpty().isEmpty());
+        assertEquals(List.of("Con cabecera"), technical.facts(), "sin la clave, con cabecera: es lo que escribe");
+
+        ResponseEntity<byte[]> profiles = asUser(() -> jobsClient.importTemplate(JobFamily.PROFILE_JOBS));
+        assertEquals("plantilla-maestro-perfiles.xlsx", profiles.getHeaders().getContentDisposition().getFilename());
+        assertEquals(xlsx, profiles.getHeaders().getContentType().toString());
+        ResponseEntity<byte[]> lovs = asUser(() -> jobsClient.importTemplate(JobFamily.LOV_JOBS));
+        assertEquals(3, lovs.getBody().length);
+        assertThrows(IllegalArgumentException.class, () -> jobsClient.importTemplate(JobFamily.REPUBLISH));
         server.verify();
     }
 
