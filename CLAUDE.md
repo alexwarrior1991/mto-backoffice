@@ -1072,9 +1072,12 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   ninguno). Lo que no se elige no viaja.
 - **Un punto de acceso a la vía es un maestro de `mto-configuration`, y lo aplica `mto-resources`.** Es
   un maestro más de Infraestructura (`infraestructura/accesos`, «Accesos a via», `TrackAccessPointsView`):
-  la lista paginada en el servidor con el nombre de su vía y de su estación, filtrada por texto, vía
-  (`trackId`), tipo (`kind`) y estado (`enabled`) en el cuerpo del `/filter`, y ordenable por nombre, vía,
-  estación, KP, tipo, lado, biviales, activo y «Modificado»; el editor sobre una copia de la fila,
+  la lista paginada en el servidor con el nombre de su vía y de su estación, filtrada por texto, paquete
+  (`access-points-package`, `executionPackageId`), vía (`trackId`: con un paquete elegido, entre las suyas, y
+  cambiar de paquete la conserva si el nuevo la tiene y la vacía si no, con una sola petición, como en
+  Perfiles), tipo (`kind`) y estado (`enabled`) en el cuerpo del `/filter`, sin orden elegido vía a vía y por
+  KP (el orden del servicio) y ordenable por nombre, vía, estación, KP (en km+m, «110+176», `KpFormat`), tipo,
+  lado, biviales, activo y «Modificado»; el editor sobre una copia de la fila,
   devuelta entera con su `versionNumber` y sus `extras` (un alta empieza admitiendo biviales y activa; la
   estación se puede vaciar); el borrado (lógico) con confirmación, con los permisos de los maestros. Un
   nombre repetido en la vía es el 409 `BUS-002`, con el diálogo abierto. Republicar ofrece también
