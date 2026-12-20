@@ -152,3 +152,345 @@ h2,
 h3 {
     letter-spacing: -0.01em;
 }
+
+/*
+ * Lo que contiene un formato de exportacion (ExportFormatPopover), como el de mto-frontend: la cabecera en el
+ * verde de la barra, el cuerpo blanco que se desplaza si no cabe, y la tabla de columnas, que deja el ejemplo
+ * en su propia columna si hay sitio y debajo del nombre si no.
+ */
+.mto-format-field {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+}
+
+.mto-format-field vaadin-select {
+    width: 100%;
+}
+
+.mto-format-trigger {
+    margin: 0;
+}
+
+.mto-format-option {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-width: min(20rem, calc(100vw - 4rem));
+    padding-block: 2px;
+    white-space: normal;
+}
+
+.mto-format-option__title {
+    font-weight: 600;
+}
+
+.mto-format-option__default,
+.mto-format-option__summary {
+    font-weight: 400;
+    font-size: var(--lumo-font-size-xs);
+    color: var(--lumo-secondary-text-color);
+    line-height: 1.35;
+}
+
+.mto-format-option__count {
+    font-size: var(--lumo-font-size-xs);
+    color: var(--mto-green-8);
+}
+
+vaadin-popover.mto-format-popover::part(overlay) {
+    overflow: hidden;
+    border: 1px solid var(--mto-green-2);
+    border-radius: var(--lumo-border-radius-m);
+    box-shadow: var(--lumo-box-shadow-l);
+}
+
+.mto-format-pop {
+    display: flex;
+    flex-direction: column;
+    container-type: inline-size;
+    font-size: var(--lumo-font-size-s);
+}
+
+.mto-format-pop__head {
+    flex: none;
+    padding: 14px 16px 12px;
+    background: var(--mto-header-bg);
+    border-bottom: 3px solid var(--mto-header-accent);
+    color: #fff;
+}
+
+.mto-format-pop__top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.mto-format-pop__eyebrow {
+    font-size: var(--lumo-font-size-xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.mto-format-pop__title {
+    margin: 2px 0 0;
+    font-size: var(--lumo-font-size-l);
+    font-weight: 700;
+    line-height: 1.25;
+    color: #fff;
+}
+
+.mto-format-pop__summary {
+    margin: 6px 0 0;
+    font-size: var(--lumo-font-size-s);
+    line-height: 1.45;
+    color: rgba(255, 255, 255, 0.9);
+}
+
+.mto-format-pop__default {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #fff;
+    color: var(--mto-green-9);
+    font-size: var(--lumo-font-size-xs);
+    font-weight: 700;
+}
+
+.mto-format-pop__body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+    max-height: min(62vh, 34rem);
+    padding: 14px 16px 16px;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.mto-format-pop__facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.mto-format-pop__fact {
+    padding: 3px 8px;
+    border-radius: var(--lumo-border-radius-s);
+    background: var(--mto-green-0);
+    color: var(--mto-green-9);
+    box-shadow: inset 0 0 0 1px var(--mto-green-2);
+    font-size: var(--lumo-font-size-xs);
+    font-weight: 600;
+}
+
+.mto-format-pop__section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+.mto-format-pop__label {
+    margin: 0;
+    font-size: var(--lumo-font-size-xs);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--mto-green-8);
+}
+
+.mto-format-pop__table-wrap {
+    border: 1px solid var(--mto-line);
+    border-radius: var(--lumo-border-radius-s);
+    overflow: hidden;
+}
+
+.mto-format-pop__table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--lumo-font-size-xs);
+}
+
+.mto-format-pop__table th,
+.mto-format-pop__table td {
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+    border-bottom: 1px solid var(--mto-line);
+}
+
+.mto-format-pop__table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.mto-format-pop__table th {
+    background: var(--mto-green-0);
+    color: var(--mto-green-9);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.mto-format-pop__table tbody tr:nth-of-type(even) {
+    background: #f8fbf9;
+}
+
+.mto-format-pop__table .mto-format-pop__index {
+    width: 2ch;
+    color: var(--lumo-secondary-text-color);
+    text-align: right;
+}
+
+.mto-format-pop__column {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--mto-green-0);
+    color: var(--mto-green-9);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.mto-format-pop__description {
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+/* Un ejemplo no se parte por en medio de un numero: si es largo, la columna de la descripcion cede. */
+.mto-format-pop__table .mto-format-pop__example-col {
+    color: var(--lumo-body-text-color);
+    opacity: 0.85;
+    overflow-wrap: normal;
+}
+
+.mto-format-pop__example-inline {
+    display: none;
+    margin-top: 3px;
+    color: var(--lumo-secondary-text-color);
+    overflow-wrap: anywhere;
+}
+
+@container (max-width: 26rem) {
+    .mto-format-pop__table .mto-format-pop__example-col {
+        display: none;
+    }
+
+    .mto-format-pop__example-inline {
+        display: block;
+    }
+}
+
+.mto-format-pop__order {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    font-size: var(--lumo-font-size-xs);
+    color: var(--lumo-secondary-text-color);
+}
+
+.mto-format-pop__order vaadin-icon {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-top: 1px;
+    color: var(--mto-green-7);
+}
+
+.mto-format-pop__sample {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: var(--lumo-border-radius-s);
+    border-left: 3px solid var(--mto-green-5);
+    background: #0f2a1d;
+    color: #d9f3e3;
+    font-family: var(--mto-font);
+    font-size: var(--lumo-font-size-xs);
+    line-height: 1.6;
+    white-space: pre;
+    overflow-x: auto;
+}
+
+.mto-format-pop__sample:focus-visible {
+    outline: 2px solid var(--mto-green-5);
+    outline-offset: 2px;
+}
+
+.mto-format-pop__notes {
+    margin: 0;
+    padding: 10px 12px 10px 28px;
+    border-radius: var(--lumo-border-radius-s);
+    background: var(--mto-page-bg);
+    color: var(--lumo-secondary-text-color);
+    font-size: var(--lumo-font-size-xs);
+    line-height: 1.5;
+}
+
+.mto-format-pop__notes li::marker {
+    color: var(--mto-green-6);
+}
+
+/* La plantilla de una importacion: un recuadro verde claro dentro de su tarjeta, que se parte en linea en una
+   tarjeta estrecha. */
+.mto-template-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    width: 100%;
+    box-sizing: border-box;
+    margin-block: 8px;
+    padding: 10px 12px;
+    border-radius: var(--lumo-border-radius-m);
+    background: var(--mto-green-0);
+    box-shadow: inset 0 0 0 1px var(--mto-green-1);
+}
+
+.mto-template-box__icon {
+    flex: none;
+    color: var(--mto-green-7);
+}
+
+.mto-template-box__text {
+    display: flex;
+    flex: 1 1 12rem;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.mto-template-box__title {
+    font-size: var(--lumo-font-size-s);
+    font-weight: 600;
+    color: var(--mto-green-9);
+}
+
+.mto-template-box__hint {
+    font-size: var(--lumo-font-size-xs);
+    color: var(--lumo-secondary-text-color);
+}
+
+.mto-template-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: var(--lumo-border-radius-m);
+    background: #fff;
+    color: var(--mto-green-7);
+    font-size: var(--lumo-font-size-xs);
+    font-weight: 600;
+    text-decoration: none;
+    box-shadow: var(--lumo-box-shadow-xs);
+}
+
+.mto-template-link:hover {
+    background: var(--mto-green-1);
+}
+
+.mto-template-link vaadin-icon {
+    width: 14px;
+    height: 14px;
+}
