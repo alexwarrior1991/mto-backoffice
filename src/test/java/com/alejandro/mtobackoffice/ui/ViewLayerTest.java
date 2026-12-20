@@ -343,6 +343,7 @@ import com.alejandro.mtobackoffice.client.error.ApiFieldError;
 import com.alejandro.mtobackoffice.client.error.ApiProblem;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.ForbiddenApiException;
+import com.alejandro.mtobackoffice.client.error.UnansweredApiException;
 import com.alejandro.mtobackoffice.client.error.UnreachableApiException;
 import com.alejandro.mtobackoffice.configuration.security.AccessTokenGrants;
 import com.alejandro.mtobackoffice.configuration.security.BackofficeUser;
@@ -569,7 +570,7 @@ import com.vaadin.flow.server.SystemMessages;
 import com.vaadin.flow.server.VaadinService;
 import java.math.BigDecimal;
 import java.net.ConnectException;
-import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import static org.mockito.Mockito.clearInvocations;
@@ -1063,7 +1064,7 @@ class ViewLayerTest {
     }
 
     /**
-     * Con el gateway caido (conexion rechazada, timeout) cada llamada falla sin respuesta. La pantalla
+     * Con el gateway caido (conexion rechazada, plazo de conexion) ninguna llamada llega a salir. La pantalla
      * sigue en pie: la lista lo dice con el mensaje de mto-frontend y el id que se mando, y la campana,
      * que pide su contador en cada pantalla, no avisa ni rompe el marco.
      */
@@ -1073,7 +1074,7 @@ class ViewLayerTest {
         when(notificationClient.unreadCount()).thenThrow(new UnreachableApiException(
                 "GET /api/notifications/inbox/unread-count", "corr-bell", new ConnectException("Connection refused")));
         when(lovClient.findAll(PROFILE_STATUSES)).thenThrow(new UnreachableApiException(
-                "GET /api/configuration/profile-statuses", "corr-sent", new SocketTimeoutException("Read timed out")));
+                "GET /api/configuration/profile-statuses", "corr-sent", new ConnectException("Connection refused")));
 
         UI.getCurrent().navigate(CATALOGUE_ROUTE);
 
@@ -1093,6 +1094,38 @@ class ViewLayerTest {
         UI.getCurrent().navigate(HomeView.class);
         LocatorJ._get(HomeView.class);
         assertTrue(NotificationsKt.getNotifications().isEmpty());
+    }
+
+    /**
+     * Una llamada que salio y se quedo sin respuesta en su plazo no es el gateway caido: el servicio pudo
+     * hacerla. Se dice como el 504 del gateway, con el id que se mando y sin invitar a reintentar, tambien
+     * al guardar, con el dialogo abierto y lo escrito en su sitio. Como en mto-frontend.
+     */
+    @Test
+    void aCallThatLeftAndGotNoAnswerInTimeSaysTheOutcomeIsUnknownInsteadOfInvitingToRetry() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        when(lovClient.findAll(PROFILE_STATUSES)).thenThrow(new UnansweredApiException(
+                "GET /api/configuration/profile-statuses", "corr-sent", new HttpTimeoutException("Request cancelled")));
+
+        UI.getCurrent().navigate(CATALOGUE_ROUTE);
+
+        LocatorJ._get(LovCrudView.class);
+        List<Notification> notifications = NotificationsKt.getNotifications();
+        assertEquals(1, notifications.size());
+        LocatorJ._get(notifications.getFirst(), Span.class, spec -> spec.withText(
+                "El servicio no ha contestado a tiempo. No se sabe si la operacion se hizo: compruebalo antes de repetirla."));
+        LocatorJ._get(notifications.getFirst(), Span.class, spec -> spec.withText("Referencia: corr-sent"));
+        assertTrue(LocatorJ._find(notifications.getFirst(), Button.class).isEmpty(), "ni «Volver a entrar» ni reintentar");
+        assertEquals(0, GridKt._size(grid()));
+
+        assertEquals(UiErrors.OUTCOME_UNKNOWN, UiErrors.message(new UnansweredApiException(
+                "POST /api/stock/movements/outputs", "corr-1", new HttpTimeoutException("Request cancelled"))));
+        // Lo que no llego a salir, y Keycloak mudo al renovar (sin referencia), siguen invitando a reintentar.
+        assertEquals("No se ha podido contactar con el servidor. Comprueba la conexion y vuelve a intentarlo.",
+                UiErrors.message(new UnreachableApiException("POST /api/stock/movements/outputs", "corr-2",
+                        new ConnectException("Connection refused"))));
+        assertEquals("No se ha podido contactar con el servidor. Comprueba la conexion y vuelve a intentarlo.",
+                UiErrors.message(new UnreachableApiException("token refresh", null, new HttpTimeoutException("Request cancelled"))));
     }
 
     /**

@@ -59,8 +59,9 @@ class UserSessionsPanel extends LazyPanel {
                 + "para sacar a alguien hay que desactivar, cerrar las sesiones y revocar las offline, en ese orden."));
         add(section("Sesiones offline", offlineCount, offline, OFFLINE_GRID_ID, "revoke-offline-", REVOKE_ALL_OFFLINE_ID,
                 "Revocar todas las sesiones offline", this::revokeOffline, this::confirmRevokeAllOffline));
-        add(new Paragraph("Una sesion offline la abre un token con offline_access. Sobrevive a cerrar las sesiones "
-                + "normales y a desactivar al usuario (volver a activarlo la recupera); solo revocandola aqui deja de valer."));
+        add(new Paragraph("Una sesion offline la abre un token con offline_access. Sigue abierta tras cerrar las sesiones "
+                + "normales (eso solo deja sin renovar los tokens emitidos antes de ese momento) y tras desactivar al usuario "
+                + "(volver a activarlo la recupera); solo revocandola aqui deja de valer del todo."));
     }
 
     private Component section(String title, Span count, Grid<UserSessionDto> grid, String gridId, String revokePrefix,

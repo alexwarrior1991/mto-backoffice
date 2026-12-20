@@ -8,6 +8,7 @@ import com.alejandro.mtobackoffice.client.error.NotFoundApiException;
 import com.alejandro.mtobackoffice.client.error.ServiceUnavailableApiException;
 import com.alejandro.mtobackoffice.client.error.SessionExpiredApiException;
 import com.alejandro.mtobackoffice.client.error.TooManyRequestsApiException;
+import com.alejandro.mtobackoffice.client.error.UnansweredApiException;
 import com.alejandro.mtobackoffice.client.error.UnreachableApiException;
 import com.alejandro.mtobackoffice.client.error.ValidationApiException;
 import com.alejandro.mtobackoffice.configuration.security.SecurityConfiguration;
@@ -60,7 +61,10 @@ public final class UiErrors {
             "ELM-404", "Ese elemento no existe o aun no ha llegado desde Infraestructura.",
             "PTM-404", "Ese equipo de construccion no existe o aun no ha llegado desde Recursos.");
 
-    /** Lo que se dice de un 504: no se sabe si la operacion se hizo. Como en mto-frontend. */
+    /**
+     * Lo que se dice de un 504 y de una llamada que salio y se quedo sin respuesta en su plazo: no se sabe
+     * si la operacion se hizo. Como en mto-frontend.
+     */
     public static final String OUTCOME_UNKNOWN = "El servicio no ha contestado a tiempo. No se sabe si la operacion se hizo: "
             + "compruebalo antes de repetirla.";
 
@@ -105,10 +109,14 @@ public final class UiErrors {
     public static String message(BackofficeApiException exception) {
         return switch (exception) {
             case SessionExpiredApiException ignored -> "La sesion ha caducado. Hay que volver a entrar.";
-            // El gateway no ha contestado (conexion rechazada, timeout): no hay estado ni detalle que
-            // decir. Es el NetworkError de mto-frontend, con su mismo mensaje.
+            // La peticion no llego a salir (conexion rechazada, nombre sin resolver, plazo de conexion, o
+            // Keycloak mudo al renovar): no hay estado ni detalle que decir, y vale reintentar. Es el
+            // NetworkError de mto-frontend, con su mismo mensaje.
             case UnreachableApiException ignored ->
                     "No se ha podido contactar con el servidor. Comprueba la conexion y vuelve a intentarlo.";
+            // Salio y nadie contesto en el read-timeout: pudo hacerse, como tras el 504 del gateway, y se
+            // dice igual. Es el UnansweredError de mto-frontend.
+            case UnansweredApiException ignored -> OUTCOME_UNKNOWN;
             // mto-maintenance: el permiso esta, pero lo que se escribe es de un EP fuera del ambito de la
             // persona. No es «no tienes permiso»: el detalle del servicio dice que EP es y cuales son los suyos.
             case ForbiddenApiException scope when "SCP-403".equals(scope.getProblem().code()) ->

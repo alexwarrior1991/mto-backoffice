@@ -16,8 +16,9 @@ spring:
   # Timeouts del RestClient que habla con el gateway. Claves en plural de Boot 4.1. El read-timeout
   # queda por encima del que el gateway da a los servicios (15 s): con el mismo, este cliente cortaba
   # a la vez o antes de que llegara el 503/504 del gateway, que es el que trae el Retry-After y el
-  # servicio que no responde. Si es el gateway el que no contesta, el corte de aqui llega tipado
-  # (UnreachableApiException).
+  # servicio que no responde. Si es el gateway el que no contesta, el corte de aqui llega tipado: no se
+  # pudo conectar (UnreachableApiException, «vuelve a intentarlo») o salio y vencio el read-timeout
+  # (UnansweredApiException, «no se sabe si la operacion se hizo»).
   http:
     clients:
       connect-timeout: ${MTO_GATEWAY_CONNECT_TIMEOUT:2s}

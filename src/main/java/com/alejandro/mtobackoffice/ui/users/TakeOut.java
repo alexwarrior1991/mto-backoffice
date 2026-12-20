@@ -10,8 +10,10 @@ import java.util.List;
 /**
  * «Sacar a la persona»: lo que el README de mto-users deja en manos del cliente, en el orden que
  * manda. Desactivar solo bloquea el siguiente login; las sesiones abiertas siguen vivas hasta
- * cerrarlas, y un token offline sobrevive a las dos cosas hasta que se revoca. Tres llamadas, en
- * ese orden, y en el primer fallo se para: lo hecho queda hecho y se dice que paso fallo.
+ * cerrarlas, y cerrarlas no cierra las offline: fija el {@code notBefore} del usuario al segundo actual,
+ * asi que un token offline emitido antes deja de renovarse, pero el emitido en ese mismo segundo o
+ * despues sigue valiendo. Solo cerrar la sesion offline lo revoca se emitiera cuando se emitiera. Tres
+ * llamadas, en ese orden, y en el primer fallo se para: lo hecho queda hecho y se dice que paso fallo.
  */
 public final class TakeOut {
 
