@@ -1,85 +1,278 @@
 package com.alejandro.mtobackoffice.ui.master;
 
+import com.alejandro.mtobackoffice.client.dto.master.KpFormat;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.CantileverArm;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.DisconnectorMark;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.InsulatorMark;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.ProfileNode;
+import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.StationZone;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.SwitchMark;
+import com.alejandro.mtobackoffice.ui.support.Brand;
 import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * El esquema de una via como SVG: una linea recta (la via, a nivel de carril) y, sobre ella, un
- * poste por perfil a distancia uniforme, en el orden en que el servicio los manda.
+ * El esquema de una via en planta, como SVG: la catenaria vista desde arriba, como en el layout del OCS pero sin
+ * su detalle. Las mismas cuentas que {@code schematicLayout.js} de mto-frontend, con los mismos numeros.
  *
- * <p>Es esquematico a proposito, no el layout CAD: la distancia entre postes es siempre la misma y
- * el KP se escribe debajo de cada uno. De cada poste se pintan su codigo, el tipo de poste y el
- * estado, sus seccionamientos, sus mensulas como brazos cortos (con el tipo, hacia el lado que da el
- * signo de {@code railPoleDistance}: negativo, a la izquierda) y sus seccionadores como rombos con su
- * nombre, al otro lado del poste y apilados hacia arriba si cuelga mas de uno. Los aisladores de seccion van sobre la linea, colocados entre los dos
- * postes vecinos por KP (interpolacion lineal; fuera de rango, en el extremo), con sus agujas. El
- * detalle completo de cada elemento va en su {@code <title>}, que el navegador enseña al pasar por
- * encima.</p>
+ * <p>La via va en horizontal, con sus dos carriles, y los postes en el orden en que los manda el servicio, que es
+ * el fisico, a la misma distancia ({@link #STEP}) salvo donde sus rotulos piden mas sitio. Los postes van debajo de
+ * la via (el maestro no dice a que lado esta cada uno: {@link #sideOf}), con sus mensulas hasta el hilo de contacto,
+ * que hace zigzag segun el descentramiento de cada una (en cm; hacia el poste, el negativo). Hacia fuera, sus
+ * seccionadores y su bloque: codigo, KP (km+m), tipo, mensulas, seccionamientos, estado y
+ * seccionadores, cada dato en su fila ({@link #POLE_ROWS}), con el codigo junto a la via como en el layout y las
+ * filas alineadas de poste a poste. Ningun texto pisa a otro:</p>
+ * <ul>
+ *   <li>dos postes del mismo lado se separan hasta que caben sus bloques, fila a fila;</li>
+ *   <li>el vano va entre dos postes, en una fila junto a la via, del lado de los postes;</li>
+ *   <li>los aisladores son una doble barra sobre la via, en su KP entre sus vecinos, y su rotulo va al otro lado,
+ *   en una fila, dentro de su vano y lo mas cerca de su marca sin pisar al de al lado, con una linea de
+ *   llamada;</li>
+ *   <li>cada estacion, en su tramo de KP, es una banda sobre la via, con su nombre arriba en una fila propia.</li>
+ * </ul>
  *
- * <p>Java puro, sin Vaadin, para poder probarlo solo. <b>Todo texto que viene del servicio pasa por
- * {@link HtmlUtils#htmlEscape}</b>: {@code Svg} vuelca la cadena en {@code innerHTML} tal cual.</p>
+ * <p>La letra es monoespaciada (JetBrains Mono), asi que el ancho de un texto se sabe por sus caracteres, y cada
+ * {@code <text>} lleva su {@code font-size} y su {@code text-anchor} como atributos. Aqui no se ordena, suma ni
+ * interpreta nada del servicio: si el dibujo necesita otro dato, se anade a la proyeccion en mto-configuration.
+ * Todo texto del servicio se escapa antes de entrar en el SVG ({@code Svg} lo vuelca en {@code innerHTML} tal
+ * cual).</p>
  */
 public final class SchematicDrawing {
 
-    /** Distancia horizontal entre dos postes, en px: la misma para todos, sea cual sea el vano. */
-    public static final int STEP = 140;
-    /** Margen a cada lado del primer y el ultimo poste. */
-    public static final int MARGIN = 90;
-    /** La altura de la linea de la via. */
-    public static final int LINE_Y = 250;
-    /** La altura del extremo superior de cada poste. */
-    public static final int POLE_TOP = 100;
-    public static final int HEIGHT = 350;
-    private static final int MIN_WIDTH = 480;
-    private static final int ARM_LENGTH = 38;
-    /** La altura del rombo del primer seccionador de un poste. */
-    static final int DISCONNECTOR_Y = LINE_Y - 60;
-    /** Cuanto sube cada seccionador mas del mismo poste: el rombo, su nombre y su detalle sin pisarse. */
-    static final int DISCONNECTOR_STEP = 32;
+    /** La distancia minima entre dos postes, en px: la de siempre, si sus rotulos caben. */
+    public static final int STEP = 120;
+    /** El margen minimo a cada lado del primer y del ultimo poste. */
+    public static final int MARGIN = 60;
+    public static final int MIN_WIDTH = 480;
+    /** El blanco minimo entre dos textos. */
+    public static final int GAP = 10;
+    /** El ancho de un caracter de la letra del dibujo, en ems: la de JetBrains Mono, monoespaciada. */
+    public static final double CHAR_EM = 0.6;
+    /** Lo que ocupa cada fila de texto, de arriba abajo. */
+    public static final int LINE = 13;
+    /** La altura del nombre de la via, arriba a la izquierda, y donde empieza el dibujo debajo. */
+    public static final int TITLE_Y = 16;
+    public static final int TOP = 26;
+    /** Lo que ocupa cada fila de estaciones: su nombre y su llave. */
+    public static final int LANE = 28;
+    /** Lo que ocupa la via a cada lado de su eje: los carriles, el zigzag del hilo y la doble barra de un aislador. */
+    public static final int CORE = 16;
+    /** La mitad del ancho de via, entre carril y carril. */
+    public static final int RAIL = 3;
+    /**
+     * Cuantos cm de descentramiento son un px, y lo mas que se aparta el hilo del eje: los ±35 cm de siempre son unos
+     * 12 px, y el zigzag se ve.
+     */
+    public static final int STAGGER_CM_PER_PX = 3;
+    public static final int STAGGER_MAX = 12;
+    /** Lo que se separan dos mensulas de un mismo poste, que van en paralelo. */
+    public static final int ARM_SPACING = 5;
+    /** La mitad del cuadrado de un poste (su macizo). */
+    public static final int POLE_HALF = 7;
+    /** Lo que ocupa cada seccionador de un poste, hacia fuera, y la mitad de su ancho. */
+    public static final int DISCONNECTOR_STEP = 16;
+    public static final int DISCONNECTOR_HALF = 12;
+    /** La mitad de la doble barra de un aislador, de un lado a otro de la via. */
+    public static final int INSULATOR_HALF = 13;
+    /** Lo que deja el rotulo de un aislador a las mensulas de su vano. */
+    public static final int LABEL_MARGIN = 10;
+    /** La mitad de la banda de una estacion de la que solo se sabe un KP. */
+    public static final int ZONE_HALF = 24;
+    public static final int DISCONNECTOR_FONT = 10;
+    public static final int SPAN_FONT = 10;
+    public static final int LABEL_FONT = 10;
+    public static final int STATION_FONT = 11;
+    /** Las escalas del dibujo en su ventana, de menos a mas; la de partida es el tamano real (1). */
+    public static final List<Double> ZOOMS = List.of(0.5, 0.75, 1.0, 1.25, 1.5, 2.0);
+    /** La escala que ajusta el dibujo al ancho de su caja. */
+    public static final double FIT = 0;
+
+    /** El lado de la via de un poste: arriba, a la izquierda segun crece el KP; abajo, a la derecha. */
+    public enum Side {
+        TOP, BOTTOM;
+
+        public Side opposite() {
+            return this == TOP ? BOTTOM : TOP;
+        }
+
+        /** {@code top} o {@code bottom}, como en mto-frontend. */
+        public String key() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    /** Una fila del bloque de cada poste: su clave, su letra y lo que dice de cada poste. */
+    public record PoleRow(String key, int font, Function<ProfileNode, String> text) {
+    }
+
+    /** Las filas del bloque de cada poste, de la via hacia fuera: cada dato en la suya, alineada con la de los demas postes. */
+    public static final List<PoleRow> POLE_ROWS = List.of(
+            new PoleRow("code", 12, ProfileNode::code),
+            new PoleRow("kp", 11, profile -> kpLabel(profile.kp())),
+            new PoleRow("poleType", 10, ProfileNode::poleType),
+            new PoleRow("arms", 10, SchematicDrawing::armsLabel),
+            new PoleRow("sectionings", 10, profile -> String.join(", ", profile.sectionings())),
+            new PoleRow("status", 10, ProfileNode::profileStatus));
+
+    /** En que vano cae un KP: entre el poste {@code index} y el siguiente, a {@code fraction}; o antes del primero, o despues del ultimo. */
+    public record Slot(int index, double fraction, boolean before, boolean after) {
+
+        static Slot between(int index, double fraction) {
+            return new Slot(index, fraction, false, false);
+        }
+
+        static final Slot BEFORE = new Slot(-1, 0, true, false);
+        static final Slot AFTER = new Slot(-1, 0, false, true);
+    }
+
+    /** Una linea del rotulo de un aislador; la primera, su nombre. */
+    public record LabelLine(String text, boolean name) {
+    }
+
+    /** Una fila del bloque de un poste, ya en su sitio. */
+    public record RowText(String key, String text, int font, double y) {
+    }
+
+    /** Una mensula: sale del cuadrado del poste hacia la via ({@code fromY}) y acaba en el hilo ({@code wireY}). */
+    public record PlacedArm(CantileverArm arm, double x, double fromY, double wireY) {
+    }
+
+    /** Un seccionador de un poste, a su altura. */
+    public record PlacedDisconnector(DisconnectorMark disconnector, double y) {
+    }
+
+    /** Un poste en su sitio: su lado, su cuadrado, sus mensulas, sus seccionadores y las filas de su bloque. */
+    public record PlacedPole(ProfileNode profile, double x, Side side, double poleY, List<PlacedArm> arms,
+                             List<PlacedDisconnector> disconnectors, List<RowText> rows) {
+    }
+
+    /** Un tramo del hilo de contacto: el de la primera mensula de cada poste, o el de otra de dos postes seguidos. */
+    public record Wire(List<double[]> points, boolean main) {
+    }
+
+    /** El vano de un poste hasta el siguiente, en su sitio. */
+    public record SpanText(String text, double x, double y) {
+    }
+
+    /** Una linea del rotulo de un aislador, en su sitio. */
+    public record PlacedLine(String text, boolean name, double y) {
+    }
+
+    /** Un aislador: su marca en su KP, su rotulo (sus lineas, en su sitio) y la linea de llamada que los une, {x1, y1, x2, y2}. */
+    public record PlacedInsulator(InsulatorMark mark, double x, double labelX, double[] leader, List<PlacedLine> lines) {
+    }
+
+    /** Una estacion: su banda de {@code x1} a {@code x2} y su nombre, en su fila. */
+    public record PlacedStation(StationZone zone, double x1, double x2, String text, double labelX, int lane,
+                                double labelY, double bracketY) {
+    }
+
+    /** El reparto entero del dibujo. */
+    public record Layout(double[] xs, List<Side> sides, double trackY, int width, int height, Side labelSide, Side spanSide,
+                         List<PlacedPole> poles, List<Wire> wires, List<SpanText> spans, List<PlacedInsulator> insulators,
+                         List<PlacedStation> stations, double bandY1, double bandY2) {
+    }
+
+    /** Lo que un poste ocupa en una fila de su lado, con su ancho; la clave es la fila, igual para todos los postes del lado. */
+    private record Cell(String key, double width, String text, int font, boolean disconnector) {
+    }
+
+    /** Lo que hay a un lado de la via, de dentro hacia fuera, como distancias a su eje. */
+    private record SideGeometry(Double span, Double label, double pole, List<PoleRow> rows, double block, List<String> slots,
+                                double extent) {
+    }
+
+    /** Una estacion situada, antes de saber en que fila va su nombre. */
+    private record Located(StationZone zone, double x1, double x2, String text, double labelX, double left, double right) {
+    }
+
     private static final String UTF_8 = StandardCharsets.UTF_8.name();
+    private static final String HALO = "stroke:#fff;stroke-width:3px;paint-order:stroke;stroke-linejoin:round";
 
     private SchematicDrawing() {
     }
 
-    /** El ancho del dibujo para ese numero de postes. */
-    public static int width(int profiles) {
-        return Math.max(MIN_WIDTH, 2 * MARGIN + STEP * Math.max(0, profiles - 1));
-    }
-
-    /** La abscisa del poste que ocupa esa posicion en la via. */
-    public static double xOf(int index) {
-        return MARGIN + (double) index * STEP;
-    }
-
-    /** {@code -1} si el poste esta a la izquierda de la via ({@code railPoleDistance} negativo); {@code 1} si no. */
-    public static int armDirection(ProfileNode profile) {
-        BigDecimal distance = number(profile.railPoleDistance());
-        return distance != null && distance.signum() < 0 ? -1 : 1;
+    /** Lo que ocupa un texto de esa letra, en px: la letra es monoespaciada. */
+    public static double textWidth(String text, int font) {
+        return text == null ? 0 : text.codePointCount(0, text.length()) * font * CHAR_EM;
     }
 
     /**
-     * Donde va un aislador de ese KP: entre los dos postes vecinos que lo encierran, a la
-     * distancia proporcional; antes del primero o despues del ultimo, medio paso fuera; sin KP, al
-     * final. Se compara tramo a tramo y vale el primero que lo contiene, asi que una via con dos
-     * tramos y la kilometracion reiniciada (README_API.md §4 del servicio) tambien lo coloca.
+     * El KP de un poste como en el layout, «153+948.6» (km, y los metros con hasta tres decimales); sin KP,
+     * «?»; lo que no es un numero, tal cual. El mismo de {@code formatKp} de mto-frontend.
      */
-    public static double insulatorX(List<ProfileNode> profiles, String kp) {
+    public static String kpLabel(String kp) {
+        return kp == null || kp.isBlank() ? "?" : KpFormat.format(kp);
+    }
+
+    /** El vano hasta el poste siguiente, «(52.5)», o {@code null} si no se sabe. */
+    public static String spanLabel(ProfileNode profile) {
+        BigDecimal value = number(profile.span());
+        return value == null ? null : "(" + value.stripTrailingZeros().toPlainString() + ")";
+    }
+
+    /** Los tipos de las mensulas de un poste, «PT1, PT2»; {@code null} si ninguna dice el suyo. */
+    public static String armsLabel(ProfileNode profile) {
+        String types = profile.cantilevers().stream().map(CantileverArm::type).filter(Objects::nonNull)
+                .filter(type -> !type.isBlank()).collect(Collectors.joining(", "));
+        return types.isEmpty() ? null : types;
+    }
+
+    /** La fila de un seccionador en el bloque: su nombre y, si no es la del poste, la via que maniobra. */
+    public static String disconnectorLabel(DisconnectorMark disconnector) {
+        String name = disconnector.name() == null || disconnector.name().isBlank() ? "Seccionador" : disconnector.name();
+        return join(" · ", name, disconnector.track() == null ? null : "maniobra " + disconnector.track());
+    }
+
+    /**
+     * El lado de la via de un poste: abajo, todos. El maestro no dice a que lado esta cada uno: {@code railPoleDistance}
+     * es el desnivel de la cabeza del carril a la base del soporte, negativo en un tunel (README_API.md §4 bis de
+     * mto-configuration), y repartir por su signo ponia arriba los soportes de tunel. El reparto sabe poner postes a los
+     * dos lados ({@link #layout(TrackSchematicDto, Function)}); arriba quedan los rotulos de los aisladores. Como
+     * {@code sideOf} de mto-frontend.
+     */
+    public static Side sideOf(ProfileNode profile) {
+        return Side.BOTTOM;
+    }
+
+    /**
+     * Lo que se aparta el hilo del eje en una mensula, en px, hacia el poste: el descentramiento va en cm, negativo hacia
+     * el poste (una mensula atirantada) y positivo hacia el otro lado (una empujada).
+     */
+    public static double staggerOffset(CantileverArm arm) {
+        BigDecimal stagger = arm == null ? null : number(arm.stagger());
+        return stagger == null ? 0 : Math.max(-STAGGER_MAX, Math.min(STAGGER_MAX, -stagger.doubleValue() / STAGGER_CM_PER_PX));
+    }
+
+    /** Donde va la mensula {@code k} de {@code n} de un poste, respecto a su eje: en paralelo, centradas. */
+    public static double armOffset(int k, int n) {
+        return (k - (n - 1) / 2.0) * ARM_SPACING;
+    }
+
+    /**
+     * En que vano cae un KP: entre el poste {@code index} y el siguiente, a la distancia proporcional; antes del
+     * primero; o despues del ultimo o sin KP. Se compara tramo a tramo y vale el primero que lo contiene, asi que una
+     * via con dos tramos y la kilometracion reiniciada tambien lo coloca.
+     */
+    public static Slot insulatorSlot(List<ProfileNode> profiles, String kp) {
         BigDecimal value = number(kp);
         if (profiles.isEmpty() || value == null) {
-            return xOf(Math.max(0, profiles.size() - 1)) + STEP / 2.0;
+            return Slot.AFTER;
         }
         for (int i = 0; i + 1 < profiles.size(); i++) {
             BigDecimal from = number(profiles.get(i).kp());
@@ -88,169 +281,567 @@ public final class SchematicDrawing {
                 continue;
             }
             if (value.compareTo(from.min(to)) >= 0 && value.compareTo(from.max(to)) <= 0) {
-                if (from.compareTo(to) == 0) {
-                    return xOf(i) + STEP / 2.0;
-                }
-                double fraction = value.subtract(from).doubleValue() / to.subtract(from).doubleValue();
-                return xOf(i) + fraction * STEP;
+                return Slot.between(i, from.compareTo(to) == 0 ? 0.5
+                        : value.subtract(from).doubleValue() / to.subtract(from).doubleValue());
             }
         }
         BigDecimal first = number(profiles.getFirst().kp());
-        if (first != null && value.compareTo(first) < 0) {
-            return Math.max(MARGIN / 3.0, xOf(0) - STEP / 2.0);
-        }
-        return xOf(profiles.size() - 1) + STEP / 2.0;
+        return first != null && value.compareTo(first) < 0 ? Slot.BEFORE : Slot.AFTER;
     }
 
-    /** Lo que cuelga el hilo de contacto bajo el sustentador, y la flecha del sustentador en mitad del vano. */
-    static final int WIRE_DROP = 14;
-    static final int WIRE_SAG = 5;
+    /** Donde va lo de ese KP, con los postes en {@code xs}: en su vano, o medio paso fuera del primero o del ultimo. */
+    public static double insulatorX(List<ProfileNode> profiles, String kp, double[] xs) {
+        Slot slot = insulatorSlot(profiles, kp);
+        if (slot.before()) {
+            return Math.max(12, xs[0] - STEP / 2.0);
+        }
+        if (slot.after()) {
+            return (xs.length > 0 ? xs[xs.length - 1] : MARGIN) + STEP / 2.0;
+        }
+        return xs[slot.index()] + slot.fraction() * (xs[slot.index() + 1] - xs[slot.index()]);
+    }
+
+    /** Las lineas del rotulo de un aislador: su nombre, como esta instalado, la otra via y su estacion, y sus agujas. */
+    public static List<LabelLine> insulatorLines(InsulatorMark mark, String trackName) {
+        String other = otherTrack(mark, trackName);
+        List<LabelLine> lines = new ArrayList<>();
+        lines.add(new LabelLine(mark.name() == null || mark.name().isBlank() ? "Aislador" : mark.name(), true));
+        addLine(lines, installation(mark.installationType()));
+        addLine(lines, join(" · ", other == null ? null : "↔ " + other, mark.station()));
+        addLine(lines, mark.switches().stream().map(SchematicDrawing::switchLabel).collect(Collectors.joining(", ")));
+        return List.copyOf(lines);
+    }
+
+    /** El nombre de una estacion sobre su banda: «NET · Netanya». */
+    public static String stationLabel(StationZone zone) {
+        return join(" · ", zone.name(), zone.fullName());
+    }
 
     /**
-     * Por donde pasa la catenaria en un poste: por el extremo de su primera mensula, del lado al que sale; un
-     * poste sin mensulas, por su cabeza. Es solo dibujo: la catenaria une los postes en el orden en que llegan.
+     * Los rotulos en una fila, en el orden de sus marcas, cada uno lo mas cerca de la suya sin pisar al de al
+     * lado (de cada uno, la x de su marca y su ancho con el blanco ya sumado), dentro de {@code [from, to]}. Los
+     * que se pisarian se juntan en un grupo, uno detras de otro y centrado en sus marcas, y el grupo se junta con
+     * el anterior si lo pisa. Devuelve el centro de cada rotulo, en el orden recibido.
      */
-    static double wireX(ProfileNode profile, int index) {
-        return profile.cantilevers().isEmpty() ? xOf(index) : xOf(index) + armDirection(profile) * ARM_LENGTH;
-    }
-
-    /** El SVG entero, listo para {@code innerHTML}. */
-    public static String svg(TrackSchematicDto schematic) {
-        List<ProfileNode> profiles = schematic.profiles();
-        int width = width(profiles.size());
-        StringBuilder out = new StringBuilder(2048 + 700 * profiles.size());
-        out.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"").append(width)
-                .append("\" height=\"").append(HEIGHT)
-                .append("\" viewBox=\"0 0 ").append(width).append(' ').append(HEIGHT)
-                .append("\" role=\"img\" aria-label=\"Esquema de la via ").append(esc(schematic.trackName())).append("\">");
-        out.append("<style>"
-                + ".track{stroke:#495057;stroke-width:3}"
-                + ".pole{fill:#ced4da;stroke:#495057;stroke-width:1.5}"
-                + ".base{fill:#adb5bd;stroke:#495057;stroke-width:1.5}"
-                + ".messenger{stroke:#78909c;stroke-width:1.5}"
-                + ".contact{stroke:#546e7a;stroke-width:2}"
-                + ".dropper{stroke:#90a4ae;stroke-width:1}"
-                + ".arm{stroke:#1565c0;stroke-width:2.5;fill:none;stroke-linecap:round}"
-                + ".wire{fill:#1565c0}"
-                + ".code{font:600 12px sans-serif;fill:#263238;text-anchor:middle}"
-                + ".small{font:10px sans-serif;fill:#546e7a;text-anchor:middle}"
-                + ".name{font:600 11px sans-serif;fill:#263238}"
-                + ".kp{font:11px monospace;fill:#37474f;text-anchor:middle}"
-                + ".sect{font:600 10px sans-serif;fill:#2e7d32;text-anchor:middle}"
-                + ".arm-label{font:10px sans-serif;fill:#1565c0}"
-                + ".disc{fill:#f9a825;stroke:#6d4c41;stroke-width:1.5}"
-                + ".disc-label{font:600 10px sans-serif;fill:#6d4c41}"
-                + ".ins{fill:#c62828}"
-                + ".ins-label{font:600 10px sans-serif;fill:#c62828;text-anchor:middle}"
-                + "</style>");
-        int lineStart = MARGIN / 3;
-        // La via: el carril y, debajo, el balasto con sus traviesas, como en el mapa de produccion.
-        out.append("<defs><pattern id=\"schematic-sleepers\" width=\"14\" height=\"7\" patternUnits=\"userSpaceOnUse\">"
-                + "<rect width=\"14\" height=\"7\" fill=\"#dee2e6\"/><rect x=\"4\" width=\"6\" height=\"7\" fill=\"#adb5bd\"/></pattern></defs>");
-        out.append("<rect x=\"").append(lineStart).append("\" y=\"").append(LINE_Y + 2).append("\" width=\"").append(width - 2 * lineStart)
-                .append("\" height=\"7\" fill=\"url(#schematic-sleepers)\"/>");
-        line(out, "track", lineStart, LINE_Y, width - lineStart, LINE_Y);
-        out.append("<text class=\"name\" x=\"").append(lineStart).append("\" y=\"").append(LINE_Y - 8).append("\">")
-                .append(esc(schematic.trackName())).append("</text>");
-        // La catenaria, de poste a poste, como en mto-frontend: el sustentador con su flecha, el hilo de contacto y sus pendolas.
-        out.append("<g data-kind=\"catenary\" fill=\"none\">");
-        for (int i = 0; i + 1 < profiles.size(); i++) {
-            double fromX = wireX(profiles.get(i), i);
-            double toX = wireX(profiles.get(i + 1), i + 1);
-            double y = POLE_TOP + 18;
-            out.append("<path class=\"messenger\" d=\"M").append(fmt(fromX)).append(' ').append(fmt(y)).append(" Q").append(fmt((fromX + toX) / 2))
-                    .append(' ').append(fmt(y + WIRE_SAG * 2)).append(' ').append(fmt(toX)).append(' ').append(fmt(y)).append("\"/>");
-            line(out, "contact", fromX, y + WIRE_DROP, toX, y + WIRE_DROP);
-            for (double fraction : new double[]{0.25, 0.5, 0.75}) {
-                double x = fromX + (toX - fromX) * fraction;
-                line(out, "dropper", x, y + WIRE_SAG * 4 * fraction * (1 - fraction), x, y + WIRE_DROP);
+    public static double[] spreadLabels(double[] marks, double[] widths, double from, double to) {
+        Integer[] order = new Integer[marks.length];
+        for (int i = 0; i < order.length; i++) {
+            order[i] = i;
+        }
+        Arrays.sort(order, Comparator.<Integer>comparingDouble(i -> marks[i]).thenComparingInt(i -> i));
+        List<Group> groups = new ArrayList<>();
+        for (int index : order) {
+            Group group = new Group(new ArrayList<>(List.of(index)), widths[index]);
+            group.start = group.place(marks, widths, from, to);
+            while (!groups.isEmpty() && groups.getLast().start + groups.getLast().width > group.start) {
+                Group previous = groups.removeLast();
+                List<Integer> items = new ArrayList<>(previous.items);
+                items.addAll(group.items);
+                group = new Group(items, previous.width + group.width);
+                group.start = group.place(marks, widths, from, to);
+            }
+            groups.add(group);
+        }
+        double[] centers = new double[marks.length];
+        for (Group group : groups) {
+            double offset = group.start;
+            for (int index : group.items) {
+                centers[index] = offset + widths[index] / 2;
+                offset += widths[index];
             }
         }
-        out.append("</g>");
-        for (int i = 0; i < profiles.size(); i++) {
-            pole(out, profiles.get(i), xOf(i));
+        return centers;
+    }
+
+    /** Unos rotulos que van juntos, uno detras de otro, desde {@code start}. */
+    private static final class Group {
+
+        private final List<Integer> items;
+        private final double width;
+        private double start;
+
+        private Group(List<Integer> items, double width) {
+            this.items = items;
+            this.width = width;
         }
-        for (InsulatorMark mark : schematic.sectionInsulators()) {
-            insulator(out, mark, insulatorX(profiles, mark.kp()), schematic.trackName());
+
+        /** Donde empieza: centrado en sus marcas, sin salirse de {@code [from, to]}. */
+        private double place(double[] marks, double[] widths, double from, double to) {
+            double offset = 0;
+            double ideal = 0;
+            for (int index : items) {
+                ideal += marks[index] - (offset + widths[index] / 2);
+                offset += widths[index];
+            }
+            ideal /= items.size();
+            return Math.min(Math.max(ideal, from), Math.max(from, to - width));
+        }
+    }
+
+    /**
+     * Lo que un poste ocupa en cada fila de su lado, con su ancho: su cuadrado (y sus mensulas), cada seccionador y
+     * cada fila de su bloque.
+     */
+    private static List<Cell> cellsOf(ProfileNode profile, List<PoleRow> rows) {
+        List<Cell> cells = new ArrayList<>();
+        cells.add(new Cell("pole", Math.max(2 * POLE_HALF, -2 * armOffset(0, profile.cantilevers().size()) + 6), null, 0, false));
+        for (int k = 0; k < profile.disconnectors().size(); k++) {
+            cells.add(new Cell("switch-" + k, 2 * DISCONNECTOR_HALF, null, 0, false));
+        }
+        for (PoleRow row : rows) {
+            String text = row.text().apply(profile);
+            if (text != null && !text.isBlank()) {
+                cells.add(new Cell(row.key(), textWidth(text, row.font()), text, row.font(), false));
+            }
+        }
+        for (int k = 0; k < profile.disconnectors().size(); k++) {
+            String text = disconnectorLabel(profile.disconnectors().get(k));
+            cells.add(new Cell("disconnector-" + k, textWidth(text, DISCONNECTOR_FONT), text, DISCONNECTOR_FONT, true));
+        }
+        return cells;
+    }
+
+    /** Lo que hay a ese lado de la via, de dentro hacia fuera. */
+    private static SideGeometry sideGeometry(Side side, List<ProfileNode> here, boolean spans, boolean labels, int labelLines) {
+        double distance = CORE;
+        Double span = spans ? distance + 2 : null;
+        if (spans) {
+            distance += 2 + LINE;
+        }
+        Double label = labels ? distance + 8 : null;
+        if (labels) {
+            distance += 8 + labelLines * LINE + 4;
+        }
+        double pole = distance + 4 + POLE_HALF;
+        int switches = here.stream().mapToInt(profile -> profile.disconnectors().size()).max().orElse(0);
+        List<PoleRow> rows = POLE_ROWS.stream().filter(row -> here.stream().anyMatch(profile -> {
+            String text = row.text().apply(profile);
+            return text != null && !text.isBlank();
+        })).toList();
+        double block = pole + POLE_HALF + 4 + (switches > 0 ? switches * DISCONNECTOR_STEP + 2 : 0);
+        List<String> slots = new ArrayList<>(rows.stream().map(PoleRow::key).toList());
+        for (int k = 0; k < switches; k++) {
+            slots.add("disconnector-" + k);
+        }
+        double extent = here.isEmpty() ? distance + 4 : block + slots.size() * LINE + 4;
+        return new SideGeometry(span, label, pole, rows, block, List.copyOf(slots), extent);
+    }
+
+    /**
+     * El reparto entero del dibujo: la x de cada poste y su lado, la altura de la via, el ancho y el alto, y de cada
+     * cosa donde va: los postes con sus mensulas, sus seccionadores y las filas de su bloque, el hilo, los vanos, los
+     * aisladores con su rotulo y su linea de llamada, y las estaciones con su banda y su nombre.
+     */
+    public static Layout layout(TrackSchematicDto schematic) {
+        return layout(schematic, SchematicDrawing::sideOf);
+    }
+
+    /**
+     * El reparto, con el lado de cada poste que diga {@code sideOf}: {@link #sideOf}, abajo todos, mientras el maestro
+     * no lo diga.
+     */
+    public static Layout layout(TrackSchematicDto schematic, Function<ProfileNode, Side> sideOf) {
+        List<ProfileNode> profiles = schematic.profiles();
+        List<InsulatorMark> insulators = schematic.sectionInsulators();
+        List<Side> sides = profiles.stream().map(sideOf).toList();
+        long top = sides.stream().filter(side -> side == Side.TOP).count();
+        long bottom = sides.size() - top;
+        // Los rotulos de los aisladores, del lado con menos postes; los vanos, del otro.
+        Side labelSide = insulators.isEmpty() ? null : top <= bottom ? Side.TOP : Side.BOTTOM;
+        Side spanSide = labelSide != null ? labelSide.opposite() : top > bottom ? Side.TOP : Side.BOTTOM;
+        boolean hasSpans = profiles.stream().limit(Math.max(0, profiles.size() - 1)).anyMatch(profile -> spanLabel(profile) != null);
+        List<List<LabelLine>> lines = insulators.stream().map(mark -> insulatorLines(mark, schematic.trackName())).toList();
+        int labelLines = lines.stream().mapToInt(List::size).max().orElse(0);
+        double[] labelWidths = lines.stream()
+                .mapToDouble(rows -> rows.stream().mapToDouble(line -> textWidth(line.text(), LABEL_FONT)).max().orElse(0) + GAP)
+                .toArray();
+
+        Map<Side, SideGeometry> geometry = new EnumMap<>(Side.class);
+        for (Side side : Side.values()) {
+            List<ProfileNode> here = new ArrayList<>();
+            for (int i = 0; i < profiles.size(); i++) {
+                if (sides.get(i) == side) {
+                    here.add(profiles.get(i));
+                }
+            }
+            geometry.put(side, sideGeometry(side, here, hasSpans && spanSide == side, labelSide == side, labelLines));
+        }
+
+        // Las estaciones que se pueden situar: su nombre va arriba, en filas que se reparten despues.
+        List<StationZone> zones = schematic.stationZones().stream()
+                .filter(zone -> number(zone.fromKp()) != null && number(zone.toKp()) != null).toList();
+
+        // Donde va cada poste: el paso de siempre, o lo que piden su vano, los rotulos de los aisladores de su vano y,
+        // fila a fila, lo que ya hay en su lado.
+        List<Slot> slots = insulators.stream().map(mark -> insulatorSlot(profiles, mark.kp())).toList();
+        double[] inSpan = new double[Math.max(0, profiles.size() - 1)];
+        double before = 0;
+        double after = 0;
+        for (int k = 0; k < slots.size(); k++) {
+            Slot slot = slots.get(k);
+            if (slot.before()) {
+                before += labelWidths[k];
+            } else if (slot.after()) {
+                after += labelWidths[k];
+            } else {
+                inSpan[slot.index()] += labelWidths[k];
+            }
+        }
+        List<List<Cell>> cells = new ArrayList<>();
+        for (int i = 0; i < profiles.size(); i++) {
+            cells.add(cellsOf(profiles.get(i), geometry.get(sides.get(i)).rows()));
+        }
+        Map<Side, Map<String, Double>> reach = new EnumMap<>(Side.class);
+        reach.put(Side.TOP, new HashMap<>());
+        reach.put(Side.BOTTOM, new HashMap<>());
+        double[] xs = new double[profiles.size()];
+        for (int i = 0; i < profiles.size(); i++) {
+            double x;
+            if (i == 0) {
+                x = Math.max(MARGIN, before > 0 ? 4 + before + LABEL_MARGIN : 0);
+                for (Cell cell : cells.get(i)) {
+                    x = Math.max(x, cell.width() / 2 + GAP);
+                }
+            } else {
+                double previous = xs[i - 1];
+                String span = spanLabel(profiles.get(i - 1));
+                x = previous + STEP;
+                if (span != null) {
+                    x = Math.max(x, previous + textWidth(span, SPAN_FONT) + 2 * GAP + 10);
+                }
+                if (inSpan[i - 1] > 0) {
+                    x = Math.max(x, previous + inSpan[i - 1] + 2 * LABEL_MARGIN);
+                }
+            }
+            Map<String, Double> row = reach.get(sides.get(i));
+            for (Cell cell : cells.get(i)) {
+                Double right = row.get(cell.key());
+                if (right != null) {
+                    x = Math.max(x, right + GAP + cell.width() / 2);
+                }
+            }
+            for (Cell cell : cells.get(i)) {
+                row.put(cell.key(), x + cell.width() / 2);
+            }
+            xs[i] = x;
+        }
+        double lastX = xs.length > 0 ? xs[xs.length - 1] : 0;
+        double widest = Math.max(MIN_WIDTH, Math.max(lastX + MARGIN, after > 0 ? lastX + LABEL_MARGIN + after + 4 : 0));
+        for (Map<String, Double> row : reach.values()) {
+            for (double right : row.values()) {
+                widest = Math.max(widest, right + GAP);
+            }
+        }
+        for (StationZone zone : zones) {
+            widest = Math.max(widest, textWidth(stationLabel(zone), STATION_FONT) + 8);
+        }
+        int width = (int) Math.ceil(widest);
+
+        // Las estaciones: su banda de un KP a otro y su nombre arriba, en la primera fila en la que no pisa a nadie.
+        List<Located> located = new ArrayList<>();
+        for (StationZone zone : zones) {
+            double x1 = Math.min(width - 8, Math.max(8, insulatorX(profiles, zone.fromKp(), xs)));
+            double x2 = Math.min(width - 8, Math.max(8, insulatorX(profiles, zone.toKp(), xs)));
+            if (x2 < x1) {
+                double swap = x1;
+                x1 = x2;
+                x2 = swap;
+            }
+            if (x2 - x1 < 2 * ZONE_HALF) {
+                double middle = (x1 + x2) / 2;
+                x1 = Math.max(4, middle - ZONE_HALF);
+                x2 = Math.min(width - 4, middle + ZONE_HALF);
+            }
+            String text = stationLabel(zone);
+            double half = textWidth(text, STATION_FONT) / 2;
+            double labelX = Math.min(width - 4 - half, Math.max(4 + half, (x1 + x2) / 2));
+            located.add(new Located(zone, x1, x2, text, labelX, Math.min(x1, labelX - half), Math.max(x2, labelX + half)));
+        }
+        located.sort(Comparator.comparingDouble(Located::left));
+        List<Double> lanes = new ArrayList<>();
+        List<PlacedStation> stations = new ArrayList<>();
+        for (Located station : located) {
+            int lane = -1;
+            for (int l = 0; l < lanes.size(); l++) {
+                if (lanes.get(l) + GAP <= station.left()) {
+                    lane = l;
+                    break;
+                }
+            }
+            if (lane < 0) {
+                lane = lanes.size();
+                lanes.add(0.0);
+            }
+            lanes.set(lane, station.right());
+            stations.add(new PlacedStation(station.zone(), station.x1(), station.x2(), station.text(), station.labelX(), lane,
+                    TOP + lane * LANE + 10, TOP + lane * LANE + 17));
+        }
+
+        double trackY = TOP + lanes.size() * LANE + geometry.get(Side.TOP).extent();
+        int height = (int) Math.ceil(trackY + geometry.get(Side.BOTTOM).extent() + 6);
+
+        List<PlacedPole> poles = new ArrayList<>();
+        for (int i = 0; i < profiles.size(); i++) {
+            ProfileNode profile = profiles.get(i);
+            Side side = sides.get(i);
+            SideGeometry where = geometry.get(side);
+            double x = xs[i];
+            int n = profile.cantilevers().size();
+            List<PlacedArm> arms = new ArrayList<>();
+            for (int k = 0; k < n; k++) {
+                CantileverArm arm = profile.cantilevers().get(k);
+                // La mensula sale del cuadrado hacia la via y acaba en el hilo.
+                arms.add(new PlacedArm(arm, x + armOffset(k, n), at(side, trackY, where.pole() - POLE_HALF),
+                        at(side, trackY, staggerOffset(arm))));
+            }
+            List<PlacedDisconnector> disconnectors = new ArrayList<>();
+            for (int k = 0; k < profile.disconnectors().size(); k++) {
+                disconnectors.add(new PlacedDisconnector(profile.disconnectors().get(k), at(side, trackY,
+                        where.pole() + POLE_HALF + 4 + k * DISCONNECTOR_STEP + DISCONNECTOR_STEP / 2.0)));
+            }
+            List<RowText> rows = cells.get(i).stream().filter(cell -> cell.text() != null)
+                    .map(cell -> new RowText(cell.disconnector() ? "disconnector" : cell.key(), cell.text(), cell.font(),
+                            baseline(side, trackY, where.block() + where.slots().indexOf(cell.key()) * LINE)))
+                    .toList();
+            poles.add(new PlacedPole(profile, x, side, at(side, trackY, where.pole()), List.copyOf(arms),
+                    List.copyOf(disconnectors), rows));
+        }
+
+        // El hilo de contacto: por la primera mensula de cada poste que la tiene; las demas, de poste a poste si los
+        // dos las llevan, como en un solape.
+        List<Wire> wires = new ArrayList<>();
+        List<double[]> main = poles.stream().filter(pole -> !pole.arms().isEmpty())
+                .map(pole -> new double[]{pole.arms().getFirst().x(), pole.arms().getFirst().wireY()}).toList();
+        if (main.size() > 1) {
+            wires.add(new Wire(main, true));
+        }
+        for (int i = 0; i + 1 < poles.size(); i++) {
+            List<PlacedArm> here = poles.get(i).arms();
+            List<PlacedArm> next = poles.get(i + 1).arms();
+            for (int k = 1; k < Math.min(here.size(), next.size()); k++) {
+                wires.add(new Wire(List.of(new double[]{here.get(k).x(), here.get(k).wireY()},
+                        new double[]{next.get(k).x(), next.get(k).wireY()}), false));
+            }
+        }
+
+        List<SpanText> spans = new ArrayList<>();
+        for (int i = 0; i + 1 < profiles.size(); i++) {
+            String text = spanLabel(profiles.get(i));
+            if (text != null) {
+                spans.add(new SpanText(text, (xs[i] + xs[i + 1]) / 2, baseline(spanSide, trackY, geometry.get(spanSide).span())));
+            }
+        }
+
+        // Los aisladores: su marca en su KP y su rotulo en su vano, del lado de los rotulos.
+        double[] marks = insulators.stream().mapToDouble(mark -> insulatorX(profiles, mark.kp(), xs)).toArray();
+        double[] centers = new double[insulators.size()];
+        Map<String, List<Integer>> groups = new LinkedHashMap<>();
+        for (int k = 0; k < slots.size(); k++) {
+            Slot slot = slots.get(k);
+            String key = slot.before() ? "before" : slot.after() ? "after" : String.valueOf(slot.index());
+            groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(k);
+        }
+        for (Map.Entry<String, List<Integer>> group : groups.entrySet()) {
+            String key = group.getKey();
+            List<Integer> members = group.getValue();
+            double from;
+            double to;
+            if ("before".equals(key)) {
+                from = 4;
+                to = xs.length > 0 ? xs[0] - LABEL_MARGIN : width - 4;
+            } else if ("after".equals(key)) {
+                from = lastX + LABEL_MARGIN;
+                to = width - 4;
+            } else {
+                int index = Integer.parseInt(key);
+                from = xs[index] + LABEL_MARGIN;
+                to = xs[index + 1] - LABEL_MARGIN;
+            }
+            double[] placed = spreadLabels(members.stream().mapToDouble(k -> marks[k]).toArray(),
+                    members.stream().mapToDouble(k -> labelWidths[k]).toArray(), from, to);
+            for (int j = 0; j < members.size(); j++) {
+                centers[members.get(j)] = placed[j];
+            }
+        }
+        double labelStart = labelSide == null ? 0 : geometry.get(labelSide).label();
+        List<PlacedInsulator> placedInsulators = new ArrayList<>();
+        for (int k = 0; k < insulators.size(); k++) {
+            List<PlacedLine> placedLines = new ArrayList<>();
+            for (int j = 0; j < lines.get(k).size(); j++) {
+                LabelLine line = lines.get(k).get(j);
+                placedLines.add(new PlacedLine(line.text(), line.name(), baseline(labelSide, trackY, labelStart + j * LINE)));
+            }
+            double[] leader = {marks[k], at(labelSide, trackY, INSULATOR_HALF + 1), centers[k], at(labelSide, trackY, labelStart - 1)};
+            placedInsulators.add(new PlacedInsulator(insulators.get(k), marks[k], centers[k], leader, List.copyOf(placedLines)));
+        }
+
+        return new Layout(xs, sides, trackY, width, height, labelSide, spanSide, List.copyOf(poles), List.copyOf(wires),
+                List.copyOf(spans), List.copyOf(placedInsulators), List.copyOf(stations), trackY - CORE + 2, trackY + CORE - 2);
+    }
+
+    /** La altura de lo que esta a esa distancia del eje de la via, de ese lado. */
+    private static double at(Side side, double trackY, double distance) {
+        return side == Side.TOP ? trackY - distance : trackY + distance;
+    }
+
+    /** La linea base de un texto en la fila que empieza a esa distancia del eje. */
+    private static double baseline(Side side, double trackY, double distance) {
+        return side == Side.TOP ? trackY - distance - 3 : trackY + distance + 10;
+    }
+
+    /** El SVG entero a su tamano real, listo para {@code innerHTML}. */
+    public static String svg(TrackSchematicDto schematic) {
+        return svg(schematic, 1);
+    }
+
+    /**
+     * El SVG entero, a esa escala ({@link #ZOOMS}) o ajustado al ancho de su caja ({@link #FIT}): el dibujo es el mismo
+     * ({@code viewBox}), solo cambia lo que mide en pantalla.
+     */
+    public static String svg(TrackSchematicDto schematic, double zoom) {
+        Layout layout = layout(schematic);
+        int width = layout.width();
+        int height = layout.height();
+        double trackY = layout.trackY();
+        StringBuilder out = new StringBuilder(4096 + 1600 * schematic.profiles().size());
+        out.append("<svg xmlns=\"http://www.w3.org/2000/svg\"");
+        if (zoom == FIT) {
+            out.append(" width=\"100%\" style=\"display:block;height:auto\"");
+        } else {
+            out.append(" width=\"").append(Math.round(width * zoom)).append("\" height=\"").append(Math.round(height * zoom)).append('"');
+        }
+        out.append(" viewBox=\"0 0 ").append(width).append(' ').append(height).append("\" data-width=\"").append(width)
+                .append("\" role=\"img\" aria-label=\"Esquema de la via ").append(esc(schematic.trackName())).append("\">");
+        String font = "font-family:" + Brand.FONT_FAMILY + ";" + HALO;
+        out.append("<style>"
+                + ".rail{stroke:#495057;stroke-width:1.5}"
+                + ".band{fill:#fce4ec;stroke:#f48fb1;stroke-width:1;stroke-dasharray:4 3}"
+                + ".bracket{stroke:#ad1457;stroke-width:1.5;fill:none}"
+                + ".wire{stroke:#1565c0;stroke-width:1.8;fill:none;stroke-linejoin:round}"
+                + ".wire-other{stroke:#1565c0;stroke-width:1.4;fill:none;stroke-dasharray:5 3}"
+                + ".arm{stroke:#1565c0;stroke-width:1.5}"
+                + ".arm-tip{fill:#fff;stroke:#1565c0;stroke-width:1.5}"
+                + ".foundation{fill:#eceff1;stroke:#546e7a;stroke-width:1.5}"
+                + ".mast{fill:#37474f}"
+                + ".switch{stroke:#6d4c41;stroke-width:1.6;stroke-linecap:round}"
+                + ".pivot{fill:#f9a825;stroke:#6d4c41;stroke-width:1.2}"
+                + "text{" + font + "}"
+                + ".name{font-weight:600;fill:#263238}"
+                + ".station{font-weight:600;fill:#ad1457}"
+                + ".row-code{font-weight:600;fill:#263238}"
+                + ".row-kp{fill:#37474f}"
+                + ".row-poleType{fill:#546e7a}"
+                + ".row-arms{fill:#1565c0}"
+                + ".row-sectionings{font-weight:600;fill:#2e7d32}"
+                + ".row-status{fill:#78909c}"
+                + ".row-disconnector{font-weight:600;fill:#6d4c41}"
+                + ".small{fill:#546e7a}"
+                + ".span{fill:#1e88e5}"
+                + ".ins{fill:#c62828}"
+                + ".leader{stroke:#c62828;stroke-width:1;stroke-dasharray:3 2;opacity:0.7}"
+                + ".ins-label{font-weight:600;fill:#c62828}"
+                + "</style>");
+        // Las traviesas, entre carril y carril.
+        out.append("<defs><pattern id=\"schematic-sleepers\" width=\"8\" height=\"").append(2 * RAIL + 6)
+                .append("\" patternUnits=\"userSpaceOnUse\"><rect x=\"2\" width=\"3\" height=\"").append(2 * RAIL + 6)
+                .append("\" fill=\"#ced4da\"/></pattern></defs>");
+        if (schematic.trackName() != null) {
+            text(out, "name", null, 8, TITLE_Y, 11, "start", schematic.trackName());
+        }
+        for (PlacedStation station : layout.stations()) {
+            station(out, station, layout);
+        }
+        out.append("<g data-kind=\"track\"><rect x=\"8\" y=\"").append(fmt(trackY - RAIL - 3)).append("\" width=\"").append(width - 16)
+                .append("\" height=\"").append(2 * RAIL + 6).append("\" fill=\"url(#schematic-sleepers)\"/>");
+        line(out, "rail", null, 8, trackY - RAIL, width - 8, trackY - RAIL);
+        line(out, "rail", null, 8, trackY + RAIL, width - 8, trackY + RAIL);
+        out.append("</g>");
+        for (Wire wire : layout.wires()) {
+            out.append("<polyline class=\"").append(wire.main() ? "wire" : "wire-other").append("\" data-kind=\"wire\" points=\"")
+                    .append(wire.points().stream().map(point -> fmt(point[0]) + "," + fmt(point[1])).collect(Collectors.joining(" ")))
+                    .append("\"/>");
+        }
+        for (SpanText span : layout.spans()) {
+            text(out, "span", "data-kind=\"span\"", span.x(), span.y(), SPAN_FONT, "middle", span.text());
+        }
+        for (PlacedPole pole : layout.poles()) {
+            pole(out, pole);
+        }
+        for (PlacedInsulator placed : layout.insulators()) {
+            insulator(out, placed, trackY);
         }
         out.append("</svg>");
         return out.toString();
     }
 
-    private static void pole(StringBuilder out, ProfileNode profile, double x) {
-        out.append("<g id=\"pole-").append(profile.id()).append("\"><title>").append(esc(poleTitle(profile))).append("</title>");
-        // El poste, como en el mapa de produccion: su macizo a ras de via y su mastil encima.
-        out.append("<rect class=\"base\" x=\"").append(fmt(x - 10)).append("\" y=\"").append(LINE_Y - 2).append("\" width=\"20\" height=\"13\" rx=\"2\"/>");
-        out.append("<rect class=\"pole\" x=\"").append(fmt(x - 3)).append("\" y=\"").append(POLE_TOP).append("\" width=\"6\" height=\"")
-                .append(LINE_Y - POLE_TOP - 2).append("\" rx=\"1\"/>");
+    /** Una estacion: su banda sobre la via, de un KP a otro, y su nombre arriba, con su llave. */
+    private static void station(StringBuilder out, PlacedStation station, Layout layout) {
+        double x1 = station.x1();
+        double x2 = station.x2();
+        double y = station.bracketY();
+        out.append("<g data-kind=\"station\"><title>").append(esc(stationTitle(station.zone()))).append("</title>");
+        out.append("<rect class=\"band\" x=\"").append(fmt(x1)).append("\" y=\"").append(fmt(layout.bandY1())).append("\" width=\"")
+                .append(fmt(x2 - x1)).append("\" height=\"").append(fmt(layout.bandY2() - layout.bandY1())).append("\"/>");
+        out.append("<path class=\"bracket\" d=\"M").append(fmt(x1)).append(' ').append(fmt(y + 6)).append(" L").append(fmt(x1)).append(' ')
+                .append(fmt(y)).append(" L").append(fmt(x2)).append(' ').append(fmt(y)).append(" L").append(fmt(x2)).append(' ')
+                .append(fmt(y + 6)).append("\"/>");
+        text(out, "station", null, station.labelX(), station.labelY(), STATION_FONT, "middle", station.text());
+        out.append("</g>");
+    }
 
-        int direction = armDirection(profile);
-        List<CantileverArm> arms = profile.cantilevers();
-        for (int k = 0; k < arms.size(); k++) {
-            CantileverArm arm = arms.get(k);
-            double y = POLE_TOP + 8 + k * 16.0;
-            double tip = x + direction * ARM_LENGTH;
+    private static void pole(StringBuilder out, PlacedPole pole) {
+        ProfileNode profile = pole.profile();
+        double x = pole.x();
+        double poleY = pole.poleY();
+        out.append("<g id=\"pole-").append(profile.id()).append("\" data-side=\"").append(pole.side().key()).append("\"><title>")
+                .append(esc(poleTitle(profile))).append("</title>");
+        for (PlacedArm placed : pole.arms()) {
+            CantileverArm arm = placed.arm();
             out.append("<g id=\"arm-").append(arm.id()).append("\"><title>").append(esc(armTitle(arm))).append("</title>");
-            out.append("<path class=\"arm\" d=\"M").append(fmt(x)).append(' ').append(fmt(y))
-                    .append(" L").append(fmt(tip)).append(' ').append(fmt(y + 10)).append("\"/>");
-            out.append("<circle class=\"wire\" cx=\"").append(fmt(tip)).append("\" cy=\"").append(fmt(y + 10)).append("\" r=\"2.5\"/>");
-            if (arm.type() != null) {
-                text(out, "arm-label", tip + direction * 4, y + 13, direction < 0 ? "end" : "start", arm.type());
-            }
-            out.append("</g>");
+            line(out, "arm", null, placed.x(), placed.fromY(), placed.x(), placed.wireY());
+            out.append("<circle class=\"arm-tip\" cx=\"").append(fmt(placed.x())).append("\" cy=\"").append(fmt(placed.wireY()))
+                    .append("\" r=\"2.5\"/></g>");
         }
-
-        text(out, "code", x, POLE_TOP - 26, null, profile.code());
-        String under = join(" · ", profile.poleType(), profile.profileStatus());
-        if (!under.isEmpty()) {
-            text(out, "small", x, POLE_TOP - 12, null, under);
+        // El poste: su macizo y, dentro, el mastil.
+        out.append("<rect class=\"foundation\" x=\"").append(fmt(x - POLE_HALF)).append("\" y=\"").append(fmt(poleY - POLE_HALF))
+                .append("\" width=\"").append(2 * POLE_HALF).append("\" height=\"").append(2 * POLE_HALF).append("\"/>");
+        out.append("<rect class=\"mast\" x=\"").append(fmt(x - 3)).append("\" y=\"").append(fmt(poleY - 3)).append("\" width=\"6\" height=\"6\"/>");
+        for (PlacedDisconnector placed : pole.disconnectors()) {
+            disconnector(out, placed.disconnector(), x, placed.y());
         }
-        text(out, "kp", x, LINE_Y + 22, null, "KP " + (profile.kp() == null ? "?" : profile.kp()));
-        if (!profile.sectionings().isEmpty()) {
-            text(out, "sect", x, LINE_Y + 38, null, String.join(", ", profile.sectionings()));
-        }
-
-        List<DisconnectorMark> disconnectors = profile.disconnectors();
-        for (int k = 0; k < disconnectors.size(); k++) {
-            disconnector(out, disconnectors.get(k), x - direction * 16, disconnectorY(k), direction);
+        // Su bloque, hacia fuera: cada dato en su fila, alineada con la de los demas postes de su lado.
+        for (RowText row : pole.rows()) {
+            text(out, "row-" + row.key(), "data-row=\"" + row.key() + "\"", x, row.y(), row.font(), "middle", row.text());
         }
         out.append("</g>");
     }
 
-    /** La altura del rombo del seccionador que ocupa esa posicion en su poste: el primero abajo. */
-    public static double disconnectorY(int index) {
-        return DISCONNECTOR_Y - (double) index * DISCONNECTOR_STEP;
-    }
-
-    private static void disconnector(StringBuilder out, DisconnectorMark disconnector, double cx, double cy, int direction) {
+    /** Un seccionador, como en la leyenda del layout: un interruptor con su cuchilla abierta. */
+    private static void disconnector(StringBuilder out, DisconnectorMark disconnector, double x, double y) {
         out.append("<g id=\"disconnector-").append(disconnector.id()).append("\"><title>")
                 .append(esc(disconnectorTitle(disconnector))).append("</title>");
-        out.append("<path class=\"disc\" d=\"M").append(fmt(cx)).append(' ').append(fmt(cy - 8))
-                .append(" L").append(fmt(cx + 8)).append(' ').append(fmt(cy))
-                .append(" L").append(fmt(cx)).append(' ').append(fmt(cy + 8))
-                .append(" L").append(fmt(cx - 8)).append(' ').append(fmt(cy)).append(" Z\"/>");
-        text(out, "disc-label", cx - direction * 12, cy + 4, direction < 0 ? "start" : "end", disconnector.name());
-        String detail = join(" · ", disconnector.station(),
-                disconnector.track() == null ? null : "maniobra " + disconnector.track());
-        if (!detail.isEmpty()) {
-            text(out, "small", cx - direction * 12, cy + 16, direction < 0 ? "start" : "end", detail);
-        }
+        line(out, "switch", null, x - 12, y, x - 6, y);
+        line(out, "switch", null, x - 5, y, x + 6, y - 6);
+        line(out, "switch", null, x + 7, y - 4, x + 7, y + 2);
+        line(out, "switch", null, x + 7, y, x + 12, y);
+        out.append("<circle class=\"pivot\" cx=\"").append(fmt(x - 5)).append("\" cy=\"").append(fmt(y)).append("\" r=\"2.2\"/>");
         out.append("</g>");
     }
 
-    private static void insulator(StringBuilder out, InsulatorMark mark, double x, String trackName) {
+    /** Un aislador: la doble barra que corta la via en su KP y su rotulo al otro lado, unido a la marca por una linea de llamada. */
+    private static void insulator(StringBuilder out, PlacedInsulator placed, double trackY) {
+        InsulatorMark mark = placed.mark();
+        double x = placed.x();
         out.append("<g id=\"insulator-").append(mark.id()).append("\"><title>").append(esc(insulatorTitle(mark))).append("</title>");
-        out.append("<rect class=\"ins\" x=\"").append(fmt(x - 5)).append("\" y=\"").append(LINE_Y - 9)
-                .append("\" width=\"10\" height=\"18\" rx=\"2\"/>");
-        text(out, "ins-label", x, LINE_Y + 58, null, mark.name());
-        String other = otherTrack(mark, trackName);
-        String detail = join(" · ", installation(mark.installationType()), other == null ? null : "↔ " + other, mark.station());
-        if (!detail.isEmpty()) {
-            text(out, "small", x, LINE_Y + 72, null, detail);
-        }
-        if (!mark.switches().isEmpty()) {
-            text(out, "small", x, LINE_Y + 86, null, mark.switches().stream().map(SchematicDrawing::switchLabel)
-                    .collect(Collectors.joining(", ")));
+        out.append("<rect fill=\"#fff\" x=\"").append(fmt(x - 6)).append("\" y=\"").append(fmt(trackY - 5)).append("\" width=\"12\" height=\"10\"/>");
+        out.append("<rect class=\"ins\" x=\"").append(fmt(x - 5)).append("\" y=\"").append(fmt(trackY - INSULATOR_HALF))
+                .append("\" width=\"3\" height=\"").append(2 * INSULATOR_HALF).append("\"/>");
+        out.append("<rect class=\"ins\" x=\"").append(fmt(x + 2)).append("\" y=\"").append(fmt(trackY - INSULATOR_HALF))
+                .append("\" width=\"3\" height=\"").append(2 * INSULATOR_HALF).append("\"/>");
+        double[] leader = placed.leader();
+        line(out, "leader", "data-kind=\"leader\"", leader[0], leader[1], leader[2], leader[3]);
+        for (PlacedLine labelLine : placed.lines()) {
+            text(out, labelLine.name() ? "ins-label" : "small", null, placed.labelX(), labelLine.y(), LABEL_FONT, "middle", labelLine.text());
         }
         out.append("</g>");
     }
@@ -266,7 +857,7 @@ public final class SchematicDrawing {
         addIf(parts, "poste ", profile.poleType());
         addIf(parts, "apoyo ", profile.supportType());
         addIf(parts, "estado ", profile.profileStatus());
-        addIf(parts, "distancia carril-poste ", profile.railPoleDistance());
+        addIf(parts, "desnivel carril-base ", profile.railPoleDistance(), " mm");
         if (!profile.sectionings().isEmpty()) {
             parts.add("seccionamiento " + String.join(", ", profile.sectionings()));
         }
@@ -276,9 +867,9 @@ public final class SchematicDrawing {
     static String armTitle(CantileverArm arm) {
         List<String> parts = new ArrayList<>();
         parts.add(arm.type() == null ? "Mensula" : "Mensula " + arm.type());
-        addIf(parts, "descentramiento ", arm.stagger());
-        addIf(parts, "altura hilo ", arm.cwHeight());
-        addIf(parts, "altura catenaria ", arm.catenaryHeight());
+        addIf(parts, "descentramiento ", arm.stagger(), " cm");
+        addIf(parts, "altura hilo ", arm.cwHeight(), " m");
+        addIf(parts, "altura del sistema ", arm.catenaryHeight(), " m");
         if (arm.steadyArmType() != null || arm.steadyArmLength() != null) {
             parts.add(join(" ", "brazo", arm.steadyArmType(), arm.steadyArmLength() == null ? null : arm.steadyArmLength() + " mm"));
         }
@@ -319,6 +910,11 @@ public final class SchematicDrawing {
         return String.join(" · ", parts);
     }
 
+    /** «Estacion NET · Netanya · KP 65.411 a 65.590». */
+    static String stationTitle(StationZone zone) {
+        return "Estacion " + stationLabel(zone) + " · KP " + zone.fromKp() + " a " + zone.toKp();
+    }
+
     static String installation(String installationType) {
         if (installationType == null) {
             return null;
@@ -341,33 +937,53 @@ public final class SchematicDrawing {
         return null;
     }
 
-    private static String switchLabel(SwitchMark aguja) {
+    /** «W31 1:9». */
+    static String switchLabel(SwitchMark aguja) {
         String code = aguja.code() == null ? "aguja" : aguja.code();
         return aguja.turnoutDenominator() == null ? code : code + " 1:" + aguja.turnoutDenominator();
     }
 
+    private static void addLine(List<LabelLine> lines, String text) {
+        if (text != null && !text.isBlank()) {
+            lines.add(new LabelLine(text, false));
+        }
+    }
+
     private static void addIf(List<String> parts, String prefix, String value) {
+        addIf(parts, prefix, value, "");
+    }
+
+    private static void addIf(List<String> parts, String prefix, String value, String unit) {
         if (value != null && !value.isBlank()) {
-            parts.add(prefix + value);
+            parts.add(prefix + value + unit);
         }
     }
 
     private static String join(String separator, String... values) {
-        return java.util.Arrays.stream(values).filter(Objects::nonNull).filter(v -> !v.isBlank())
+        return Arrays.stream(values).filter(Objects::nonNull).filter(v -> !v.isBlank())
                 .collect(Collectors.joining(separator));
     }
 
-    private static void line(StringBuilder out, String cls, double x1, double y1, double x2, double y2) {
-        out.append("<line class=\"").append(cls).append("\" x1=\"").append(fmt(x1)).append("\" y1=\"").append(fmt(y1))
+    private static void line(StringBuilder out, String cls, String attributes, double x1, double y1, double x2, double y2) {
+        out.append("<line class=\"").append(cls).append('"');
+        if (attributes != null) {
+            out.append(' ').append(attributes);
+        }
+        out.append(" x1=\"").append(fmt(x1)).append("\" y1=\"").append(fmt(y1))
                 .append("\" x2=\"").append(fmt(x2)).append("\" y2=\"").append(fmt(y2)).append("\"/>");
     }
 
-    private static void text(StringBuilder out, String cls, double x, double y, String anchor, String content) {
-        out.append("<text class=\"").append(cls).append("\" x=\"").append(fmt(x)).append("\" y=\"").append(fmt(y)).append('"');
-        if (anchor != null) {
-            out.append(" text-anchor=\"").append(anchor).append('"');
+    /**
+     * Un texto con su tamano y su anclaje como atributos, no en la hoja de estilo: asi se sabe lo que ocupa
+     * leyendo el propio SVG.
+     */
+    private static void text(StringBuilder out, String cls, String attributes, double x, double y, int font, String anchor, String content) {
+        out.append("<text class=\"").append(cls).append('"');
+        if (attributes != null) {
+            out.append(' ').append(attributes);
         }
-        out.append('>').append(esc(content)).append("</text>");
+        out.append(" x=\"").append(fmt(x)).append("\" y=\"").append(fmt(y)).append("\" font-size=\"").append(font)
+                .append("\" text-anchor=\"").append(anchor).append("\">").append(esc(content)).append("</text>");
     }
 
     private static String fmt(double value) {

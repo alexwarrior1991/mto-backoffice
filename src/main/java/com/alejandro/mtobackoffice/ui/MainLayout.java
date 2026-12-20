@@ -66,6 +66,10 @@ import java.util.stream.Collectors;
  * <p>Los permisos pueden cambiar con la pantalla abierta (siguen al access token renovado): el menu y
  * la barra se repintan en la siguiente navegacion si han cambiado.</p>
  *
+ * <p>La barra es verde oscuro con la letra blanca y va a todo lo ancho, por encima del menu, como en
+ * mto-frontend: su estilo es el de {@code styles.css} (las clases {@code mto-header},
+ * {@code mto-brand-mark} y {@code mto-title}).</p>
+ *
  * <p>{@code @PermitAll} porque Vaadin comprueba tambien el layout padre: basta con haber entrado,
  * y son las vistas las que piden un rol concreto.</p>
  */
@@ -92,7 +96,8 @@ public class MainLayout extends AppLayout implements AfterNavigationObserver {
         this.notifications = notifications;
         this.polling = polling;
         this.frontend = frontend;
-        setPrimarySection(Section.DRAWER);
+        // La barra va a todo lo ancho, por encima del menu, como en mto-frontend.
+        setPrimarySection(Section.NAVBAR);
         paint();
     }
 
@@ -116,7 +121,11 @@ public class MainLayout extends AppLayout implements AfterNavigationObserver {
 
     private Component header() {
         H1 title = new H1("MTO Backoffice");
-        title.addClassNames(LumoUtility.FontSize.LARGE, LumoUtility.Margin.NONE);
+        title.addClassNames(LumoUtility.FontSize.LARGE, LumoUtility.Margin.NONE, "mto-title");
+        // La marca: el poste con su catenaria, en blanco sobre la barra verde (styles.css).
+        Span mark = new Span();
+        mark.addClassName("mto-brand-mark");
+        mark.getElement().setAttribute("aria-hidden", "true");
 
         Span user = new Span(authenticationContext.getPrincipalName().orElse("sin sesion"));
         user.addClassNames(LumoUtility.FontSize.SMALL, LumoUtility.TextColor.SECONDARY);
@@ -124,7 +133,7 @@ public class MainLayout extends AppLayout implements AfterNavigationObserver {
         Button logout = new Button("Salir", new Icon("vaadin", "sign-out"), event -> authenticationContext.logout());
         logout.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
 
-        HorizontalLayout header = new HorizontalLayout(new DrawerToggle(), title, user);
+        HorizontalLayout header = new HorizontalLayout(new DrawerToggle(), mark, title, user);
         frontend.linkTo("").ifPresent(href -> {
             frontendLink = new Anchor(href, "Abrir en mto-frontend");
             frontendLink.setTarget(AnchorTarget.BLANK);
@@ -139,7 +148,7 @@ public class MainLayout extends AppLayout implements AfterNavigationObserver {
         header.setWidthFull();
         header.setAlignItems(FlexComponent.Alignment.CENTER);
         header.expand(title);
-        header.addClassNames(LumoUtility.Padding.Horizontal.MEDIUM);
+        header.addClassNames(LumoUtility.Padding.Horizontal.MEDIUM, "mto-header");
         return header;
     }
 

@@ -34,6 +34,7 @@ import com.alejandro.mtobackoffice.client.configuration.TrackClient;
 import com.alejandro.mtobackoffice.client.configuration.LovResource;
 import com.alejandro.mtobackoffice.client.dto.LovDto;
 import com.alejandro.mtobackoffice.client.dto.PageResponse;
+import com.alejandro.mtobackoffice.client.dto.jobs.ExportFormatDto;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobDto;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobFamily;
 import com.alejandro.mtobackoffice.client.dto.jobs.JobStatus;
@@ -45,8 +46,10 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.OperationStatus;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ShiftVehicleDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.VehicleParkingRequest;
 import com.alejandro.mtobackoffice.client.dto.master.BusinessEntityDto;
+import com.alejandro.mtobackoffice.client.dto.master.KpFormat;
 import com.alejandro.mtobackoffice.client.dto.master.LovRef;
 import com.alejandro.mtobackoffice.client.dto.master.ProfileDto;
+import com.alejandro.mtobackoffice.client.dto.master.ProfileSheetDto;
 import com.alejandro.mtobackoffice.client.dto.master.StationDto;
 import com.alejandro.mtobackoffice.client.dto.master.TrackAccessPointDto;
 import com.alejandro.mtobackoffice.client.dto.master.TrackAccessPointKind;
@@ -174,6 +177,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import com.alejandro.mtobackoffice.client.dto.master.CantileverDto;
 import com.alejandro.mtobackoffice.client.dto.master.DisconnectorDriveType;
@@ -916,10 +920,12 @@ class ClientLayerTest {
         server.expect(requestTo(matchesRegex("http://gateway/api/configuration/stations/filter\\?page=1&size=20&sort=name(,|%2C)asc&sort=id(,|%2C)desc")))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(jsonPath("$.searchText").value("ato"))
+                .andExpect(jsonPath("$.executionPackageId").value(100))
                 .andExpect(jsonPath("$.enabled").doesNotExist())
                 .andExpect(jsonPath("$.name").doesNotExist())
                 .andRespond(withSuccess("""
-                        {"content":[{"id":4,"name":"ATOCHA","executionPackageId":100,"tracks":null,"disconnectors":null,
+                        {"content":[{"id":4,"name":"ATOCHA","fullName":"Madrid Puerta de Atocha","executionPackageId":100,
+                                     "tracks":null,"disconnectors":null,
                                      "sectionInsulators":null,"versionNumber":3,"versionUser":"config.responsable",
                                      "versionDate":"2026-08-02T11:00:00","brandNewField":"x"}],
                          "page":{"size":20,"number":1,"totalElements":21,"totalPages":2}}
@@ -927,10 +933,11 @@ class ClientLayerTest {
 
         PageResponse<StationDto> page = asUser(() -> stationClient.filter(1, 20,
                 MasterFilters.sort(List.of(new QuerySortOrder("name", SortDirection.ASCENDING), new QuerySortOrder("id", SortDirection.DESCENDING))),
-                MasterFilters.of("searchText", " ato ", "enabled", null, "name", "  ")));
+                MasterFilters.of("searchText", " ato ", "enabled", null, "name", "  ", "executionPackageId", 100L)));
 
         StationDto station = page.content().getFirst();
         assertEquals("ATOCHA", station.getName());
+        assertEquals("Madrid Puerta de Atocha", station.getFullName(), "el nombre completo (V34), aparte del codigo");
         assertEquals(100L, station.getExecutionPackageId());
         assertEquals(3, station.getVersionNumber());
         assertNull(station.getTracks(), "la fila de una lista llega sin hijos");
@@ -1068,10 +1075,19 @@ class ClientLayerTest {
                          "sectionInsulators":[
                            {"id":50,"name":"AIS-50","kp":"15.000","installationType":"TRACK_CONNECTION","enabled":true,
                             "station":"ATOCHA","track":"VIA 1","connectedTrack":"VIA 2",
-                            "switches":[{"id":60,"code":"W31","kp":"15.500","turnoutDenominator":9,"track":"VIA 1"}]}]}
+                            "switches":[{"id":60,"code":"W31","kp":"15.500","turnoutDenominator":9,"track":"VIA 1"}]}],
+                         "stationZones":[
+                           {"name":"ATOCHA","fullName":"Madrid Puerta de Atocha","fromKp":"12.345","toKp":"15.000","colourOfTomorrow":"red"},
+                           {"name":"CHAMARTIN"}]}
+                        """, MediaType.APPLICATION_JSON));
+        // Un servicio anterior, o una entrada cacheada antes, no dice donde esta cada estacion.
+        server.expect(requestTo(GATEWAY + "/api/configuration/tracks/4/schematic"))
+                .andRespond(withSuccess("""
+                        {"trackId":4,"trackName":"VIA 2","stations":["ATOCHA"],"profiles":[],"sectionInsulators":[]}
                         """, MediaType.APPLICATION_JSON));
 
         TrackSchematicDto schematic = asUser(() -> trackClient.schematic(3L));
+        TrackSchematicDto older = asUser(() -> trackClient.schematic(4L));
 
         assertEquals("VIA 1", schematic.trackName());
         assertEquals("EP4", schematic.executionPackageName());
@@ -1103,7 +1119,64 @@ class ClientLayerTest {
         assertEquals("VIA 2", insulator.connectedTrack());
         assertEquals("W31", insulator.switches().getFirst().code());
         assertEquals(9, insulator.switches().getFirst().turnoutDenominator());
+        assertEquals(List.of(new TrackSchematicDto.StationZone("ATOCHA", "Madrid Puerta de Atocha", "12.345", "15.000"),
+                        new TrackSchematicDto.StationZone("CHAMARTIN", null, null, null)), schematic.stationZones(),
+                "donde esta cada estacion en la via, como la situa el servicio; la que no se situa, sin KP");
+        assertEquals(List.of(), older.stationZones(), "sin la clave, ninguna situada");
+        assertEquals(List.of("ATOCHA"), older.stations());
         server.verify();
+    }
+
+    /**
+     * README_API §4 bis del servicio: la ficha de un perfil es una llamada, con el perfil entero, su puesto en el orden
+     * fisico de su via y sus dos vecinos; el primero no tiene anterior. Un perfil que ya no existe es el 404 tipado.
+     */
+    @Test
+    void theSheetOfAProfileIsOneCallWithItsPlaceInTheTrackAndItsNeighbours() {
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/7/sheet"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer token-for-" + PRINCIPAL))
+                .andRespond(withSuccess("""
+                        {"profile":{"id":7,"profileId":"17-1.20","kp":"17525.000","trackId":3,"orderInTrack":2,
+                                    "poleGaugeLocation":2500,"railPoleDistance":550,"heightCantileverSupport":6000,
+                                    "cantilevers":[{"id":21,"stagger":-30,"cwHeight":5.300,"catenaryHeight":1.400,
+                                                    "steadyArm":{"id":31,"length":1150}}],"versionNumber":4},
+                         "position":1,"count":312,"previous":null,
+                         "next":{"id":8,"profileId":"17-1.21","kp":"17580.500","fieldOfTomorrow":true}}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/9/sheet"))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_PROBLEM_JSON).body("""
+                        {"title":"Recurso no encontrado","status":404,"detail":"Profile not found with id 9","code":"NOT-001"}
+                        """));
+
+        ProfileSheetDto sheet = asUser(() -> profileClient.sheet(7L));
+
+        assertEquals("17-1.20", sheet.profile().getProfileId());
+        assertEquals(new BigDecimal("-30"), sheet.profile().getCantilevers().getFirst().getStagger());
+        assertEquals(1150L, sheet.profile().getCantilevers().getFirst().getSteadyArm().getLength());
+        assertEquals(1, sheet.position());
+        assertEquals(312, sheet.count());
+        assertNull(sheet.previous(), "el primero de su via no tiene anterior");
+        assertEquals(new ProfileSheetDto.Neighbour(8L, "17-1.21", "17580.500"), sheet.next());
+        assertEquals("17-1.21 (kp 17+580.5)", sheet.next().label());
+        assertEquals("#8", new ProfileSheetDto.Neighbour(8L, null, null).label());
+        NotFoundApiException missing = assertThrows(NotFoundApiException.class, () -> asUser(() -> profileClient.sheet(9L)));
+        assertEquals("NOT-001", missing.getProblem().code());
+        server.verify();
+    }
+
+    /** El KP como en el layout (y en mto-frontend): km+m, con su signo y sin ceros de mas; lo que no es un numero, tal cual. */
+    @Test
+    void aKpIsSaidAsInTheLayout() {
+        assertEquals(List.of("17+525", "153+948.6", "-0+077.96", "0+012.345", "0+013", "0+000", "1+001", "1+000", "", "KP?"),
+                Stream.of("17525.000", "153948.600", "-77.960", "12.345", "13.000", "0", "1000.9996", "999.9996", null, "KP?")
+                        .map(KpFormat::format).toList());
+        assertEquals("17-1.20 (kp 17+525)", KpFormat.profileLabel("17-1.20", "17525.000"));
+        assertEquals("17-1.20", KpFormat.profileLabel("17-1.20", " "));
+        // Lo que lo trae como numero (un punto de acceso a la via), igual.
+        assertEquals("110+176", KpFormat.format(new BigDecimal("110176.000")));
+        assertEquals("-0+077.96", KpFormat.format(new BigDecimal("-77.960")));
+        assertEquals("", KpFormat.format((BigDecimal) null));
     }
 
     @Test
@@ -1234,6 +1307,56 @@ class ClientLayerTest {
         assertEquals("{\"dryRun\":true}", new String(file.getBody(), StandardCharsets.UTF_8));
         assertEquals("lov-import-report.json", file.getHeaders().getContentDisposition().getFilename());
         assertThrows(IllegalArgumentException.class, () -> jobsClient.file(JobFamily.REPUBLISH, JOB_ID));
+        server.verify();
+    }
+
+    /**
+     * Lo que contiene cada formato de exportacion se lee del servicio, con sus columnas en orden (lo que
+     * falta, vacio; lo desconocido, ignorado), y la plantilla de cada importacion llega como fichero bajo
+     * su familia; el republicado no tiene.
+     */
+    @Test
+    void theExportFormatsAndTheImportTemplatesAreReadFromTheService() {
+        String xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/jobs/export/formats"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        [{"name":"basic","title":"Básico","summary":"El perfil, su KP y su vía.","defaultFormat":true,
+                          "columns":[{"name":"profileId","description":"El identificador del perfil.","example":"17-1.20"},{"name":"kp"},{}],
+                          "fileType":"CSV (.csv)","separator":";","encoding":"UTF-8, sin BOM","headerRow":true,"missingValue":"N/A",
+                          "rowOrder":"Por KP.","sample":"profileId;kp;track\\n17-1.20;17858.000;VIA 1","notes":["Sin comillas."],"estreno":1},
+                         {"name":"technical"}]
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/jobs/import/template"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(new byte[]{0x50, 0x4b}, MediaType.parseMediaType(xlsx))
+                        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"plantilla-maestro-perfiles.xlsx\""));
+        server.expect(requestTo(GATEWAY + "/api/configuration/lovs/jobs/import/template"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(new byte[]{0x50, 0x4b, 0x03}, MediaType.parseMediaType(xlsx)));
+
+        List<ExportFormatDto> formats = asUser(jobsClient::exportFormats);
+        assertEquals(List.of("basic", "technical"), formats.stream().map(ExportFormatDto::name).toList());
+        ExportFormatDto basic = formats.getFirst();
+        assertEquals("Básico", basic.titleOrName());
+        assertTrue(basic.byDefault());
+        assertEquals(List.of(new ExportFormatDto.Column("profileId", "El identificador del perfil.", "17-1.20"),
+                new ExportFormatDto.Column("kp", null, null)), basic.columnsOrEmpty());
+        assertEquals(List.of("CSV (.csv)", "Separador «;»", "UTF-8, sin BOM", "Con cabecera", "Vacio: N/A"), basic.facts());
+        assertEquals("profileId;kp;track\n17-1.20;17858.000;VIA 1", basic.sample());
+        ExportFormatDto technical = formats.get(1);
+        assertEquals("technical", technical.titleOrName(), "sin titulo, su nombre");
+        assertFalse(technical.byDefault());
+        assertTrue(technical.columnsOrEmpty().isEmpty());
+        assertTrue(technical.notesOrEmpty().isEmpty());
+        assertEquals(List.of("Con cabecera"), technical.facts(), "sin la clave, con cabecera: es lo que escribe");
+
+        ResponseEntity<byte[]> profiles = asUser(() -> jobsClient.importTemplate(JobFamily.PROFILE_JOBS));
+        assertEquals("plantilla-maestro-perfiles.xlsx", profiles.getHeaders().getContentDisposition().getFilename());
+        assertEquals(xlsx, profiles.getHeaders().getContentType().toString());
+        ResponseEntity<byte[]> lovs = asUser(() -> jobsClient.importTemplate(JobFamily.LOV_JOBS));
+        assertEquals(3, lovs.getBody().length);
+        assertThrows(IllegalArgumentException.class, () -> jobsClient.importTemplate(JobFamily.REPUBLISH));
         server.verify();
     }
 
@@ -1610,7 +1733,7 @@ class ClientLayerTest {
 
         ProfileDto profile = asUser(() -> profileClient.findById(7L));
         assertEquals("SEC-1", profile.getDisconnector().getName());
-        assertEquals("P-007 (kp 12.345)", profile.getDisconnector().profileLabel());
+        assertEquals("P-007 (kp 0+012.345)", profile.getDisconnector().profileLabel(), "el KP como en el layout, en km+m");
         assertEquals(List.of("SEC-1", "SEC-2"), profile.getDisconnectors().stream().map(DisconnectorDto::getName).toList());
         assertFalse(profile.extras().containsKey("disconnectors"), "es un campo, no un extra que viaje dos veces");
         assertEquals(1200L, profile.getCantilevers().getFirst().getSteadyArm().getLength());

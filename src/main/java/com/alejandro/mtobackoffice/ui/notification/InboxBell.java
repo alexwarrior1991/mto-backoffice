@@ -62,7 +62,7 @@ public class InboxBell extends Div {
         button.setAriaLabel("Notificaciones");
         button.setId(ID);
         badge.setId(COUNT_ID);
-        badge.getElement().getThemeList().add("badge error pill small");
+        badge.getElement().getThemeList().add("badge error primary pill small");
         badge.setVisible(false);
         addClassNames(LumoUtility.Display.FLEX, LumoUtility.AlignItems.CENTER);
         add(button, badge);

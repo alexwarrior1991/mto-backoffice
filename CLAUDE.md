@@ -88,7 +88,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   resuelve el genérico contra la subinterfaz; y `revisions`, el historial de una fila, como el de `LovClient` para una entrada), `BusinessEntityClient` (solo lectura), `MasterFilters` (cuerpo y orden
   del `/filter`) y `JobsClient` (los trabajos en segundo plano: importaciones multipart con
   `@RequestPart Resource`, exportación, republicado, la lista de todas las familias (`GET /jobs`,
-  paginada y filtrable por tipo y estado), estado y fichero por familia, `JobFamily`);
+  paginada y filtrable por tipo y estado), estado y fichero por familia, `JobFamily`; la plantilla de
+  cada importación, `importTemplate`, y lo que contiene cada formato de exportación, `exportFormats`,
+  `ExportFormatDto`, tolerante: sin `defaultFormat` no es el de por defecto, sin `headerRow` lleva cabecera);
   `client/users/UsersClient` (toda la API de `mto-users` bajo `/api/users`: búsqueda paginada
   `first`/`max`, alta, modificación parcial, activar, borrado, contraseña temporal, correo de
   acciones, sesiones normales y offline, credenciales, roles de cliente —quitar es un `DELETE`
@@ -185,11 +187,14 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `ReferenceCatalog` y `LovCatalog`, los nombres y las entradas de catálogo cargados una vez por
   pantalla; `Pickers`, desplegables y conversores; `EnabledFilter`, el filtro de tres estados;
   `ChildrenEditor<C>`, la tabla de hijos dentro del editor del padre, con `CantileverDialog` y
-  `SwitchDialog`; `TrackSchematicDialog`, la ventana con el esquema de una vía, y `SchematicDrawing`,
-  el SVG que la dibuja en Java puro; `MasterView.addRowActions` y `rowButton`, el gancho de acciones
-  de fila con el que `TracksView` pone el botón «Esquema»), `ui/jobs` (`JobsView` en `trabajos`: los lanzadores y la lista del servicio,
+  `SwitchDialog`; `TrackSchematicDialog`, la ventana con el esquema en planta de una vía y su escala, y
+  `SchematicDrawing`, el SVG que la dibuja en Java puro; `ProfileSheetDialog`, la ficha de un perfil con sus flechas a
+  los vecinos de su vía, y `ProfileDrawing`, el SVG de su sección a escala con sus cotas, en Java puro;
+  `MasterView.addRowActions` y `rowButton`, el gancho de acciones de fila con el que `TracksView` pone el botón
+  «Esquema» y `ProfilesView`, «Ficha»), `ui/jobs` (`JobsView` en `trabajos`: los lanzadores y la lista del servicio,
   paginada y filtrada; `JobLog`, lo que solo sabe la sesión de sus trabajos —la etiqueta y el
-  último estado— en la `VaadinSession`; `JobErrorsDialog`), `ui/users` (`UsersView` en `usuarios`:
+  último estado— en la `VaadinSession`; `JobErrorsDialog`; `ExportFormatPopover`, lo que contiene el
+  formato elegido), `ui/users` (`UsersView` en `usuarios`:
   la lista paginada en el servidor con `LazyPages` sobre `GET /api/users` y
   `first`/`max`; `UserEditorDialog`, el `Binder` sobre el modelo mutable `UserForm`, cuyas
   propiedades se llaman como los campos del servicio para `ServerValidation`; `UserAttributes`,
@@ -302,7 +307,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   es una dirección `http(s)`) y `FrontendConfiguration`, que la registra. El tema no vive
   aquí sino en `MtoBackofficeApplication`, el `AppShellConfigurator`: `@StyleSheet(Lumo.STYLESHEET)`
   y `@StyleSheet(Lumo.UTILITY_STYLESHEET)`. En Vaadin 25 un shell sin ellos deja la aplicación con
-  la letra y los colores del navegador, y las clases de `LumoUtility` sin efecto.
+  la letra y los colores del navegador, y las clases de `LumoUtility` sin efecto. Detrás va
+  `@StyleSheet(THEME_STYLESHEET)`, `styles.css` (en `META-INF/resources`), el estilo de la aplicación sobre
+  Lumo, y `configurePage` pone el favicon (`assets/icons/favicon.svg`).
 
 ### Reglas que no se rompen
 
@@ -887,13 +894,69 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
 - **El esquema de una vía es una proyección del servicio, cacheada allí.** `GET /tracks/{id}/schematic`
   de `mto-configuration` devuelve en una llamada lo justo para dibujar (los perfiles en el orden
   físico con sus ménsulas y sus seccionadores, `disconnectors`, cada uno con la vía que maniobra si no
-  es la del poste y la otra vía si pone dos en paralelo, los aisladores, las estaciones), y `SchematicDrawing`
-  solo reparte los postes a distancia uniforme, apila los rombos de los seccionadores de un poste
-  (`disconnectorY`), coloca cada aislador entre sus dos vecinos por KP y
-  **escapa todo texto** antes de meterlo en el SVG (`Svg` vuelca la cadena en `innerHTML` tal cual).
-  Nada se ordena, suma ni interpreta aquí; si el dibujo necesita otro dato, se añade a la proyección
-  en el servicio. La columna de acciones de `MasterView` existe siempre, también para quien solo
-  lee, porque el esquema es lectura (`addRowActions`); modificar y borrar siguen tras sus permisos.
+  es la del poste y la otra vía si pone dos en paralelo, los aisladores, las estaciones y, en
+  `stationZones`, el tramo de KP de cada estación que sitúa por lo suyo en la vía), y
+  `SchematicDrawing` solo reparte lo que llega y **escapa todo texto** antes de meterlo en el SVG
+  (`Svg` vuelca la cadena en `innerHTML` tal cual). Nada se ordena, suma ni interpreta aquí; si el
+  dibujo necesita otro dato, se añade a la proyección en el servicio. La columna de acciones de
+  `MasterView` existe siempre, también para quien solo lee, porque el esquema es lectura
+  (`addRowActions`); modificar y borrar siguen tras sus permisos. Va fija a la derecha (`setFrozenToEnd`),
+  como en mto-frontend: con muchas columnas (Perfiles) la tabla se desplaza en horizontal, y un botón que
+  queda cortado en el borde no se puede pulsar.
+- **El esquema de una vía es en planta, como el layout, y no pisa ningún texto**, con las mismas cuentas
+  que `schematicLayout.js` de mto-frontend (`SchematicDrawing.layout`). La catenaria vista desde arriba: la
+  vía en horizontal con sus dos carriles y el hilo de contacto en zigzag (lo que se aparta en cada ménsula
+  sale de su `stagger`, en cm, `staggerOffset`: 3 cm por px, hasta 12, hacia el poste el negativo; la segunda
+  ménsula de dos postes seguidos, otro hilo a trazos, como en un solape). Los postes van debajo de la vía
+  (`sideOf`): el maestro no dice a qué lado está cada uno, y `railPoleDistance` es un desnivel, no un lado; el
+  reparto sabe ponerlos a los dos (`SchematicDrawing.layout(esquema, sideOf)`). Cada poste, con sus ménsulas hasta el hilo y, hacia fuera,
+  sus seccionadores (el interruptor de la leyenda, uno tras otro) y su bloque, con el código junto a la vía
+  como en el layout y cada dato en su fila (`POLE_ROWS`: código, KP en km+m, `kpLabel`, como `formatKp` de la
+  SPA, tipo, ménsulas, seccionamientos y estado; detrás, una fila por seccionador), alineada con la de los
+  demás postes de su lado. Dos postes del mismo lado se separan hasta que caben sus bloques fila a fila
+  (aunque haya otro del otro lado entre ellos); a los dos lados no se estorban. Entre dos postes, en azul, el
+  vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. El aislador es una doble
+  barra sobre la vía en su KP entre sus vecinos, y su rótulo va al otro lado (el de menos postes), una línea
+  por dato, dentro de su vano y lo más cerca de su marca sin pisar al de al lado (`spreadLabels`), con su
+  línea de llamada; el vano crece hasta que caben. Cada estación que el servicio sitúa (`stationZones`) es una
+  banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se pisan; la que no se
+  sitúa, y las de un servicio anterior, solo salen en el resumen. La letra es monoespaciada, así que el ancho
+  de un texto sale de sus caracteres (`textWidth`), cada `<text>` lleva su `font-size` y su `text-anchor` como
+  atributos y todo texto lleva un halo. Una prueba dibuja una vía apretada, con sus estaciones, y comprueba que no se tocan las cajas de sus textos ni las de los postes y los seccionadores
+  (`noTextOfTheDrawingStepsOnAnotherEvenOnACrowdedTrack`). La ventana ocupa casi toda la pantalla
+  (`min(96vw, 110rem)`) con desplazamiento en las dos direcciones, y el dibujo se ve a su tamaño real, de la
+  mitad al doble («Alejar», «Acercar», «Tamano real», `schematic-zoom-*`) o ajustado al ancho
+  (`schematic-fit`, `SchematicDrawing.FIT`).
+- **Los perfiles se eligen por paquete y por vía, y cada uno abre su ficha** (`ProfilesView`), como en mto-frontend.
+  Arriba, «Paquete» (`profiles-package`, `executionPackageId`), «Via» (`profiles-track`, `trackId`; con un paquete
+  elegido, entre las suyas, y cambiar de paquete la conserva si el nuevo la tiene y la vacía si no, con una sola
+  petición) y «Estado», todo en el servicio. Sin orden elegido la lista sale en el **orden físico** de cada vía, el del
+  servicio (`orderInTrack`, `kp`, `id`). Cada fila dice lo principal: identificador, KP en km+m («17+525»,
+  `KpFormat`, el `formatKp` de la SPA; también en el nombre de un perfil en todo el backoffice, `Pickers.profileRef` y
+  `DisconnectorDto.profileLabel`), vía, tipo de poste, los tipos de sus ménsulas, sus seccionamientos, el vano y el
+  estado, y ofrece «Ficha» (`sheet-<id>`) también a quien solo lee.
+- **La ficha de un perfil es la de `GET /profiles/{id}/sheet`** (`ProfileSheetDialog`, `ProfileClient.sheet`): el
+  perfil con la forma de su detalle, su puesto en el orden físico de su vía y su anterior y su siguiente. Las flechas
+  (`profile-sheet-previous`, `profile-sheet-next`, y ← y → del teclado) piden la ficha del vecino; si no llega, se avisa
+  («Ese perfil ya no existe.» con un 404) y se sigue viendo la de antes. En el primero no hay anterior y en el último,
+  siguiente. Enseña su sección dibujada (`ProfileDrawing`), sus datos con sus catálogos, sus medidas y una fila por
+  ménsula, con una raya lo que no viene. Una que no se puede leer al abrir se avisa y la ventana lo dice. Las dos
+  columnas (el dibujo, y los datos) se parten en línea en una pantalla estrecha, y el dibujo no se encoge por debajo de
+  lo que se lee (`ProfileDrawing.MIN_SCALE`): se desplaza.
+- **La sección de un perfil es a escala y con las unidades del maestro** (`ProfileDrawing`, las mismas cuentas que
+  `profileDrawing.js` de la SPA; README_API.md §4 bis de `mto-configuration`): la vía (carriles a 1.435), el poste con
+  su cara a `poleGaugeLocation` mm del eje, su base `railPoleDistance` mm por debajo del carril (un mástil, con su
+  macizo) o, con el desnivel negativo, por encima (un soporte de túnel o de muro), y la ménsula a
+  `heightCantileverSupport` mm de la base; cada ménsula (hasta tres, cada una con su color y su número) con su tubo, su
+  tirante, su tubo de atirantado y su brazo hasta el hilo, a `cwHeight` m, con el sustentador `catenaryHeight` m más
+  arriba y el descentramiento (`stagger`, **en cm**) respecto al eje: negativo hacia el poste (atirantada) y positivo
+  hacia el otro (empujada). Las cotas van en columnas (las del poste a la izquierda, una por ménsula a la derecha) y en
+  filas abajo, así que ningún texto pisa a otro (lo comprueba una prueba con tres ménsulas, un túnel, lo que falta y lo
+  que se sale). Lo que el perfil no trae se dibuja con un valor típico, a trazos y sin cota; lo que se sale de lo
+  razonable, en el tope y con su valor de verdad en la cota. **Todo texto se escapa** antes de ser SVG. El maestro no
+  dice a qué lado está el poste: se dibuja a la izquierda. Los editores dicen las mismas unidades (`ProfileEditor`,
+  `CantileverDialog`): el descentramiento en cm, con signo, y la altura del hilo, la del sistema, la elevación y el
+  viento en m.
 - **Un trabajo se lanza y se sigue; no se espera.** Lanzar responde 202 con el trabajo, o 429 con
   el trabajo ya rechazado y un `Retry-After` (`TooManyRequestsApiException` trae ese cuerpo, y
   `JobsView` lo apunta como rechazado en vez de tratarlo como un fallo). El progreso lo trae
@@ -914,6 +977,27 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   informe de esos errores (`JobDto.isDownloadable`), y solo entonces se dice que el informe los trae
   todos (`JobDto.hasErrorReport`). El navegador solo vería una descarga fallida, así que
   `Downloads.link` notifica el fallo en la pantalla; un 410 pide relanzar el trabajo.
+- **Cómo se prepara una importación y qué trae una exportación lo dice el servicio**, como en
+  mto-frontend, con la misma definición con la que lee o escribe; aquí no se copia ninguna columna.
+  - Cada tarjeta de importación ofrece su plantilla («¿Como se prepara el fichero?», «Plantilla
+    (.xlsx)», `template-profiles` y `template-lovs`; `JobsClient.importTemplate`,
+    `GET /{familia}/jobs/import/template`, con `config-read`): un libro con una hoja de instrucciones y
+    las hojas que lee el importador con su cabecera, servido con `Downloads.link` (primera regla).
+  - El formato de exportar se elige por su título (`export-format`, con lo que es en cada opción y en la
+    ayuda del campo) y «Que contiene «…»» (`export-format-info`) abre su detalle en un `Popover`
+    (`ExportFormatPopover`, `GET /profiles/jobs/export/formats`, una vez al construir la vista): la
+    cabecera en el verde de la barra, el fichero en etiquetas, las columnas en orden en una
+    `NativeTable` (qué es y un ejemplo), el orden de las filas, cómo empieza el fichero en un `Pre`
+    oscuro que se desplaza en horizontal, y sus notas. Todo es texto, nunca HTML.
+  - Se abre con los disparadores de Vaadin de pasar el ratón (y se cierra al salir, con
+    `HIDE_DELAY_MS` para llegar al recuadro) y de foco; el clic **no** es un disparador de Vaadin a
+    propósito, porque cerraría lo que el ratón acaba de abrir y, al tocar en un móvil (que emula el ratón
+    antes del clic), se abriría y se cerraría a la vez: lo lleva el servidor, que lo fija al pulsarlo y
+    lo cierra al pulsarlo otra vez; pulsar fuera y Escape también lo cierran. Debajo del botón, nunca más
+    ancho que la pantalla, con el cuerpo desplazable, y en un recuadro estrecho el ejemplo de cada columna
+    va bajo su nombre (una consulta de contenedor en `styles.css`). Si el servicio no dice los formatos,
+    se eligen por su nombre de siempre, se dice en la tarjeta (`export-formats-unavailable`) sin
+    notificarlo y se exporta igual.
 - **Una colección de hijos que el editor gestiona va entera o no va.** `ChildrenEditor` trabaja
   sobre una lista propia y `edited()` solo la devuelve si alguien la tocó; `prepare(dto)` del
   editor la pone entonces en el DTO, ya después de `forgetChildren()`, y si no, se queda el
@@ -998,11 +1082,26 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   su 404 `CRW-404`/`FLT-404`/`MSI-404`. Cerrar el turno dice dónde queda cada vehículo (`ParkingRows`: un sitio que
   alcanza por su movilidad, una vía y su kp, o un texto); solo viaja lo rellenado, lo evidente se dice
   en su fila antes de llamar, y lo que `mto-resources` lee de ahí es lo que lo mueve.
+- **Una estación tiene su código y su nombre completo, y su lista se filtra por paquete en el servicio**,
+  como en mto-frontend. `name` es el código (MOM: el que nombran las vías, los seccionadores y el maestro de
+  perfiles) y `fullName`, el nombre completo (Modi'n Merkaz, `V34` de `mto-configuration`, opcional: vacío
+  viaja a `null`, `StationEditor`). `StationsView` los enseña en «Codigo» y «Nombre», ordenables, y la
+  búsqueda del servicio mira los dos. «Paquete» (`stations-package`), junto a «Recargar», viaja como
+  `executionPackageId`: las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería las del
+  EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.
+- **Las vías se filtran arriba, todo en el servicio** (`TracksView`), como en mto-frontend: el texto,
+  «Paquete» (`tracks-package`, `executionPackageId`), «Estacion» (`tracks-station`, `stationId`: con un paquete
+  elegido, entre las suyas, y cambiar de paquete la conserva si el nuevo la tiene y la vacía si no, con una sola
+  petición), «Estado» (`enabled`) y «Perfiles» (`tracks-profiles`, `hasProfiles`: con alguno sin borrar, o sin
+  ninguno). Lo que no se elige no viaja.
 - **Un punto de acceso a la vía es un maestro de `mto-configuration`, y lo aplica `mto-resources`.** Es
   un maestro más de Infraestructura (`infraestructura/accesos`, «Accesos a via», `TrackAccessPointsView`):
-  la lista paginada en el servidor con el nombre de su vía y de su estación, filtrada por texto, vía
-  (`trackId`), tipo (`kind`) y estado (`enabled`) en el cuerpo del `/filter`, y ordenable por nombre, vía,
-  estación, KP, tipo, lado, biviales, activo y «Modificado»; el editor sobre una copia de la fila,
+  la lista paginada en el servidor con el nombre de su vía y de su estación, filtrada por texto, paquete
+  (`access-points-package`, `executionPackageId`), vía (`trackId`: con un paquete elegido, entre las suyas, y
+  cambiar de paquete la conserva si el nuevo la tiene y la vacía si no, con una sola petición, como en
+  Perfiles), tipo (`kind`) y estado (`enabled`) en el cuerpo del `/filter`, sin orden elegido vía a vía y por
+  KP (el orden del servicio) y ordenable por nombre, vía, estación, KP (en km+m, «110+176», `KpFormat`), tipo,
+  lado, biviales, activo y «Modificado»; el editor sobre una copia de la fila,
   devuelta entera con su `versionNumber` y sus `extras` (un alta empieza admitiendo biviales y activa; la
   estación se puede vaciar); el borrado (lógico) con confirmación, con los permisos de los maestros. Un
   nombre repetido en la vía es el 409 `BUS-002`, con el diálogo abierto. Republicar ofrece también
@@ -1196,6 +1295,19 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   una vacía dice «Nada». Arreglarlo es cambiar la categoría en Personal o el perfil en Usuarios: aquí no se
   calcula nada. Con Keycloak caído (503 `KCK-503`) el motivo se dice en el sitio del informe, con
   «Reintentar» y sin notificación; cualquier otro fallo, como siempre.
+- **El estilo es uno en las dos aplicaciones: verde y blanco, con JetBrains Mono**, como en mto-frontend.
+  `META-INF/resources/styles.css` solo cambia propiedades de Lumo (la letra, un punto menos en cada tamaño,
+  el verde como `--lumo-primary-color`, las esquinas, las sombras y el fondo) y pinta la barra
+  (`vaadin-app-layout::part(navbar)`, verde oscuro con su raya verde clara; lo de dentro, en blanco por la
+  clase `mto-header`), el menú (blanco, de 280 px, lo elegido en verde claro con su raya) y la marca
+  (`mto-brand-mark`). La barra va a todo lo ancho, por encima del menú (`Section.NAVBAR`). La letra (OFL-1.1,
+  con su `OFL.txt`), la marca y el favicon se sirven desde la aplicación, en `assets/`: **la hoja se llama
+  `styles.css` y lo que pide vive en `assets/` porque son las rutas estáticas que la seguridad de Vaadin deja
+  pasar** (`HandlerHelper.getPublicResources`); en cualquier otra (`styles/`, `fonts/`) el navegador recibe un
+  403 y la aplicación sale con la letra de Lumo sin decir nada. Los dibujos en Java (el esquema de una vía, el
+  mapa) nombran la misma letra con `ui/support/Brand.FONT_FAMILY`. Los valores son los de `src/ui/brand.js` y
+  `src/styles/app.css` de mto-frontend y los del login de Keycloak, el tema `mto` de `mto-platform`
+  (`keycloak/themes/mto/login/resources/css/mto.css`): un cambio aquí se lleva a los dos.
 - **Nada de componentes de pago.** `vaadin-spring-boot-starter` trae solo `vaadin-core-internal`.
 
 ### Tests
@@ -1211,7 +1323,7 @@ parámetros de página y orden del `/filter` (sin orden no viaja `sort`, como en
 `null` en un `PUT`, referencias a catálogo como `{id, code}`, las ménsulas tipadas con su brazo y
 los seccionadores del perfil (varios en un poste, y el `disconnector` de siempre) de vuelta en un `PUT`, el seccionador con su estado normal, su accionamiento y sin poste,
 con su KP y su vía, y el que pone dos vías en paralelo con su vía conectada, que se quita a `null`,
-el esquema de una vía con sus records anidados y varios seccionadores en un poste (y `disconnector` solo, de un servicio anterior, como lista de uno), una operación fallida con un código que no es estándar; los trabajos: la importación como parte multipart con `dryRun` en
+el esquema de una vía con sus records anidados, varios seccionadores en un poste (y `disconnector` solo, de un servicio anterior, como lista de uno) y sus estaciones situadas (sin `stationZones`, de un servicio anterior, ninguna), la ficha de un perfil con su puesto en la vía y sus vecinos (y su 404 tipado), el KP en km+m, una operación fallida con un código que no es estándar; los trabajos: la importación como parte multipart con `dryRun` en
 la query, el 429 con el trabajo rechazado y el `Retry-After`, la lista paginada con sus filtros,
 el estado por familia y el fichero con sus cabeceras, qué es descargable, un tipo o un estado
 desconocidos leídos como `UNKNOWN`; los usuarios: la
@@ -1280,9 +1392,17 @@ y vaciada de vuelta a la del poste, la vía conectada en la lista y en el editor
 con el 400 del servicio en su campo, el seccionador sin estación (de ida y vuelta, y con el 400 del servicio sobre la estación
 cuando no queda en ningún sitio), los mensajes de sistema, el esquema de una vía desde
 su fila en una llamada con los postes en el orden recibido, el texto escapado, el fallo notificado
-sin ventana, la vía sin perfiles, un poste con dos seccionadores (los dos rombos apilados, escapados y
-contados en el resumen) y el reparto del dibujo (aisladores entre sus vecinos por KP, brazos
-al lado del poste); el sondeo compartido (cada pasada en su hilo virtual, en el hilo del reloj sin
+sin ventana, la vía sin perfiles, sus estaciones como bandas con su nombre y su escala, un poste con dos
+seccionadores (los dos uno tras otro hacia fuera, escapados y contados en el resumen) y el reparto en planta (todos
+los postes debajo, y con un lado para cada uno, sus filas alineadas, el paso de siempre entre postes de lados distintos
+y el hueco que crece entre dos del mismo lado, el zigzag del hilo con el descentramiento en cm, aisladores entre sus
+vecinos por KP con el rótulo en su vano, el KP en km+m y las estaciones en filas que no se pisan), ningún texto que
+pise a otro, ni a un poste ni a un seccionador, en una vía apretada con sus estaciones, las vías filtradas por
+paquete, estación del paquete, estado y perfiles; los perfiles elegidos por paquete y por una de sus vías con lo
+principal de cada fila y el KP en km+m, su ficha desde la fila (el dibujo con sus cotas en sus unidades, sus datos,
+sus medidas y sus ménsulas, y las flechas y ← y → por los vecinos de la vía), la que ya no existe y el vecino que
+desapareció, y el dibujo de un perfil (a escala, lo que falta a trazos y sin cota, lo que se sale en el tope, un
+túnel, ningún texto que pise a otro y el texto escapado); el sondeo compartido (cada pasada en su hilo virtual, en el hilo del reloj sin
 ellos, y la que termina con su pantalla ya cerrada sin aviso) y las fechas en la zona del navegador
 (pintar, escribir, los días de un filtro y la zona por defecto); los trabajos: subir y
 lanzar una importación, el progreso llegando por `pollOnce()` + `UI.access()` hasta el enlace de
@@ -1362,7 +1482,8 @@ fundida, el detalle con su `payload`; los accesos desde el enlace de una regla c
 la URL, filtrados en el servicio, un resultado nuevo como «Desconocido» y su detalle) y
 `MtoBackofficeApplicationTests` (contexto completo sin Keycloak ni gateway, con los clientes de
 cada servicio y los seis clientes cuyos roles son permisos; redirección al login; sonda de
-salud; ausencia de artefactos comerciales; las dos hojas de Lumo en el shell; la aplicación en hilos
+salud; ausencia de artefactos comerciales; las dos hojas de Lumo en el shell y la del estilo detrás, que
+pide solo lo que la aplicación sirve en `assets/`, con la letra y el verde de mto-frontend, y el favicon; la aplicación en hilos
 virtuales, también el executor de tareas que usa Vaadin, `theApplicationRunsOnVirtualThreadsAndSoDoesTheTaskExecutorVaadinUses`;
 el timeout de sesión del servlet y `vaadin.close-idle-sessions`, que `ViewLayerTest` comprueba además en el servicio de Vaadin;
 el manejador de renovación puesto en el manager, el login que canjea el código y verifica el ID token con los

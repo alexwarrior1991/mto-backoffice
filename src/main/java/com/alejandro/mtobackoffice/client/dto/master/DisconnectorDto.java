@@ -122,10 +122,10 @@ public class DisconnectorDto extends MasterDto {
         this.profileKp = profileKp;
     }
 
-    /** El perfil como se ensena: identificador y KP si el servicio los manda; si no, el id. */
+    /** El perfil como se ensena: identificador y KP (en km+m, como en el layout) si el servicio los manda; si no, el id. */
     public String profileLabel() {
         if (profileCode != null) {
-            return profileKp == null ? profileCode : profileCode + " (kp " + profileKp + ")";
+            return KpFormat.profileLabel(profileCode, profileKp);
         }
         return profileId == null ? "" : "#" + profileId;
     }

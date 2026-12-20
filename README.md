@@ -225,17 +225,32 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   servicio responde 404 y la pantalla dice «sin historial todavía», no un error.
 
 - **Fase 7**: el **esquema de una vía**, desde el botón «Esquema» de cada fila de *Infraestructura ›
-  Vías* (también para quien solo lee): una ventana con la vía como una línea recta y, sobre ella, un
-  poste por perfil a distancia uniforme, en el orden físico de la vía, con su código encima y su KP
-  debajo, el tipo de poste y el estado, los seccionamientos, sus ménsulas como brazos (con el tipo,
-  hacia el lado que dice `railPoleDistance`) y sus seccionadores, apilados si cuelga más de uno (cada
-  uno con la otra vía, si pone dos en paralelo); los aisladores de sección van sobre
-  la línea, colocados entre los dos perfiles vecinos por KP, con sus agujas; las estaciones de la
-  vía, en la cabecera; el detalle de cada elemento, al pasar por encima. Es esquemático a propósito:
-  no es el layout CAD. Lo que se dibuja es la proyección que `mto-configuration` devuelve en **una
-  llamada** (`GET /tracks/{id}/schematic`, añadido allí para esto y **cacheado en Redis**, con solo
-  lo que el dibujo necesita): la pantalla no ordena ni calcula nada, reparte los postes y escapa el
-  texto antes de convertirlo en SVG.
+  Vías* (también para quien solo lee): una ventana con la vía **en planta, como el layout**, vista desde
+  arriba, con sus dos carriles y el hilo de contacto en zigzag según el descentramiento de cada ménsula
+  (en cm; hacia el poste, el negativo); cada poste debajo de la vía (el maestro no dice a qué lado está:
+  `railPoleDistance` es el desnivel del carril a la base del soporte, no un lado), con sus ménsulas hasta el hilo, sus
+  seccionadores hacia fuera (cada uno con la vía que maniobra o la otra, si pone dos en paralelo) y su
+  bloque de datos (código, KP, tipo, ménsulas, seccionamientos, estado), alineado fila a fila con los de su
+  lado; el vano entre dos postes, en azul; los aisladores de sección sobre la vía, entre los dos perfiles
+  vecinos por KP, con su rótulo al otro lado y su línea de llamada; y cada estación que el servicio sitúa,
+  una banda sobre la vía con su código y su nombre. Ningún texto pisa a otro: los postes se separan lo que
+  piden sus rótulos. El detalle de cada elemento, al pasar por encima; el dibujo, a su tamaño, de la mitad
+  al doble o ajustado al ancho. Es esquemático a propósito: no es el layout CAD. Lo que se dibuja es la
+  proyección que `mto-configuration` devuelve en **una llamada** (`GET /tracks/{id}/schematic`, añadido
+  allí para esto y **cacheado en Redis**, con solo lo que el dibujo necesita): la pantalla no ordena ni
+  calcula nada, reparte lo que llega y escapa el texto antes de convertirlo en SVG.
+
+- **Perfiles por paquete y vía, y la ficha de cada uno**: en *Infraestructura › Perfiles*, arriba se
+  elige el paquete y después una de sus vías (cambiar de paquete conserva la vía si el nuevo la tiene),
+  todo en el servicio, y sin orden elegido los perfiles salen en el orden físico de su vía. Cada fila dice
+  lo principal: identificador, KP como en el layout («17+525», también en el nombre de un perfil en todo
+  el backoffice), vía, tipo de poste, ménsulas, seccionamientos, vano y estado. El botón «Ficha» de cada
+  fila (también para quien solo lee) abre la ficha del perfil (`GET /profiles/{id}/sheet`, una llamada):
+  su sección dibujada a escala, en Java puro, con la vía, el poste o el soporte de túnel y cada ménsula
+  con su tubo, su tirante, su tubo de atirantado y su brazo, y sus cotas en las unidades del maestro sin
+  que ningún texto pise a otro; sus datos, sus medidas y sus ménsulas. Las flechas, y ← y →, pasan al
+  perfil anterior o al siguiente de la vía. Los editores dicen las unidades del maestro: el
+  descentramiento en cm y las alturas de la ménsula en m.
 
 - **Fase 8**: el módulo **Mantenimiento** sobre `mto-maintenance`: activos de catenaria, órdenes con
   sus tareas, turnos nocturnos, inspecciones, defectos, las líneas de material que se reservan en

@@ -6,6 +6,7 @@ import com.alejandro.mtobackoffice.client.dto.production.WireSystem;
 import com.alejandro.mtobackoffice.client.dto.production.WorkElementType;
 import com.alejandro.mtobackoffice.client.dto.production.WorkStage;
 import com.alejandro.mtobackoffice.client.dto.production.WorkUnit;
+import com.alejandro.mtobackoffice.ui.support.Brand;
 import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
@@ -49,7 +50,7 @@ public final class ProductionMapDrawing {
     static final Colors PENDING = new Colors("#e9ecef", "#adb5bd");
     public static final Colors NONE = new Colors("none", "#ced4da");
 
-    private static final String SANS = "font-family=\"sans-serif\"";
+    private static final String FONT = "font-family=\"" + Brand.FONT_FAMILY + "\"";
     private static final List<WorkStage> POLE_STAGES = List.of(WorkStage.FOUNDATION, WorkStage.POLE, WorkStage.CANTILEVER);
 
     private ProductionMapDrawing() {
@@ -217,7 +218,7 @@ public final class ProductionMapDrawing {
                 .append("\" height=\"").append(height).append("\" viewBox=\"0 0 ").append(width).append(' ').append(height).append("\">")
                 .append("<defs><pattern id=\"").append(esc(patternId)).append("\" width=\"14\" height=\"7\" patternUnits=\"userSpaceOnUse\">")
                 .append("<rect width=\"14\" height=\"7\" fill=\"#dee2e6\"/><rect x=\"4\" width=\"6\" height=\"7\" fill=\"#adb5bd\"/></pattern></defs>")
-                .append("<text x=\"8\" y=\"14\" ").append(SANS).append(" font-size=\"11\" fill=\"currentColor\" opacity=\"0.6\">")
+                .append("<text x=\"8\" y=\"14\" ").append(FONT).append(" font-size=\"11\" fill=\"currentColor\" opacity=\"0.6\">")
                 .append(map.wireRuns().isEmpty() ? "Sin cantones dados de alta en esta via" : "Cantones").append("</text>");
         for (TrackMapDto.WireRun run : map.wireRuns()) {
             band(svg, run, axis.band(run), messengerY, axis);
@@ -288,7 +289,7 @@ public final class ProductionMapDrawing {
             }
         }
         String text = bandWidth < 96 ? run.code() : ProductionFormats.join(run.code(), ProductionFormats.percent(run.ratio()));
-        svg.append("<text x=\"").append(n(from + bandWidth / 2)).append("\" y=\"").append(y + 15).append("\" ").append(SANS)
+        svg.append("<text x=\"").append(n(from + bandWidth / 2)).append("\" y=\"").append(y + 15).append("\" ").append(FONT)
                 .append(" font-size=\"11\" font-weight=\"600\" fill=\"#212529\" text-anchor=\"middle\">").append(esc(text)).append("</text></g>");
     }
 
@@ -329,7 +330,7 @@ public final class ProductionMapDrawing {
         svg.append("<rect x=\"").append(n(fromX)).append("\" y=\"").append(messengerY).append("\" width=\"").append(n(toX - fromX)).append("\" height=\"")
                 .append(contactY - messengerY).append("\" fill=\"transparent\"/>");
         if (span.lengthM() != null && Math.abs(toX - fromX) >= 44) {
-            svg.append("<text x=\"").append(n((fromX + toX) / 2)).append("\" y=\"").append(groundY + 62).append("\" ").append(SANS)
+            svg.append("<text x=\"").append(n((fromX + toX) / 2)).append("\" y=\"").append(groundY + 62).append("\" ").append(FONT)
                     .append(" font-size=\"9\" fill=\"currentColor\" opacity=\"0.6\" text-anchor=\"middle\">")
                     .append(esc(ProductionFormats.quantity(span.lengthM(), WorkUnit.METRE))).append("</text>");
         }
@@ -352,12 +353,12 @@ public final class ProductionMapDrawing {
                     .append(n(x - 3)).append("\" y=\"").append(poleTop + 1).append("\" width=\"6\" height=\"").append(contactY - poleTop - 6)
                     .append("\" rx=\"1\" fill=\"").append(mastFill).append("\" stroke=\"").append(mastColors.stroke()).append("\" stroke-width=\"1.5\"/>");
             if (labelled) {
-                svg.append("<text x=\"").append(n(x)).append("\" y=\"").append(groundY + 30).append("\" ").append(SANS)
+                svg.append("<text x=\"").append(n(x)).append("\" y=\"").append(groundY + 30).append("\" ").append(FONT)
                         .append(" font-size=\"11\" font-weight=\"600\" fill=\"currentColor\" text-anchor=\"middle\">").append(esc(pole.code())).append("</text>");
             }
             if (labelled && pole.kp() != null) {
                 svg.append("<text x=\"").append(n(x)).append("\" y=\"").append(groundY + 44)
-                        .append("\" font-family=\"monospace\" font-size=\"10\" fill=\"currentColor\" opacity=\"0.75\" text-anchor=\"middle\">")
+                        .append("\" ").append(FONT).append(" font-size=\"10\" fill=\"currentColor\" opacity=\"0.75\" text-anchor=\"middle\">")
                         .append(esc(ProductionFormats.number(pole.kp()))).append("</text>");
             }
             svg.append("</g>");
@@ -405,19 +406,19 @@ public final class ProductionMapDrawing {
         }
         if (arms.size() > 1) {
             svg.append("<text data-kind=\"cantilever-count\" x=\"").append(n(x + (arms.size() - 1) * CANTILEVER_STEP + 7)).append("\" y=\"")
-                    .append(messengerY - 7).append("\" ").append(SANS).append(" font-size=\"9\" font-weight=\"600\" fill=\"currentColor\">×")
+                    .append(messengerY - 7).append("\" ").append(FONT).append(" font-size=\"9\" font-weight=\"600\" fill=\"currentColor\">×")
                     .append(arms.size()).append("</text>");
         }
         svg.append("<circle cx=\"").append(n(x)).append("\" cy=\"").append(messengerY).append("\" r=\"2.5\" fill=\"#495057\"/><circle cx=\"").append(n(x))
                 .append("\" cy=\"").append(contactY).append("\" r=\"2.5\" fill=\"#495057\"/>");
         if (labelled) {
             svg.append("<text x=\"").append(n(x - MAST_OFFSET / 2.0)).append("\" y=\"")
-                    .append(groundY + 30).append("\" ").append(SANS).append(" font-size=\"11\" font-weight=\"600\" fill=\"currentColor\" text-anchor=\"middle\">")
+                    .append(groundY + 30).append("\" ").append(FONT).append(" font-size=\"11\" font-weight=\"600\" fill=\"currentColor\" text-anchor=\"middle\">")
                     .append(esc(pole.code())).append("</text>");
         }
         if (labelled && pole.kp() != null) {
             svg.append("<text x=\"").append(n(x - MAST_OFFSET / 2.0)).append("\" y=\"").append(groundY + 44)
-                    .append("\" font-family=\"monospace\" font-size=\"10\" fill=\"currentColor\" opacity=\"0.75\" text-anchor=\"middle\">")
+                    .append("\" ").append(FONT).append(" font-size=\"10\" fill=\"currentColor\" opacity=\"0.75\" text-anchor=\"middle\">")
                     .append(esc(ProductionFormats.number(pole.kp()))).append("</text>");
         }
         svg.append("</g>");
@@ -432,7 +433,7 @@ public final class ProductionMapDrawing {
         svg.append("<g data-kind=\"device\" data-type=\"").append(device.type() == null ? "" : device.type().name()).append("\" data-state=\"")
                 .append(stateName(device.part() == null ? null : device.part().state())).append("\" opacity=\"").append(device.isEnabled() ? "1" : "0.45")
                 .append("\"><title>").append(esc(deviceTitle(device))).append("</title>");
-        String text = "\" " + SANS + " font-size=\"9\" font-weight=\"600\" fill=\"currentColor\" text-anchor=\"middle\">";
+        String text = "\" " + FONT + " font-size=\"9\" font-weight=\"600\" fill=\"currentColor\" text-anchor=\"middle\">";
         if (device.type() == WorkElementType.SECTION_INSULATOR) {
             double x = at + slot * 14;
             svg.append("<rect x=\"").append(n(x - 5)).append("\" y=\"").append(contactY - 7).append("\" width=\"10\" height=\"14\" rx=\"2\" fill=\"")

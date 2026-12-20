@@ -100,7 +100,10 @@ public abstract class MasterView<D extends MasterDto> extends VerticalLayout {
         configureColumns(grid);
         grid.addColumn(dto -> dto.getVersionDate() == null ? "" : DATE_TIME.format(dto.getVersionDate()))
                 .setHeader("Modificado").setKey("versionDate").setSortProperty("versionDate").setSortable(true).setAutoWidth(true);
-        grid.addColumn(new ComponentRenderer<>(this::rowActions)).setHeader("").setKey(ACTIONS_COLUMN).setAutoWidth(true).setFlexGrow(0);
+        // Fija a la derecha: con muchas columnas (Perfiles) la tabla se desplaza en horizontal, y los botones de cada fila
+        // tienen que verse sin desplazarla; si no, quedan cortados en el borde y no se pueden pulsar.
+        grid.addColumn(new ComponentRenderer<>(this::rowActions)).setHeader("").setKey(ACTIONS_COLUMN).setAutoWidth(true).setFlexGrow(0)
+                .setFrozenToEnd(true);
         if (canWrite) {
             grid.addItemDoubleClickListener(event -> edit(event.getItem()));
         }
@@ -141,6 +144,8 @@ public abstract class MasterView<D extends MasterDto> extends VerticalLayout {
         search.addValueChangeListener(change -> refresh());
         filters.add(search);
         filters.setAlignItems(FlexComponent.Alignment.BASELINE);
+        // En una pantalla estrecha los filtros bajan de linea en vez de salirse por la derecha.
+        filters.setWrap(true);
 
         Button reload = new Button("Recargar", VaadinIcon.REFRESH.create(), click -> refresh());
         Button create = new Button("Nuevo", VaadinIcon.PLUS.create(), click -> edit(null));
@@ -150,6 +155,7 @@ public abstract class MasterView<D extends MasterDto> extends VerticalLayout {
         HorizontalLayout toolbar = new HorizontalLayout(filters, reload, count, create);
         toolbar.setWidthFull();
         toolbar.setAlignItems(FlexComponent.Alignment.BASELINE);
+        toolbar.setWrap(true);
         toolbar.expand(count);
         return toolbar;
     }
