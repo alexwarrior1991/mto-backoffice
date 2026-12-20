@@ -132,6 +132,7 @@ import com.alejandro.mtobackoffice.client.error.NotFoundApiException;
 import com.alejandro.mtobackoffice.client.error.ServiceUnavailableApiException;
 import com.alejandro.mtobackoffice.client.error.SessionExpiredApiException;
 import com.alejandro.mtobackoffice.client.error.TooManyRequestsApiException;
+import com.alejandro.mtobackoffice.client.error.UnansweredApiException;
 import com.alejandro.mtobackoffice.client.error.UnreachableApiException;
 import com.alejandro.mtobackoffice.client.error.ValidationApiException;
 import com.alejandro.mtobackoffice.client.maintenance.OperationClient;
@@ -162,8 +163,24 @@ import org.springframework.web.client.RestClient;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.math.BigDecimal;
+import java.io.EOFException;
+import java.io.IOException;
 import java.net.ConnectException;
+import java.net.InetAddress;
+import java.net.NoRouteToHostException;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+import java.net.http.HttpConnectTimeoutException;
+import java.net.http.HttpTimeoutException;
+import java.nio.channels.UnresolvedAddressException;
+import java.util.function.IntFunction;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -337,6 +354,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
@@ -839,9 +857,10 @@ class ClientLayerTest {
     }
 
     /**
-     * El gateway no contesta (conexion rechazada, timeout): no hay respuesta que decodificar, y aun asi
-     * sale tipado, con el id de correlacion que se mando como referencia, y no como el
-     * ResourceAccessException del RestClient, que ninguna vista captura.
+     * El gateway no contesta: no hay respuesta que decodificar, y aun asi sale tipado, con el id de
+     * correlacion que se mando como referencia, y no como el ResourceAccessException del RestClient, que
+     * ninguna vista captura. Son dos casos: la peticion que salio y se quedo sin respuesta (el plazo de
+     * lectura: no se sabe si se hizo) y la que no llego a salir (no se pudo conectar: vale reintentar).
      */
     @Test
     void aTransportFailureIsTypedAndCarriesTheCorrelationIdThatWasSent() {
@@ -849,26 +868,121 @@ class ClientLayerTest {
         server.expect(requestTo(GATEWAY + "/api/configuration/profile-statuses"))
                 .andRespond(request -> {
                     sent.set(request.getHeaders().getFirst("X-Correlation-Id"));
-                    throw new SocketTimeoutException("Read timed out");
+                    throw new HttpTimeoutException("Request cancelled");
                 });
 
-        UnreachableApiException exception = assertThrows(UnreachableApiException.class,
+        UnansweredApiException exception = assertThrows(UnansweredApiException.class,
                 () -> asUser(() -> lovClient.findAll(LovResource.PROFILE_STATUSES)));
 
         assertNotNull(sent.get());
         assertEquals(sent.get(), exception.getCorrelationId());
         assertEquals(sent.get(), exception.getReference(), "la referencia que ensena el aviso");
         assertEquals("GET /api/configuration/profile-statuses", exception.getOperation());
-        assertInstanceOf(SocketTimeoutException.class, exception.getCause());
-        assertTrue(exception.getMessage().contains("Read timed out"), exception.getMessage());
+        assertEquals(504, exception.getStatus().value(), "lo que responde una descarga servida por esta aplicacion");
+        assertInstanceOf(HttpTimeoutException.class, exception.getCause());
+        assertTrue(exception.getMessage().contains("Request cancelled"), exception.getMessage());
 
-        // Tambien una conexion rechazada, y en una escritura.
+        // Una conexion rechazada, y en una escritura: no llego a salir.
         server.reset();
         server.expect(requestTo(GATEWAY + "/api/notifications/inbox/read-all"))
                 .andRespond(withException(new ConnectException("Connection refused")));
         UnreachableApiException refused = assertThrows(UnreachableApiException.class,
                 () -> asUser(() -> notificationClient.markAllRead()));
         assertEquals("POST /api/notifications/inbox/read-all", refused.getOperation());
+        assertEquals(503, refused.getStatus().value());
+        assertNotNull(refused.getReference());
+    }
+
+    /**
+     * Que excepcion es cada caso, una a una: solo lo que dice sin duda que no se llego a conectar es «no
+     * salio»; el plazo de lectura, un corte sin respuesta y lo que no se sabe clasificar caen del lado de
+     * «no se sabe si se hizo».
+     */
+    @Test
+    void onlyAFailureToConnectMeansTheRequestNeverLeftAndAnythingElseIsAnUnknownOutcome() {
+        List<IOException> neverSent = List.of(
+                new ConnectException(),
+                new HttpConnectTimeoutException("HTTP connect timed out"),
+                new UnknownHostException("gateway"),
+                new NoRouteToHostException("No route to host"),
+                new IOException("wrapped", new ConnectException("Connection refused")),
+                (IOException) new ConnectException().initCause(new UnresolvedAddressException()));
+        for (IOException failure : neverSent) {
+            server.reset();
+            server.expect(requestTo(GATEWAY + "/api/notifications/inbox/read-all")).andRespond(withException(failure));
+            assertThrows(UnreachableApiException.class, () -> asUser(() -> notificationClient.markAllRead()),
+                    failure.toString());
+        }
+
+        List<IOException> sentWithoutAnswer = List.of(
+                new HttpTimeoutException("Request cancelled"),
+                new SocketTimeoutException("Read timed out"),
+                new IOException("HTTP/1.1 header parser received no bytes", new EOFException("EOF reached while reading")),
+                new SocketException("Connection reset"),
+                new IOException("Request was cancelled"));
+        for (IOException failure : sentWithoutAnswer) {
+            server.reset();
+            server.expect(requestTo(GATEWAY + "/api/notifications/inbox/read-all")).andRespond(withException(failure));
+            UnansweredApiException unanswered = assertThrows(UnansweredApiException.class,
+                    () -> asUser(() -> notificationClient.markAllRead()), failure.toString());
+            assertNotNull(unanswered.getReference());
+        }
+    }
+
+    /**
+     * Lo mismo con el cliente HTTP de verdad, el que Boot elige para este classpath (el de la JDK), contra
+     * sockets locales: lo que lanza para un plazo de lectura no es lo que lanza para una conexion que no se
+     * abre, y de ahi sale la distincion. Si un dia Boot elige otra fabrica, esto lo dice.
+     */
+    @Test
+    void theRealHttpClientTellsAReadTimeoutFromAConnectionThatNeverOpened() throws Exception {
+        ClientHttpRequestFactory factory = ClientHttpRequestFactoryBuilder.detect().build(HttpClientSettings.defaults()
+                .withConnectTimeout(Duration.ofSeconds(2)).withReadTimeout(Duration.ofMillis(700)));
+        assertInstanceOf(JdkClientHttpRequestFactory.class, factory);
+        UserTokenProvider tokens = new UserTokenProvider(null, "keycloak") {
+            @Override
+            public String accessToken(String principalName) {
+                return "token";
+            }
+        };
+        ApiErrorDecoder decoder = new ApiErrorDecoder(new JsonMapper(), "X-Correlation-Id");
+        IntFunction<NotificationClient> clientAt = port -> GatewayClientConfiguration.proxyFactory(
+                GatewayClientConfiguration.gatewayRestClient(RestClient.builder().requestFactory(factory),
+                        "http://127.0.0.1:" + port, "X-Correlation-Id", tokens, decoder))
+                .createClient(NotificationClient.class);
+
+        // Acepta la conexion y no contesta: el plazo de lectura. La peticion salio.
+        try (ServerSocket mute = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            NotificationClient client = clientAt.apply(mute.getLocalPort());
+            UnansweredApiException timedOut = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                    () -> assertThrows(UnansweredApiException.class, () -> asUser(() -> client.markAllRead())));
+            assertInstanceOf(HttpTimeoutException.class, timedOut.getCause());
+            assertFalse(timedOut.getCause() instanceof HttpConnectTimeoutException);
+            assertNotNull(timedOut.getReference());
+        }
+
+        // Lee la peticion y cierra sin contestar: tambien salio.
+        try (ServerSocket closing = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> {
+                try (Socket socket = closing.accept()) {
+                    socket.getInputStream().read(new byte[4096]);
+                } catch (IOException ignored) {
+                    // el test cierra el socket
+                }
+            });
+            NotificationClient client = clientAt.apply(closing.getLocalPort());
+            assertThrows(UnansweredApiException.class, () -> asUser(() -> client.markAllRead()));
+        }
+
+        // Nadie escucha: la conexion se rechaza y la peticion no sale.
+        int free;
+        try (ServerSocket closed = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            free = closed.getLocalPort();
+        }
+        NotificationClient nobody = clientAt.apply(free);
+        UnreachableApiException refused = assertThrows(UnreachableApiException.class,
+                () -> asUser(() -> nobody.markAllRead()));
+        assertInstanceOf(ConnectException.class, refused.getCause());
         assertNotNull(refused.getReference());
     }
 

@@ -3,11 +3,14 @@ package com.alejandro.mtobackoffice.client.error;
 import org.springframework.http.HttpStatus;
 
 /**
- * La llamada no ha tenido respuesta: el gateway no acepta la conexion, no se resuelve su nombre o
- * no ha contestado dentro del {@code read-timeout}. No hay estado ni cuerpo que leer, asi que no
- * pasa por {@link ApiErrorDecoder}: lo traduce {@code TransportFailureInterceptor}, y es el
- * {@code NetworkError} de mto-frontend. Es transitorio, y su referencia es el
- * {@code X-Correlation-Id} que se mando, por si la llamada llego al gateway antes de cortarse.
+ * La peticion no llego a salir: el gateway no acepta la conexion, no se resuelve su nombre o no se
+ * conecta dentro del {@code connect-timeout}. No hay estado ni cuerpo que leer, asi que no pasa por
+ * {@link ApiErrorDecoder}: lo traduce {@code TransportFailureInterceptor}, y es el {@code NetworkError}
+ * de mto-frontend. Nadie pudo hacer nada con ella: es transitorio y reintentar vale. Su referencia es
+ * el {@code X-Correlation-Id} que se habria mandado.
+ *
+ * <p>La que si salio y se quedo sin respuesta (el {@code read-timeout}) es otra cosa,
+ * {@link UnansweredApiException}: no se sabe si se hizo.</p>
  *
  * <p>Tambien lo es que Keycloak no conteste al renovar el token de la persona ({@code UserTokenProvider}):
  * no es una sesion caducada, la llamada al gateway no llego a salir (no hay referencia) y reintentar vale.</p>

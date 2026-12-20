@@ -764,10 +764,13 @@ Con `dev` el secreto del cliente ya viene puesto (`mto-backoffice-secret`, el qu
   (`Retry-After`, `service`) y su 504 (el mismo cuerpo, sin `Retry-After`: la petición salió y el servicio
   no contestó en 15 s), y los convierte en `NotFoundApiException`, `ValidationApiException`, `ForbiddenApiException`,
   `SessionExpiredApiException`, `ConflictApiException` o `ServiceUnavailableApiException`. Lo que no
-  llega a ser una respuesta (el gateway no acepta la conexión, su nombre no se resuelve o no contesta
-  en el `read-timeout`) lo tipa `TransportFailureInterceptor` como `UnreachableApiException`, con el
-  `X-Correlation-Id` que se mandó como referencia: es el `NetworkError` de mto-frontend, y se dice
-  igual («No se ha podido contactar con el servidor…»). **Un 504 no se dice como un 503**: el 503 es
+  llega a ser una respuesta lo tipa `TransportFailureInterceptor`, con el `X-Correlation-Id` que se mandó
+  como referencia, en dos casos. Si la petición no llegó a salir (el gateway no acepta la conexión, su
+  nombre no se resuelve o no se conecta en el `connect-timeout`) es `UnreachableApiException`, el
+  `NetworkError` de mto-frontend, y se dice igual («No se ha podido contactar con el servidor. Comprueba
+  la conexión y vuelve a intentarlo.»). Si salió y no hubo respuesta en el `read-timeout` (o no se sabe
+  clasificar el fallo) es `UnansweredApiException`, el `UnansweredError` de mto-frontend: el servicio pudo
+  hacerla, y se dice como el 504, sin invitar a reintentar. **Un 504 no se dice como un 503**: el 503 es
   transitorio («El servicio no está disponible ahora mismo. Inténtalo en N s.»: la petición no llegó a
   salir), y el 504, «El servicio no ha contestado a tiempo. No se sabe si la operación se hizo:
   compruébalo antes de repetirla.», con su referencia, porque el servicio pudo recibirla y hacerla. Como

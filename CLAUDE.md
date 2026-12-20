@@ -172,7 +172,8 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `ClientEnums`, lo que comparten los enumerados tolerantes (`parse` y `selectable`). Los
   errores en `client/error` (`ApiProblem`, `ApiErrorDecoder` y la jerarquía
   `BackofficeApiException`, con `TooManyRequestsApiException` llevando el cuerpo del 429 y
-  `UnreachableApiException`, la llamada sin respuesta).
+  `UnreachableApiException`, la llamada que no llegó a salir, y `UnansweredApiException`, la que salió y se
+  quedó sin respuesta).
 - `ui` — `MainLayout` (AppLayout, con «Abrir en mto-frontend» en la barra; el menú lo dan las vistas anotadas con `@Menu`, filtradas por
   `AccessAnnotationChecker`; las rutas con prefijo conocido (`infraestructura/*`, `usuarios/*`,
   `almacen/*`, `mantenimiento/*`, `recursos/*`, `produccion/*`, `notificaciones/*`, `actividad/*`) se agrupan por prefijo (`MainLayout.GROUPS`), una entrada cuya ruta es el propio prefijo es el
@@ -399,11 +400,20 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   fallback del gateway con `Retry-After` y `service`, o su 504, con el mismo cuerpo y sin `Retry-After`) y las vistas solo conocen
   `BackofficeApiException` y sus subclases. Un cuerpo que no es JSON va, acotado, al detalle, salvo que sea
   HTML (lo diga el `Content-Type` o el propio cuerpo: la página de error de un proxy), que no se enseña
-  nunca, como en mto-frontend: queda el estado y la referencia. Un fallo de transporte (el gateway no acepta la
-  conexión, no se resuelve o no contesta en el `read-timeout`, 20 s: por encima de los 15 s del
-  gateway hacia los servicios, para que su 503/504 llegue antes) tampoco sale crudo:
-  `TransportFailureInterceptor`, el último de la cadena, lo tipa como `UnreachableApiException` con
-  el `X-Correlation-Id` que se mandó, y se dice como el `NetworkError` de mto-frontend. **Un 504 no es un 503**: el 503 del gateway es
+  nunca, como en mto-frontend: queda el estado y la referencia. Un fallo de transporte tampoco sale crudo:
+  `TransportFailureInterceptor`, el último de la cadena, lo tipa con el `X-Correlation-Id` que se mandó, en
+  dos casos que no se dicen igual, como en mto-frontend. **La petición no llegó a salir** es
+  `UnreachableApiException` (el `NetworkError` de la SPA): «No se ha podido contactar con el servidor.
+  Comprueba la conexion y vuelve a intentarlo.». **Salió y no hubo respuesta** (el `read-timeout`, 20 s: por
+  encima de los 15 s del gateway hacia los servicios, para que su 503/504 llegue antes) es
+  `UnansweredApiException` (el `UnansweredError` de la SPA): el servicio pudo hacerla, y se dice como el 504
+  del gateway (`UiErrors.OUTCOME_UNKNOWN`), con su referencia y sin invitar a reintentar. Se distinguen por
+  lo que lanza el cliente de la JDK (`JdkClientHttpRequestFactory`, el que Boot elige con este classpath):
+  no salió con `ConnectException` (conexión rechazada, nombre sin resolver), `HttpConnectTimeoutException` (el
+  `connect-timeout`), `UnknownHostException`, `NoRouteToHostException` o `UnresolvedAddressException` en la
+  cadena de causas; el plazo de lectura es `HttpTimeoutException` a secas, y eso, un gateway que cierra sin
+  contestar y **cualquier otra cosa** caen del lado de «no se sabe si se hizo». Keycloak mudo al renovar
+  sigue siendo `UnreachableApiException`: la llamada al gateway ni salió. **Un 504 no es un 503**: el 503 del gateway es
   transitorio (la petición no llegó a salir: «El servicio no esta disponible ahora mismo. Intentalo en N s.»),
   y el 504 es que salió y el servicio no contestó en sus 15 s, así que pudo hacerla: se dice «El servicio no
   ha contestado a tiempo. No se sabe si la operacion se hizo: compruebalo antes de repetirla.»
@@ -667,8 +677,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   en una orden en borrador o planificada sobre un tramo o con EP: una sobre un aislador o un
   seccionador también genera.
 - **«Sacar a la persona» son tres llamadas en ese orden, y no se funden en una.** Desactivar
-  solo bloquea el siguiente login, cerrar las sesiones no toca las offline y un token offline
-  sobrevive a las dos cosas hasta que se revoca: es lo que el README de `mto-users` deja
+  solo bloquea el siguiente login; cerrar las sesiones no cierra las offline, y de sus tokens solo deja
+  sin renovar los emitidos antes de ese segundo (fija el `notBefore` del usuario); únicamente cerrar la
+  sesión offline lo revoca se emitiera cuando se emitiera: es lo que el README de `mto-users` deja
   explícitamente en manos del cliente. `TakeOut.run` hace `PATCH /enabled {false}`,
   `DELETE /sessions` y `DELETE /offline-sessions`, para en el primer `BackofficeApiException` y
   devuelve lo hecho y el paso que falló; el botón pide `users-write` **y** `users-sessions-write`
@@ -1315,7 +1326,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
 Una clase por capa; se añaden métodos, no clases: `ClientLayerTest` (interfaces `@HttpExchange` y
 `RestClient` reales contra `MockRestServiceServer`: prefijo del gateway, Bearer y correlación, forma
 de página, `problem+json` de configuration, 401/403 y 503 del gateway, su 504 con el servicio y la referencia y sin `Retry-After`, cuerpo no JSON, un fallo de
-transporte tipado con el id de correlación que se mandó; los
+transporte tipado con el id de correlación que se mandó, en sus dos casos (no llegó a salir, o salió y no hubo respuesta: qué
+excepción es cada uno, y el cliente HTTP de verdad contra sockets locales con su plazo de lectura, un cierre sin respuesta y una
+conexión rechazada); los
 catálogos: el `versionNumber` leído en el `PUT` y en el lote, y los dos 409 de configuration
 (`CON-001` y `BUS-002`) distinguidos por su código; los maestros: resolución del genérico, la vía
 borrada entera con `cascade=true` y el 409 de lo que cuelga con su detalle y sus `dependents`,
@@ -1374,7 +1387,7 @@ del access token cortados en su plazo, la fábrica del ID token que sigue verifi
 audiencia, y un plazo a cero que impide arrancar), `ViewLayerTest` (Karibu-Testing 2.7.3 sobre el contexto de Spring: el catálogo
 de la ruta y su filtro local, menú por roles, controles de escritura ocultos sin permiso, alta por
 diálogo, errores del servicio campo a campo, el gateway inalcanzable dicho por la pantalla y callado
-por la campana, el 504 del gateway dicho como «no se sabe si se hizo» y no como el 503, la modificación con la versión leída y la siguiente
+por la campana, el 504 del gateway dicho como «no se sabe si se hizo» y no como el 503, la llamada que salió y se quedó sin respuesta en su plazo dicha igual que ese 504 y no como el gateway caído, la modificación con la versión leída y la siguiente
 con la recargada, la versión vieja con su aviso de recargar y el diálogo abierto, los dos 409 de
 configuration dichos distinto, borrado con confirmación, lote sobre la selección con la versión
 de cada fila, parser del alta múltiple, notificación de error, diagnóstico de audiencias; los

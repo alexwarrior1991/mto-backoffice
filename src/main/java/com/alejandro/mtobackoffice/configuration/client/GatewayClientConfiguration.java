@@ -65,8 +65,10 @@ import tools.jackson.databind.ObjectMapper;
  * <p>Un solo {@link RestClient} con tres interceptores —el Bearer de la persona, el
  * {@code X-Correlation-Id} y el que tipa un fallo de transporte— y un traductor de errores. No hay
  * circuit breaker aqui: el gateway ya tiene el suyo por servicio y su 503 llega traducido como
- * {@code ServiceUnavailableApiException}; si es el gateway el que no contesta (conexion rechazada,
- * timeout), {@code UnreachableApiException}. Los timeouts los fija {@code spring.http.clients.*}.</p>
+ * {@code ServiceUnavailableApiException}; si es el gateway el que no contesta,
+ * {@code UnreachableApiException} cuando la peticion no llego a salir (conexion rechazada, plazo de
+ * conexion) y {@code UnansweredApiException} cuando salio y vencio el plazo de lectura. Los timeouts los
+ * fija {@code spring.http.clients.*}.</p>
  */
 @Configuration
 @EnableConfigurationProperties({GatewayProperties.class, CorrelationProperties.class})
