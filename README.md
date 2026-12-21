@@ -332,9 +332,10 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   una tabla por vía y kp, con el vehículo para desempatar, donde un remolcado está donde su portador y
   «Actualizar» vuelve a pedirla, sin sondeo. Todas esas reglas (la de 2 a 6, los niveles, las
   categorías, la movilidad) están copiadas del servicio solo para no ofrecer lo que va a fallar: quien
-  decide es `mto-resources` (409 `UNI-001`, `VEH-001`). En **mantenimiento**, un equipo que llega de
-  `mto-resources` se lee (su jefe, su supervisor y sus linemen, y botones a su unidad y a su vehículo;
-  modificarlo sería 409 `TEA-001`); el **turno** elige su jefe, su supervisor, sus linemen y sus
+  decide es `mto-resources` (409 `UNI-001`, `VEH-001`). En **mantenimiento**, los equipos se leen (se crean y se
+  cambian en Recursos > Organigrama: su jefe, su supervisor, sus linemen y sus vehículos, con el principal
+  marcado, y botones a su unidad y a su vehículo principal; uno local de antes, «Local (ya no se usa)»), y una
+  orden o un turno nuevos solo ofrecen los activos de `mto-resources` (lo demás sería 409 `TEA-001`); el **turno** elige su jefe, su supervisor, sus linemen y sus
   vehículos en `mto-resources` (con `resources-read`; vacíos en el alta, los copia el servicio del
   equipo), y **cerrarlo dice dónde queda cada vehículo** (un sitio que alcanza por su movilidad, una vía
   y su kp, o un texto), que es lo que `mto-resources` lee para moverlo; y **generar tareas** de un EP
@@ -452,6 +453,16 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   paquete y actividad, los **rendimientos** por equipo y el **catálogo de actividades**. Las cifras son del
   servicio, que solo cuenta lo de partes enviados o aprobados. Usuarios de desarrollo: `produccion.lector`,
   `produccion.encargado` y `produccion.responsable` (los declara `mto-production`).
+- **Equipos con sus vehículos y sus usuarios**, a la par con mto-frontend. En **Recursos**, el usuario de
+  una persona se elige entre los de Keycloak (con `users-read`; que exista lo comprueba `mto-resources`, 400
+  `PER-001` en el campo), la lista y la ficha dicen «Usuario desactivado» y enlazan a su ficha en Usuarios (y
+  la de un usuario, a su persona); un equipo trabaja con sus **vehículos**, uno el principal (uno nuevo
+  necesita al menos uno; quien lo dirige necesita un usuario), y Puestos y perfiles gana la sección «Sin
+  usuario activo». En **Mantenimiento**, los equipos se leen y una orden o un turno nuevos solo ofrecen los
+  activos de `mto-resources`; la persona de una orden se elige entre las personas activas con usuario (con
+  `resources-read`), y un turno sin su jefe y dos linemen no ofrece «Iniciar». En **Producción**, un parte
+  dice sus vehículos y, en borrador, se cambian enteros entre la flota activa (20 como mucho). Ante un
+  servicio anterior, que no manda las claves nuevas, todo sigue como antes.
 
 | Acción sobre un trabajo | Roles de cliente de `mto-configuration-api` |
 |---|---|
@@ -747,7 +758,7 @@ Con `dev` el secreto del cliente ya viene puesto (`mto-backoffice-secret`, el qu
   que el servicio calcula, como el próximo preventivo, no se ordena). Sus modificaciones son un
   **`PATCH` merge-patch** con la versión leída: los formularios mandan lo que cambió, lo que se
   vació viaja a `null`, y si otra persona guardó antes, el servicio responde 409 `CON-001` y la
-  notificación pide recargar. Los equipos son la excepción: su `PUT` es completo. Los enumerados de mantenimiento toleran valores nuevos: uno que esta versión no conoce
+  notificación pide recargar. Los equipos no se escriben aquí. Los enumerados de mantenimiento toleran valores nuevos: uno que esta versión no conoce
   se lee como «Desconocido» en vez de romper la página. Los de almacén, historial y trabajos
   también (ver `CLAUDE.md`).
 - Errores: `ApiErrorDecoder` entiende el `application/problem+json` de `mto-configuration` (`code`,

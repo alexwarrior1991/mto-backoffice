@@ -1,5 +1,9 @@
 package com.alejandro.mtobackoffice.ui.production;
 
+import java.util.List;
+import java.util.stream.Collectors;
+import com.alejandro.mtobackoffice.client.dto.production.ReportVehicleDto;
+import com.alejandro.mtobackoffice.client.dto.production.FleetVehicleDto;
 import com.alejandro.mtobackoffice.client.dto.production.DailyReportDto;
 import com.alejandro.mtobackoffice.client.dto.production.MaterialUsageDto;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressEntryDto;
@@ -59,6 +63,9 @@ import java.util.function.Supplier;
 public class DailyReportDetailView extends VerticalLayout implements BeforeEnterObserver, HasDynamicTitle {
 
     public static final String REPORT_ID_PARAMETER = "reportId";
+    public static final String VEHICLES_ID = "report-vehicles";
+    public static final String CHANGE_VEHICLES_ID = "report-change-vehicles";
+    static final String NO_VEHICLES = "Este parte no tiene vehiculos.";
 
     private final ProductionClients clients;
     private final ProductionNames names;
@@ -75,6 +82,12 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
     private final HorizontalLayout buttons = new HorizontalLayout();
     private final HorizontalLayout entriesBar = new HorizontalLayout();
     private final HorizontalLayout peopleBar = new HorizontalLayout();
+    private final HorizontalLayout vehiclesBar = new HorizontalLayout();
+    private final Span vehicles = new Span();
+    /** La flota activa, leida la primera vez que hace falta; {@code null} mientras no se sabe. */
+    private List<FleetVehicleDto> fleet;
+    /** Un servicio anterior no tiene la flota (404) ni la ruta de los vehiculos de un parte: no se ofrece cambiarlos. */
+    private boolean fleetMissing;
     private final HorizontalLayout materialsBar = new HorizontalLayout();
     private final Grid<MaterialUsageDto> materials = new Grid<>();
     private final Grid<ProgressEntryDto> entries = new Grid<>();
@@ -102,6 +115,8 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
         buttons.getStyle().set("flex-wrap", "wrap");
         entriesBar.setAlignItems(FlexComponent.Alignment.BASELINE);
         peopleBar.setAlignItems(FlexComponent.Alignment.BASELINE);
+        vehiclesBar.setAlignItems(FlexComponent.Alignment.BASELINE);
+        vehicles.setId(VEHICLES_ID);
         materialsBar.setAlignItems(FlexComponent.Alignment.BASELINE);
 
         entries.setId("report-entries-grid");
@@ -130,7 +145,7 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
         people.addColumn(person -> ProductionFormats.number(person.hours())).setHeader("Horas").setKey("hours").setAutoWidth(true);
         people.setAllRowsVisible(true);
 
-        add(heading, summary, rejection, buttons, entriesBar, entries, materialsBar, materials, peopleBar, people);
+        add(heading, summary, rejection, buttons, entriesBar, entries, materialsBar, materials, peopleBar, people, vehiclesBar, vehicles);
     }
 
     @Override
@@ -235,9 +250,42 @@ public class DailyReportDetailView extends VerticalLayout implements BeforeEnter
             change.setId("report-change-people");
             peopleBar.add(change);
         }
+        vehiclesBar.removeAll();
+        vehiclesBar.add(new H3("Vehiculos"), new Span(loaded.vehicles().size() == 1 ? "1 vehiculo" : loaded.vehicles().size() + " vehiculos"));
+        if (editable && offersVehicles()) {
+            Button change = new Button("Vehiculos", VaadinIcon.TRUCK.create(),
+                    click -> new ReportVehiclesDialog(loaded, fleet == null ? List.of() : fleet, clients, this::paint).open());
+            change.setId(CHANGE_VEHICLES_ID);
+            vehiclesBar.add(change);
+        }
+        vehicles.setText(loaded.vehicles().isEmpty() ? NO_VEHICLES
+                : loaded.vehicles().stream().map(ReportVehicleDto::label).collect(Collectors.joining(", ")));
         entries.setItems(loaded.entries());
         entries.getColumnByKey("actions").setVisible(editable);
         people.setItems(loaded.people());
+    }
+
+    /**
+     * Si se ofrece cambiar los vehiculos: la flota activa se pide una vez, cuando un borrador la necesita. Un
+     * 404 es un servicio anterior, sin flota ni ruta de vehiculos: no se ofrece. Otro fallo se avisa, y se
+     * ofrece igual (con lo que ya lleva el parte) y se vuelve a pedir la proxima vez.
+     */
+    private boolean offersVehicles() {
+        if (fleetMissing) {
+            return false;
+        }
+        if (fleet == null) {
+            try {
+                List<FleetVehicleDto> read = clients.catalog().vehicles(true);
+                fleet = read == null ? List.of() : read;
+            } catch (NotFoundApiException missing) {
+                fleetMissing = true;
+                return false;
+            } catch (BackofficeApiException failure) {
+                UiErrors.show(failure);
+            }
+        }
+        return true;
     }
 
     private void paintButtons(DailyReportDto loaded, boolean editable) {

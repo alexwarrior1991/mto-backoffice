@@ -1,5 +1,6 @@
 package com.alejandro.mtobackoffice.client.production;
 
+import com.alejandro.mtobackoffice.client.dto.production.FleetVehicleDto;
 import com.alejandro.mtobackoffice.client.dto.MergePatch;
 import com.alejandro.mtobackoffice.client.dto.PageResponse;
 import com.alejandro.mtobackoffice.client.dto.RevisionDto;
@@ -57,6 +58,13 @@ public interface ProductionCatalogClient {
     @GetExchange("/teams")
     List<ProductionTeamDto> teams(@RequestParam(value = "active", required = false) Boolean active,
                                   @RequestParam(value = "executionPackageId", required = false) Long executionPackageId);
+
+    /**
+     * La flota que mto-production guarda de mto-resources, entera y por codigo; con {@code active}, solo la
+     * activa. Un servicio anterior no tiene la ruta: 404.
+     */
+    @GetExchange("/vehicles")
+    List<FleetVehicleDto> vehicles(@RequestParam(value = "active", required = false) Boolean active);
 
     @GetExchange("/elements")
     PageResponse<WorkElementDto> elements(@RequestParam(value = "type", required = false) WorkElementType type,

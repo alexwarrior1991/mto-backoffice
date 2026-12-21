@@ -1,5 +1,12 @@
 package com.alejandro.mtobackoffice.client;
 
+import com.alejandro.mtobackoffice.client.dto.maintenance.TeamVehicleRefDto;
+import com.alejandro.mtobackoffice.client.dto.production.ProductionTeamDto;
+import com.alejandro.mtobackoffice.client.dto.production.DailyReportDto;
+import com.alejandro.mtobackoffice.client.dto.production.FleetVehicleDto;
+import com.alejandro.mtobackoffice.client.dto.production.ReportVehicleDto;
+import com.alejandro.mtobackoffice.client.dto.resources.UserDiscrepancyDto;
+import com.alejandro.mtobackoffice.client.dto.resources.TeamVehicleDto;
 import com.alejandro.mtobackoffice.client.dto.notification.AdminNotificationDto;
 import com.alejandro.mtobackoffice.client.dto.notification.AudienceKind;
 import com.alejandro.mtobackoffice.client.dto.notification.BroadcastChannel;
@@ -336,7 +343,6 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.SectionInsulatorInstal
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskUnit;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TeamDto;
-import com.alejandro.mtobackoffice.client.dto.maintenance.TeamRequest;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TrackKind;
 import com.alejandro.mtobackoffice.client.dto.maintenance.MonthlyReportDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ProgressReportDto;
@@ -2757,11 +2763,11 @@ class ClientLayerTest {
     }
 
     /**
-     * Los catalogos: equipos (el PUT es completo, asi que base y vehiculo vaciados viajan como
-     * null), tipos de tarea filtrados por grupo y plantillas con sus puntos.
+     * Los catalogos: equipos (solo se leen: se crean y se cambian en mto-resources), tipos de tarea
+     * filtrados por grupo y plantillas con sus puntos.
      */
     @Test
-    void maintenanceCataloguesAreReadAndTeamsAreWrittenWhole() {
+    void maintenanceCataloguesAreRead() {
         String team = "{\"id\":\"" + TEAM_ID + "\",\"code\":\"EQ-01\",\"name\":\"Brigada norte\",\"baseName\":\"Base Norte\","
                 + "\"vehicle\":\"DR-2\",\"active\":true,\"executionPackageIds\":[3,5],\"audit\":null}";
         // Uno sincronizado desde mto-resources: su unidad alli, su dotacion y su vehiculo; sin base.
@@ -2774,15 +2780,6 @@ class ClientLayerTest {
                 + "\"defaultVehicleId\":\"9d0e1f20-0000-4000-8000-000000000001\",\"audit\":null}";
         server.expect(requestTo(MAINTENANCE + "/teams")).andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("[" + team + "," + synced + "]", MediaType.APPLICATION_JSON));
-        server.expect(requestTo(MAINTENANCE + "/teams")).andExpect(method(HttpMethod.POST))
-                .andExpect(jsonPath("$.code").value("EQ-02"))
-                .andExpect(jsonPath("$.executionPackageIds[0]").value(3))
-                .andRespond(withSuccess(team.replace("EQ-01", "EQ-02"), MediaType.APPLICATION_JSON));
-        server.expect(requestTo(MAINTENANCE + "/teams/" + TEAM_ID)).andExpect(method(HttpMethod.PUT))
-                .andExpect(jsonPath("$.baseName").value(nullValue()))
-                .andExpect(jsonPath("$.vehicle").value(nullValue()))
-                .andExpect(jsonPath("$.active").value(false))
-                .andRespond(withSuccess(team, MediaType.APPLICATION_JSON));
         server.expect(requestTo(MAINTENANCE + "/task-types?functionalGroup=OVERHEAD_CONDUCTORS")).andExpect(method(HttpMethod.GET))
                 .andRespond(withSuccess("[{\"id\":\"2b3c4d5e-0000-4000-8000-000000000020\",\"code\":\"RG-04\",\"description\":\"Revision del hilo de contacto\","
                         + "\"functionalGroup\":\"OVERHEAD_CONDUCTORS\",\"standardMinutesPerUnit\":12.50,\"unit\":\"SPAN\",\"fixedMinutes\":null,"
@@ -2794,10 +2791,6 @@ class ClientLayerTest {
                         MediaType.APPLICATION_JSON));
 
         List<TeamDto> teams = asUser(() -> maintenanceCatalogClient.teams());
-        TeamDto created = asUser(() -> maintenanceCatalogClient.createTeam(new TeamRequest("EQ-02", "Brigada sur", null, null, true,
-                new java.util.TreeSet<>(Set.of(3L)))));
-        asUser(() -> maintenanceCatalogClient.updateTeam(UUID.fromString(TEAM_ID), new TeamRequest("EQ-01", "Brigada norte", null, null, false,
-                Set.of(3L, 5L))));
         List<TaskTypeDto> types = asUser(() -> maintenanceCatalogClient.taskTypes(FunctionalGroup.OVERHEAD_CONDUCTORS, null, null));
         List<InspectionTemplateDto> templates = asUser(() -> maintenanceCatalogClient.inspectionTemplates());
 
@@ -2810,7 +2803,6 @@ class ClientLayerTest {
         assertEquals("PER-000003 · Yossi Cohen", fromResources.leader().label());
         assertEquals(PersonCategory.UNKNOWN, fromResources.members().getFirst().category(), "una categoria nueva no rompe la lista");
         assertEquals(UUID.fromString("9d0e1f20-0000-4000-8000-000000000001"), fromResources.defaultVehicleId());
-        assertEquals("EQ-02", created.code());
         assertEquals(TaskUnit.SPAN, types.getFirst().unit());
         assertTrue(types.getFirst().requiresFullPossession());
         assertEquals(new BigDecimal("12.50"), types.getFirst().standardMinutesPerUnit());
@@ -4029,11 +4021,11 @@ class ClientLayerTest {
         UUID supervision = UUID.fromString(SUPERVISION_ID);
         List<UUID> linemen = List.of(UUID.fromString(LINEMAN_A), UUID.fromString(LINEMAN_B));
         asUser(() -> organizationClient.create(new OrganizationUnitRequest("B", "Equipo B", OrganizationUnitKind.TEAM, WorkDiscipline.MAINTENANCE,
-                supervision, UUID.fromString(PERSON_ID), new java.util.TreeSet<>(Set.of(9L, 11L)), null, linemen, java.time.LocalDate.of(2026, 10, 16))));
+                supervision, UUID.fromString(PERSON_ID), new java.util.TreeSet<>(Set.of(9L, 11L)), null, linemen, java.time.LocalDate.of(2026, 10, 16), null)));
         asUser(() -> organizationClient.create(new OrganizationUnitRequest("SUP-S", "Supervision sur", OrganizationUnitKind.SUPERVISION,
-                WorkDiscipline.MAINTENANCE, supervision, null, Set.of(), null, List.of(), null)));
+                WorkDiscipline.MAINTENANCE, supervision, null, Set.of(), null, List.of(), null, null)));
         asUser(() -> organizationClient.update(supervision, new MergePatch<>(new OrganizationUnitUpdateRequest(null, null, null,
-                new java.util.TreeSet<>(Set.of(6L, 4L)), null, null, null, null), Set.of("headPersonId"), 2L)));
+                new java.util.TreeSet<>(Set.of(6L, 4L)), null, null, null, null, null), Set.of("headPersonId"), 2L)));
         PageResponse<OrganizationUnitDto> children = asUser(() -> organizationClient.children(supervision, 0, 200));
         asUser(() -> organizationClient.replaceMembers(team.id(), new TeamMembersRequest(linemen, java.time.LocalDate.of(2026, 10, 20))));
         asUser(() -> organizationClient.addMember(team.id(), new TeamMemberRequest(linemen.getFirst(), null)));
@@ -5952,6 +5944,182 @@ class ClientLayerTest {
         assertEquals("C-01 · Montaje 1", teams.getFirst().label());
         assertEquals("PER-000003 · Yossi Cohen", teams.getFirst().crew().getFirst().label());
         assertEquals("68-2.05 (kp 2050)", elements.getFirst().label());
+        server.verify();
+    }
+
+    // --- Equipos de mto-resources con sus vehiculos y sus usuarios ------------------------------------
+
+    /**
+     * Lo que mto-resources dice del usuario de una persona ({@code keycloakUserId}, {@code userEnabled}; sin las
+     * claves, un servicio anterior, no esta desactivado), su 400 {@code PER-001} tipado, un equipo con sus
+     * {@code vehicles} (y sin la clave, su vehiculo por defecto como unico), el alta con {@code vehicleIds} y la
+     * seccion {@code withoutActiveUser} del informe, que sin la clave se queda a {@code null}.
+     */
+    @Test
+    void resourcesSayTheUserOfAPersonTheVehiclesOfATeamAndWhoHasNoActiveUser() {
+        String withUser = personJson(PERSON_ID, "PER-000003", "TEAM_LEADER", true)
+                .replace("\"keycloakUserId\":null", "\"keycloakUserId\":\"0d5f1d1a-1111-4e43-9a5b-000000000001\",\"userEnabled\":false");
+        server.expect(requestTo(RESOURCES + "/people/" + PERSON_ID)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(withUser, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(RESOURCES + "/people/" + PERSON_ID)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(personJson(PERSON_ID, "PER-000003", "TEAM_LEADER", true), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(RESOURCES + "/people")).andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"status\":400,\"error\":\"BAD_REQUEST\",\"message\":\"username: nadie is not a user of the realm\","
+                                + "\"errorCode\":\"PER-001\",\"correlationId\":\"corr-u1\",\"validationErrors\":[]}"));
+        String vehicles = ",\"vehicles\":[{\"id\":\"7a8b9c0d-0000-4000-8000-000000000002\",\"code\":\"BV-02\",\"name\":\"Bivial 2\",\"main\":false},"
+                + "{\"id\":\"7a8b9c0d-0000-4000-8000-000000000001\",\"code\":\"DR-01\",\"name\":\"Dresina 1\",\"main\":true}],\"audit\":null}";
+        server.expect(requestTo(RESOURCES + "/units/" + UNIT_TEAM_ID)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(teamJson(2, true).replace(",\"audit\":null}", vehicles), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(RESOURCES + "/units/" + UNIT_TEAM_ID)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(teamJson(2, true), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(RESOURCES + "/units")).andExpect(method(HttpMethod.POST))
+                .andExpect(jsonPath("$.vehicleIds[0]").value("7a8b9c0d-0000-4000-8000-000000000001"))
+                .andExpect(jsonPath("$.defaultVehicleId").value("7a8b9c0d-0000-4000-8000-000000000001"))
+                .andRespond(withSuccess(teamJson(2, true), MediaType.APPLICATION_JSON));
+        String report = RESOURCES + "/reports/position-discrepancies";
+        server.expect(requestTo(report)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"generatedAt\":\"2026-10-19T08:00:00Z\",\"peopleChecked\":42,\"usersWithPosition\":37,"
+                        + "\"withoutActiveUser\":[{\"personId\":\"" + PERSON_ID + "\",\"personCode\":\"PER-000003\",\"fullName\":\"Yossi Cohen\","
+                        + "\"username\":\"y.cohen\",\"category\":\"TEAM_LEADER\",\"keycloakUserId\":null,\"reason\":\"USER_NOT_FOUND\"},"
+                        + "{\"personId\":\"" + PERSON_ID + "\",\"personCode\":\"PER-000004\",\"fullName\":\"Dana Levi\",\"username\":\"d.levi\","
+                        + "\"category\":\"WORKER\",\"keycloakUserId\":\"k-1\",\"reason\":\"USER_DISABLED\"},"
+                        + "{\"personId\":null,\"username\":\"x\",\"reason\":\"USER_LOCKED\"}]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(report)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"generatedAt\":\"2026-10-19T08:00:00Z\",\"peopleChecked\":42,\"usersWithPosition\":37}",
+                        MediaType.APPLICATION_JSON));
+
+        UUID person = UUID.fromString(PERSON_ID);
+        UUID unit = UUID.fromString(UNIT_TEAM_ID);
+        UUID towerCar = UUID.fromString("7a8b9c0d-0000-4000-8000-000000000001");
+        PersonDto disabled = asUser(() -> personClient.findById(person));
+        PersonDto older = asUser(() -> personClient.findById(person));
+        ValidationApiException unknownUser = assertThrows(ValidationApiException.class, () -> asUser(() -> personClient.create(
+                new PersonRequest("Otra", "Persona", PersonCategory.WORKER, null, "nadie", PersonEmployer.OWN, null, null))));
+        OrganizationUnitDto team = asUser(() -> organizationClient.findById(unit));
+        OrganizationUnitDto olderTeam = asUser(() -> organizationClient.findById(unit));
+        asUser(() -> organizationClient.create(new OrganizationUnitRequest("B", "Equipo B", OrganizationUnitKind.TEAM, WorkDiscipline.MAINTENANCE,
+                UUID.fromString(SUPERVISION_ID), person, Set.of(), towerCar, List.of(UUID.fromString(LINEMAN_A), UUID.fromString(LINEMAN_B)), null,
+                Set.of(towerCar))));
+        PositionDiscrepancyReportDto read = asUser(() -> resourcesReportClient.positionDiscrepancies());
+        PositionDiscrepancyReportDto olderReport = asUser(() -> resourcesReportClient.positionDiscrepancies());
+
+        assertEquals("0d5f1d1a-1111-4e43-9a5b-000000000001", disabled.keycloakUserId());
+        assertTrue(disabled.isUserDisabled());
+        assertNull(older.userEnabled());
+        assertFalse(older.isUserDisabled(), "sin la clave no se da por desactivado");
+        assertEquals("PER-001", unknownUser.getProblem().code());
+        assertFalse(unknownUser.getProblem().hasFieldErrors());
+        assertTrue(team.saysVehicles());
+        assertEquals(List.of("BV-02", "DR-01"), team.teamVehicles().stream().map(TeamVehicleDto::code).toList());
+        assertEquals(towerCar, team.mainVehicle().id());
+        assertFalse(olderTeam.saysVehicles(), "un servicio anterior no los dice");
+        assertEquals(List.of("DR-01"), olderTeam.teamVehicles().stream().map(TeamVehicleDto::code).toList(), "su vehiculo por defecto, como unico");
+        assertTrue(olderTeam.teamVehicles().getFirst().isMain());
+        assertEquals(List.of("El usuario no existe", "Usuario desactivado", "USER_LOCKED"),
+                read.withoutActiveUser().stream().map(UserDiscrepancyDto::reasonLabel).toList());
+        assertEquals("PER-000003 · Yossi Cohen", read.withoutActiveUser().getFirst().personLabel());
+        assertEquals(PersonCategory.TEAM_LEADER, read.withoutActiveUser().getFirst().category());
+        assertNull(olderReport.withoutActiveUser(), "sin la clave la seccion no existe");
+        server.verify();
+    }
+
+    /**
+     * Un equipo de mantenimiento con sus {@code vehicles} (el principal primero; sin la clave, el de por defecto),
+     * cual se puede dar a una orden nueva, y el 400 {@code VAL-001} de una persona que no vale, que llega sin
+     * errores por campo y con el campo delante de su mensaje.
+     */
+    @Test
+    void maintenanceTeamsCarryTheirVehiclesAndAnAssignedUserThatIsNobodyIsAValidationWithoutFields() {
+        String synced = "{\"id\":\"2b3c4d5e-0000-4000-8000-000000000040\",\"code\":\"A\",\"name\":\"Equipo A\",\"active\":true,"
+                + "\"executionPackageIds\":[4],\"synchronizedFromResources\":true,\"sourceEntityId\":\"5e6f7081-0000-4000-8000-000000000001\","
+                + "\"leader\":{\"id\":\"3c4d5e6f-0000-4000-8000-000000000001\",\"code\":\"PER-000003\",\"fullName\":\"Yossi Cohen\","
+                + "\"username\":\"equipo.jefe\",\"category\":\"TEAM_LEADER\",\"userId\":\"k-1\",\"userEnabled\":true},"
+                + "\"defaultVehicleId\":\"9d0e1f20-0000-4000-8000-000000000001\"";
+        server.expect(requestTo(MAINTENANCE + "/teams")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[" + synced + ",\"vehicles\":[{\"id\":\"9d0e1f20-0000-4000-8000-000000000002\",\"code\":\"BV-02\",\"main\":false},"
+                        + "{\"id\":\"9d0e1f20-0000-4000-8000-000000000001\",\"code\":\"DR-01\",\"main\":true}]}," + synced + "},"
+                        + "{\"id\":\"" + TEAM_ID + "\",\"code\":\"EQ-01\",\"name\":\"Brigada norte\",\"vehicle\":\"DR-2\",\"active\":true},"
+                        + synced.replace("\"active\":true", "\"active\":false") + "}]", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(MAINTENANCE + "/orders/" + ORDER_ID + "/assign")).andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"status\":400,\"error\":\"Bad Request\",\"message\":\"assignedUser: nadie is not the user of an active person of "
+                                + "mto-resources\",\"errorCode\":\"VAL-001\",\"validationErrors\":[]}"));
+
+        List<TeamDto> teams = asUser(() -> maintenanceCatalogClient.teams());
+        ValidationApiException nobody = assertThrows(ValidationApiException.class, () -> asUser(() -> orderClient.assign(UUID.fromString(ORDER_ID),
+                new AssignOrderRequest(null, "nadie", null))));
+
+        assertEquals(List.of("DR-01", "BV-02"), teams.getFirst().teamVehicles().stream().map(TeamVehicleRefDto::label).toList(), "el principal, primero");
+        assertTrue(teams.getFirst().teamVehicles().getFirst().isMain());
+        assertNull(teams.get(1).vehicles(), "un servicio anterior no los dice");
+        assertEquals(List.of(UUID.fromString("9d0e1f20-0000-4000-8000-000000000001")),
+                teams.get(1).teamVehicles().stream().map(TeamVehicleRefDto::id).toList(), "su vehiculo por defecto, como unico");
+        assertEquals(List.of(true, true, false, false), teams.stream().map(TeamDto::assignable).toList(),
+                "a una orden o a un turno nuevos, solo uno activo de mto-resources");
+        assertEquals("VAL-001", nobody.getProblem().code());
+        assertFalse(nobody.getProblem().hasFieldErrors());
+        assertTrue(nobody.getProblem().detail().startsWith("assignedUser:"));
+        server.verify();
+    }
+
+    /**
+     * Los vehiculos de un parte: la lista entera con un {@code PUT} (tambien vacia, sin repetir), el parte que
+     * vuelve con sus {@code vehicles} (uno sin nombre), la flota activa de mto-production, su 404 ante un servicio
+     * anterior, el 409 {@code RPT-001} de un parte que ya no es borrador, y un equipo con sus {@code vehicles} y el
+     * {@code userId} de su gente. Un parte y un equipo sin esas claves se leen como antes.
+     */
+    @Test
+    void theVehiclesOfADailyReportAreReplacedWholeAndTheFleetOfProductionIsRead() {
+        UUID id = UUID.fromString(REPORT_ID);
+        UUID towerCar = UUID.fromString("7a8b9c0d-0000-4000-8000-000000000001");
+        UUID roadRail = UUID.fromString("7a8b9c0d-0000-4000-8000-000000000002");
+        String one = PRODUCTION + "/daily-reports/" + REPORT_ID;
+        String withVehicles = reportJson("DRAFT").replace("\"version\":3", "\"vehicles\":[{\"vehicleId\":\"" + towerCar
+                + "\",\"code\":\"DR-01\",\"name\":\"Dresina 1\"},{\"vehicleId\":\"" + roadRail + "\",\"code\":\"BV-02\",\"name\":null}],\"version\":4");
+        server.expect(requestTo(one + "/vehicles")).andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("{\"vehicleIds\":[\"" + towerCar + "\",\"" + roadRail + "\"]}", true))
+                .andRespond(withSuccess(withVehicles, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(one + "/vehicles")).andExpect(method(HttpMethod.PUT))
+                .andExpect(content().json("{\"vehicleIds\":[]}", true))
+                .andRespond(withSuccess(reportJson("DRAFT"), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(one + "/vehicles")).andExpect(method(HttpMethod.PUT))
+                .andRespond(withStatus(HttpStatus.CONFLICT).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"status\":409,\"error\":\"CONFLICT\",\"message\":\"Only a draft changes its vehicles\",\"errorCode\":\"RPT-001\"}"));
+        server.expect(requestTo(PRODUCTION + "/vehicles?active=true")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\":\"" + towerCar + "\",\"code\":\"DR-01\",\"name\":\"Dresina 1\",\"typeCode\":\"TOWER\","
+                        + "\"typeName\":\"Dresina\",\"mobility\":\"RAIL_ONLY\",\"active\":true,\"available\":true,\"operationalStatus\":\"OPERATIONAL\","
+                        + "\"somethingNew\":1},{\"id\":\"" + roadRail + "\",\"code\":\"BV-02\",\"name\":null,\"mobility\":\"HOVER\",\"active\":true}]",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/vehicles?active=true")).andExpect(method(HttpMethod.GET))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"status\":404,\"error\":\"NOT_FOUND\",\"message\":\"No static resource\",\"errorCode\":\"HTTP-404\"}"));
+        server.expect(requestTo(PRODUCTION + "/teams?active=true")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"id\":\"" + PRODUCTION_TEAM_ID + "\",\"code\":\"C-01\",\"name\":\"Montaje 1\",\"active\":true,"
+                        + "\"executionPackageIds\":[4],\"leader\":{\"personId\":\"" + PERSON_ID + "\",\"code\":\"PER-000003\",\"fullName\":\"Yossi Cohen\","
+                        + "\"username\":\"y.cohen\",\"category\":\"TEAM_LEADER\",\"userId\":\"0d5f1d1a-1111-4e43-9a5b-000000000001\"},\"crew\":[],"
+                        + "\"vehicles\":[{\"id\":\"" + towerCar + "\",\"code\":\"DR-01\",\"main\":true}]},"
+                        + "{\"id\":\"" + PRODUCTION_TEAM_ID + "\",\"code\":\"C-02\",\"name\":\"Montaje 2\",\"active\":true,"
+                        + "\"leader\":{\"personId\":\"" + PERSON_ID + "\",\"code\":\"PER-000003\",\"fullName\":\"Yossi Cohen\"}}]", MediaType.APPLICATION_JSON));
+
+        DailyReportDto changed = asUser(() -> dailyReportClient.replaceVehicles(id, List.of(towerCar, roadRail, towerCar)));
+        DailyReportDto emptied = asUser(() -> dailyReportClient.replaceVehicles(id, List.of()));
+        ConflictApiException notDraft = assertThrows(ConflictApiException.class, () -> asUser(() -> dailyReportClient.replaceVehicles(id, List.of(towerCar))));
+        List<FleetVehicleDto> fleet = asUser(() -> productionCatalogClient.vehicles(true));
+        assertThrows(NotFoundApiException.class, () -> asUser(() -> productionCatalogClient.vehicles(true)));
+        List<ProductionTeamDto> teams = asUser(() -> productionCatalogClient.teams(true, null));
+
+        assertEquals(List.of("DR-01 · Dresina 1", "#BV-02"), changed.vehicles().stream().map(ReportVehicleDto::label).toList());
+        assertEquals(roadRail, changed.vehicles().get(1).vehicleId());
+        assertEquals(List.of(), emptied.vehicles(), "un parte sin la clave, de un servicio anterior, no tiene vehiculos");
+        assertEquals("RPT-001", notDraft.getProblem().code());
+        assertEquals(List.of("DR-01 · Dresina 1", "#BV-02"), fleet.stream().map(FleetVehicleDto::label).toList());
+        assertEquals("HOVER", fleet.get(1).mobility(), "la movilidad es la cadena de mto-resources: una nueva no rompe nada");
+        assertEquals(FleetVehicleDto.of(changed.vehicles().getFirst()), fleet.getFirst(), "el mismo si es el mismo id");
+        assertTrue(teams.getFirst().vehicles().getFirst().isMain());
+        assertEquals(UUID.fromString("0d5f1d1a-1111-4e43-9a5b-000000000001"), teams.getFirst().leader().userId());
+        assertEquals(List.of(), teams.get(1).vehicles());
+        assertNull(teams.get(1).leader().userId());
         server.verify();
     }
 }

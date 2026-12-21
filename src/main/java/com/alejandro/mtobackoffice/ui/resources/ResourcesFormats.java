@@ -14,12 +14,46 @@ import com.alejandro.mtobackoffice.client.dto.resources.PersonSummaryDto;
 import com.alejandro.mtobackoffice.client.dto.resources.WorkDiscipline;
 import com.alejandro.mtobackoffice.ui.support.Formats;
 
+import com.alejandro.mtobackoffice.ui.users.UserDetailView;
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.router.RouterLink;
+
 import java.time.LocalDate;
 
 /** Como se dicen en pantalla las cosas de mto-resources. */
 final class ResourcesFormats {
 
     private ResourcesFormats() {
+    }
+
+    static final String USER_DISABLED = "Usuario desactivado";
+
+    /**
+     * El usuario de una persona y como esta, como en mto-frontend: nada sin usuario; el nombre de usuario,
+     * que con {@code users-read} y su id de Keycloak enlaza a su ficha en Usuarios; y la marca «Usuario
+     * desactivado» solo cuando el servicio lo dice ({@code userEnabled: false}).
+     */
+    static Component user(PersonDto person, boolean readsUsers) {
+        Span holder = new Span();
+        if (!person.hasUsername()) {
+            return holder;
+        }
+        if (readsUsers && person.keycloakUserId() != null && !person.keycloakUserId().isBlank()) {
+            RouterLink link = new RouterLink(person.username(), UserDetailView.class, UserDetailView.parametersOf(person.keycloakUserId()));
+            link.setId("person-user-" + person.id());
+            holder.add(link);
+        } else {
+            holder.add(new Span(person.username()));
+        }
+        if (person.isUserDisabled()) {
+            Span disabled = new Span(USER_DISABLED);
+            disabled.setId("person-user-disabled-" + person.id());
+            disabled.getElement().getThemeList().add("badge error");
+            disabled.getStyle().set("margin-left", "var(--lumo-space-s)");
+            holder.add(disabled);
+        }
+        return holder;
     }
 
     static String category(PersonCategory category) {

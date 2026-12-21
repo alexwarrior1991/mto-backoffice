@@ -5,11 +5,15 @@ import com.alejandro.mtobackoffice.client.dto.resources.PersonCategory;
 import com.alejandro.mtobackoffice.client.dto.resources.PersonDto;
 import com.alejandro.mtobackoffice.client.dto.resources.PersonEmployer;
 import com.alejandro.mtobackoffice.client.dto.resources.PersonUpdateRequest;
+import com.alejandro.mtobackoffice.client.dto.users.UserDto;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.ValidationApiException;
+import com.alejandro.mtobackoffice.client.users.UsersClient;
 import com.alejandro.mtobackoffice.ui.support.Required;
 import com.alejandro.mtobackoffice.ui.support.Screens;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.HasValidation;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.combobox.ComboBox;
@@ -19,12 +23,18 @@ import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.data.binder.Binder;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.stream.Stream;
+
 /**
  * Alta y modificacion de una persona. Solo se exige lo evidente: nombre, apellidos y categoria, la
  * empresa de una subcontrata y la longitud de cada columna. Que un usuario o un numero de empleado no
  * se repitan, o que la categoria nueva siga valiendo para lo que dirige, lo dice el servicio (409
  * {@code PER-409} o {@code UNI-001}) con el dialogo abierto. La modificacion manda solo lo que cambio
- * y la version leida; vaciar lo opcional viaja como {@code null}.
+ * y la version leida; vaciar lo opcional viaja como {@code null}. Con {@code users-read} el usuario se elige
+ * entre los de mto-users; sin el, se escribe. Que exista en Keycloak lo comprueba mto-resources (400
+ * {@code PER-001}, en su campo; 503 {@code KCK-503} si Keycloak no contesta).
  */
 public class PersonEditorDialog extends Dialog {
 
@@ -35,15 +45,23 @@ public class PersonEditorDialog extends Dialog {
     static final int EMPLOYEE_NUMBER_LENGTH = 40;
     static final int USERNAME_LENGTH = 100;
     static final int PHONE_LENGTH = 40;
+    public static final String USERNAME_ID = "person-username";
+    static final int USERS_PAGE = 50;
+    static final String USERNAME_HELP = "Su usuario de Keycloak, si entra en las aplicaciones";
 
     private final Binder<PersonForm> binder = new Binder<>(PersonForm.class);
     private final PersonForm form;
+    private final Component username;
+    private final HasValidation usernameValidation;
+    /** El nombre de cada usuario que ha traido la busqueda, para decirlo junto al usuario. */
+    private final Map<String, String> userNames = new HashMap<>();
 
     /**
-     * @param existing la persona a modificar, o {@code null} para dar una de alta
+     * @param existing   la persona a modificar, o {@code null} para dar una de alta
+     * @param readsUsers si la sesion tiene {@code users-read}: el usuario se elige buscando en mto-users
      * @param saved    que hacer despues de guardar
      */
-    public PersonEditorDialog(PersonDto existing, ResourcesClients clients, Runnable saved) {
+    public PersonEditorDialog(PersonDto existing, ResourcesClients clients, boolean readsUsers, Runnable saved) {
         boolean creating = existing == null;
         this.form = PersonForm.of(existing);
         setHeaderTitle(creating ? "Nueva persona" : "Modificar " + existing.label());
@@ -65,8 +83,20 @@ public class PersonEditorDialog extends Dialog {
         employer.setItemLabelGenerator(PersonEmployer::label);
         TextField company = text("person-company", "Empresa", COMPANY_LENGTH);
         TextField employeeNumber = text("person-employee-number", "Numero de empleado", EMPLOYEE_NUMBER_LENGTH);
-        TextField username = text("person-username", "Usuario", USERNAME_LENGTH);
-        username.setHelperText("Su usuario de Keycloak, si entra en las aplicaciones");
+        if (readsUsers) {
+            ComboBox<String> picker = userPicker(clients.users());
+            binder.forField(picker)
+                    .withConverter(value -> value == null ? "" : value, model -> model == null || model.isBlank() ? null : model)
+                    .bind("username");
+            username = picker;
+            usernameValidation = picker;
+        } else {
+            TextField typed = text(USERNAME_ID, "Usuario", USERNAME_LENGTH);
+            typed.setHelperText(USERNAME_HELP);
+            binder.forField(typed).bind("username");
+            username = typed;
+            usernameValidation = typed;
+        }
         TextField phone = text("person-phone", "Telefono", PHONE_LENGTH);
 
         binder.forField(firstName).asRequired(Required.text("El nombre es obligatorio")).bind("firstName");
@@ -78,7 +108,6 @@ public class PersonEditorDialog extends Dialog {
                         "Una persona de subcontrata dice su empresa")
                 .bind("company");
         binder.forField(employeeNumber).bind("employeeNumber");
-        binder.forField(username).bind("username");
         binder.forField(phone).bind("phone");
         employer.addValueChangeListener(change -> {
             boolean subcontractor = change.getValue() == PersonEmployer.SUBCONTRACTOR;
@@ -107,6 +136,40 @@ public class PersonEditorDialog extends Dialog {
         return field;
     }
 
+    /**
+     * El usuario, buscado en mto-users mientras se escribe: su nombre de usuario y su nombre. Las cuentas de
+     * servicio no se ofrecen (el servicio las rechaza, 400 {@code PER-001}). El leido se ve aunque la busqueda
+     * no lo traiga: el valor es el nombre de usuario, no una fila.
+     */
+    private ComboBox<String> userPicker(UsersClient users) {
+        ComboBox<String> picker = new ComboBox<>("Usuario");
+        picker.setId(USERNAME_ID);
+        picker.setClearButtonVisible(true);
+        picker.setPlaceholder("Escribe su usuario o su nombre");
+        picker.setHelperText(USERNAME_HELP + ": se elige entre los usuarios de Keycloak");
+        picker.setItemLabelGenerator(this::userLabel);
+        picker.setItems(query -> {
+            int offset = query.getOffset();
+            int limit = Math.min(Math.max(1, query.getLimit()), 200);
+            try {
+                String text = query.getFilter().map(String::trim).filter(value -> !value.isEmpty()).orElse(null);
+                return users.search(text, null, null, null, null, null, offset, limit).content().stream()
+                        .filter(user -> !user.isServiceAccount() && user.username() != null)
+                        .peek(user -> userNames.put(user.username(), user.fullName()))
+                        .map(UserDto::username);
+            } catch (BackofficeApiException failure) {
+                UiErrors.show(failure);
+                return Stream.empty();
+            }
+        });
+        return picker;
+    }
+
+    private String userLabel(String username) {
+        String name = userNames.get(username);
+        return name == null || name.isBlank() || name.equals(username) ? username : username + " · " + name;
+    }
+
     private void save(PersonDto existing, ResourcesClients clients, Runnable saved) {
         if (!binder.writeBeanIfValid(form)) {
             return;
@@ -127,6 +190,12 @@ public class PersonEditorDialog extends Dialog {
             Screens.success("Guardado " + result.label());
             saved.run();
         } catch (ValidationApiException validation) {
+            if ("PER-001".equals(validation.getProblem().code())) {
+                // El usuario no existe en Keycloak o es de una cuenta de servicio: en su campo, con el dialogo abierto.
+                usernameValidation.setErrorMessage(UiErrors.message(validation));
+                usernameValidation.setInvalid(true);
+                return;
+            }
             Screens.showValidation(binder, validation);
         } catch (BackofficeApiException failure) {
             UiErrors.show(failure);

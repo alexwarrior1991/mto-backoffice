@@ -9,10 +9,11 @@ import java.util.UUID;
 
 /**
  * El alta de una unidad; lo vacio no viaja. Un equipo nace completo: con su jefe y de 2 a 6 linemen
- * en la misma peticion. La disciplina la dice un departamento; lo demas la hereda.
+ * en la misma peticion, y con sus vehiculos: {@code vehicleIds}, el conjunto entero, y {@code defaultVehicleId},
+ * el principal. La disciplina la dice un departamento; lo demas la hereda.
  */
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
 public record OrganizationUnitRequest(String code, String name, OrganizationUnitKind kind, WorkDiscipline discipline, UUID parentId,
                                       UUID headPersonId, Set<Long> executionPackageIds, UUID defaultVehicleId, List<UUID> memberPersonIds,
-                                      LocalDate joinedOn) {
+                                      LocalDate joinedOn, Set<UUID> vehicleIds) {
 }

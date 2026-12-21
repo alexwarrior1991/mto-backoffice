@@ -90,7 +90,7 @@ public class ShiftEditorDialog extends Dialog {
         possession.setId("shift-possession");
         possession.setItemLabelGenerator(PossessionType::label);
         possession.setHelperText("Parcial entre semana; los grupos 3 y 5 y las vias desviadas piden total");
-        ComboBox<TeamSummaryDto> team = MaintenancePickers.team("Equipo", catalogs.activeTeams());
+        ComboBox<TeamSummaryDto> team = MaintenancePickers.team("Equipo", catalogs.assignableTeams());
         team.setId("shift-team");
         MultiSelectComboBox<RefItem> tracks = Pickers.references("Vias", names.tracks());
         tracks.setId("shift-tracks");

@@ -36,8 +36,8 @@ final class MaintenanceCatalogs {
         return teams;
     }
 
-    List<TeamDto> activeTeams() {
-        return teams().stream().filter(TeamDto::isActive).toList();
+    List<TeamDto> assignableTeams() {
+        return teams().stream().filter(TeamDto::assignable).toList();
     }
 
     /** Los activos, en el orden del plan. */

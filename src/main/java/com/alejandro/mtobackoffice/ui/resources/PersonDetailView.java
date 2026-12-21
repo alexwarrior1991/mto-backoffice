@@ -6,6 +6,7 @@ import com.alejandro.mtobackoffice.client.dto.resources.PersonUpdateRequest;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.NotFoundApiException;
 import com.alejandro.mtobackoffice.configuration.security.ResourcesRoles;
+import com.alejandro.mtobackoffice.configuration.security.UserRoles;
 import com.alejandro.mtobackoffice.ui.MainLayout;
 import com.alejandro.mtobackoffice.ui.support.LazyPanel;
 import com.alejandro.mtobackoffice.ui.support.Screens;
@@ -56,6 +57,7 @@ public class PersonDetailView extends VerticalLayout implements BeforeEnterObser
     private final ResourcesClients clients;
     private final boolean canWrite;
     private final boolean canDelete;
+    private final boolean readsUsers;
 
     private final H2 title = new H2();
     private final Span categoryBadge = new Span();
@@ -74,6 +76,7 @@ public class PersonDetailView extends VerticalLayout implements BeforeEnterObser
         this.clients = clients;
         this.canWrite = authentication.hasRole(ResourcesRoles.RESOURCES_WRITE);
         this.canDelete = authentication.hasRole(ResourcesRoles.RESOURCES_DELETE);
+        this.readsUsers = authentication.hasRole(UserRoles.USERS_READ);
         setSizeFull();
         categoryBadge.getElement().getThemeList().add("badge");
         categoryBadge.setId("person-category-badge");
@@ -160,8 +163,13 @@ public class PersonDetailView extends VerticalLayout implements BeforeEnterObser
         stateBadge.getElement().getThemeList().set("success", loaded.isActive());
         stateBadge.getElement().getThemeList().set("contrast", !loaded.isActive());
         summary.removeAll();
-        summary.add(new Div(ResourcesHistory.join("Codigo: " + loaded.code(), "Empresa: " + orDash(ResourcesFormats.employer(loaded)),
-                "Usuario: " + orDash(loaded.username()))));
+        Div first = new Div(ResourcesHistory.join("Codigo: " + loaded.code(), "Empresa: " + orDash(ResourcesFormats.employer(loaded)),
+                loaded.hasUsername() ? "Usuario: " : "Usuario: -"));
+        if (loaded.hasUsername()) {
+            // Su usuario, con el enlace a su ficha en Usuarios (con users-read) y si esta desactivado en Keycloak.
+            first.add(ResourcesFormats.user(loaded, readsUsers));
+        }
+        summary.add(first);
         summary.add(new Div(ResourcesHistory.join("N. empleado: " + orDash(loaded.employeeNumber()), "Telefono: " + orDash(loaded.phone()))));
         paintButtons(loaded);
     }
@@ -175,7 +183,7 @@ public class PersonDetailView extends VerticalLayout implements BeforeEnterObser
         history.setId("person-history");
         buttons.add(history);
         if (canWrite) {
-            Button edit = new Button("Modificar", VaadinIcon.EDIT.create(), click -> new PersonEditorDialog(loaded, clients, this::reload).open());
+            Button edit = new Button("Modificar", VaadinIcon.EDIT.create(), click -> new PersonEditorDialog(loaded, clients, readsUsers, this::reload).open());
             edit.setId("person-edit");
             buttons.add(edit);
         }

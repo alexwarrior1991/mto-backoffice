@@ -255,7 +255,7 @@ public class OrderDetailView extends VerticalLayout implements BeforeEnterObserv
 
     private Button transition(OrderTransitionDialog.Kind kind, String id, VaadinIcon icon, OrderDto loaded) {
         return button(id, kind.label(), icon,
-                () -> new OrderTransitionDialog(kind, loaded, clients, catalogs, canSupervise, this::changed).open());
+                () -> new OrderTransitionDialog(kind, loaded, clients, catalogs, names, canSupervise, this::changed).open());
     }
 
     private boolean cancel(String reason) {

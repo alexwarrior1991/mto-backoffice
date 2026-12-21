@@ -1,5 +1,8 @@
 package com.alejandro.mtobackoffice.ui.maintenance;
 
+import com.vaadin.flow.component.HasValue;
+import com.vaadin.flow.component.HasValidation;
+import com.vaadin.flow.component.Component;
 import com.alejandro.mtobackoffice.client.dto.maintenance.AssignOrderRequest;
 import com.alejandro.mtobackoffice.client.dto.maintenance.CommentRequest;
 import com.alejandro.mtobackoffice.client.dto.maintenance.CompleteOrderRequest;
@@ -60,13 +63,15 @@ public class OrderTransitionDialog extends Dialog {
     private final Binder<TransitionForm> binder = new Binder<>(TransitionForm.class);
     private final TransitionForm form = new TransitionForm();
     private final boolean canForce;
+    /** El campo de la persona al asignar; {@code null} en las demas transiciones. */
+    private HasValidation assignedUser;
 
     /**
      * @param canForce si se ofrece {@code force} al completar (write + supervise)
      * @param done     que hacer con la orden que devuelve el servicio
      */
-    public OrderTransitionDialog(Kind kind, OrderDto order, MaintenanceClients clients, MaintenanceCatalogs catalogs, boolean canForce,
-                                 Consumer<OrderDto> done) {
+    public OrderTransitionDialog(Kind kind, OrderDto order, MaintenanceClients clients, MaintenanceCatalogs catalogs, MaintenanceNames names,
+                                 boolean canForce, Consumer<OrderDto> done) {
         this.canForce = canForce;
         setHeaderTitle(kind.label() + " " + order.code());
         setCloseOnOutsideClick(false);
@@ -87,19 +92,18 @@ public class OrderTransitionDialog extends Dialog {
                 layout.add(plannedDate);
             }
             case ASSIGN -> {
-                ComboBox<TeamSummaryDto> team = MaintenancePickers.team("Equipo", catalogs.activeTeams());
+                ComboBox<TeamSummaryDto> team = MaintenancePickers.team("Equipo", catalogs.assignableTeams());
                 team.setId("order-transition-team");
-                TextField assignedUser = new TextField("Persona");
-                assignedUser.setId("order-transition-assigned-user");
-                assignedUser.setMaxLength(OrderEditorDialog.USER_LENGTH);
-                assignedUser.setHelperText(OrderEditorDialog.LEADER_HINT);
+                HasValidation person = OrderEditorDialog.assignedUserField("Persona", "order-transition-assigned-user", clients, names, binder);
+                this.assignedUser = person;
+                HasValue<?, ?> typed = (HasValue<?, ?>) person;
                 binder.forField(team)
-                        .withValidator(selected -> selected != null || !assignedUser.getValue().isBlank(), "Hace falta un equipo, una persona o los dos")
+                        .withValidator(selected -> selected != null || !(typed.getValue() == null || typed.getValue().toString().isBlank()),
+                                "Hace falta un equipo, una persona o los dos")
                         .bind("teamId");
-                binder.forField(assignedUser).bind("assignedUser");
                 form.setTeamId(order.team());
                 form.setAssignedUser(order.assignedUser() == null ? "" : order.assignedUser());
-                layout.add(team, assignedUser);
+                layout.add(team, (Component) person);
             }
             case START -> add(new Paragraph("La orden pasa a en curso: sus tareas ya se pueden trabajar en un turno de su via."));
             case COMPLETE -> {
@@ -147,7 +151,9 @@ public class OrderTransitionDialog extends Dialog {
             Screens.success(result.code() + ": " + result.status().label().toLowerCase());
             done.accept(result);
         } catch (ValidationApiException validation) {
-            Screens.showValidation(binder, validation);
+            if (!OrderEditorDialog.assignedUserRejected(validation, assignedUser)) {
+                Screens.showValidation(binder, validation);
+            }
         } catch (ConflictApiException conflict) {
             Notification notification = UiErrors.show(conflict);
             if (kind == Kind.COMPLETE && "MAT-001".equals(conflict.getProblem().code())) {

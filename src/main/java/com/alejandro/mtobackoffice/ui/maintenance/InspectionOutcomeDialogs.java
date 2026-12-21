@@ -93,7 +93,7 @@ final class InspectionOutcomeDialogs {
         priority.setClearButtonVisible(true);
         DatePicker plannedDate = new DatePicker("Prevista");
         plannedDate.setId("inspection-order-planned-date");
-        ComboBox<TeamSummaryDto> team = MaintenancePickers.team("Equipo", catalogs.activeTeams());
+        ComboBox<TeamSummaryDto> team = MaintenancePickers.team("Equipo", catalogs.assignableTeams());
         team.setId("inspection-order-team");
         FormLayout layout = new FormLayout(title, priority, plannedDate, team, description);
         layout.setResponsiveSteps(new FormLayout.ResponsiveStep("0", 1), new FormLayout.ResponsiveStep("480px", 2));

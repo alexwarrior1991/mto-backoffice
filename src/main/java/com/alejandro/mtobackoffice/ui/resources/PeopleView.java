@@ -8,6 +8,7 @@ import com.alejandro.mtobackoffice.client.dto.resources.PersonFilter;
 import com.alejandro.mtobackoffice.client.dto.resources.PersonUpdateRequest;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.configuration.security.ResourcesRoles;
+import com.alejandro.mtobackoffice.configuration.security.UserRoles;
 import com.alejandro.mtobackoffice.ui.MainLayout;
 import com.alejandro.mtobackoffice.ui.master.EnabledFilter;
 import com.alejandro.mtobackoffice.ui.support.LazyPages;
@@ -70,6 +71,7 @@ public class PeopleView extends VerticalLayout implements BeforeEnterObserver {
     private final ResourcesClients clients;
     private final boolean canWrite;
     private final boolean canDelete;
+    private final boolean readsUsers;
 
     private final TextField search = new TextField("Buscar");
     private final MultiSelectComboBox<PersonCategory> categories = new MultiSelectComboBox<>("Categoria");
@@ -86,6 +88,7 @@ public class PeopleView extends VerticalLayout implements BeforeEnterObserver {
         this.clients = clients;
         this.canWrite = authentication.hasRole(ResourcesRoles.RESOURCES_WRITE);
         this.canDelete = authentication.hasRole(ResourcesRoles.RESOURCES_DELETE);
+        this.readsUsers = authentication.hasRole(UserRoles.USERS_READ);
         setSizeFull();
 
         search.setId("people-search");
@@ -101,7 +104,7 @@ public class PeopleView extends VerticalLayout implements BeforeEnterObserver {
             filter.addValueChangeListener(change -> refresh());
         }
 
-        Button create = new Button("Nueva persona", VaadinIcon.PLUS.create(), click -> new PersonEditorDialog(null, clients, this::refresh).open());
+        Button create = new Button("Nueva persona", VaadinIcon.PLUS.create(), click -> new PersonEditorDialog(null, clients, readsUsers, this::refresh).open());
         create.setId("person-create");
         create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         create.setVisible(canWrite);
@@ -132,7 +135,7 @@ public class PeopleView extends VerticalLayout implements BeforeEnterObserver {
         grid.addColumn(person -> ResourcesFormats.category(person.category())).setHeader("Categoria").setKey("category")
                 .setSortProperty("category").setSortable(true).setAutoWidth(true);
         grid.addColumn(ResourcesFormats::employer).setHeader("Empresa").setKey("employer").setAutoWidth(true);
-        grid.addColumn(PersonDto::username).setHeader("Usuario").setKey("username").setSortProperty("username").setSortable(true)
+        grid.addComponentColumn(person -> ResourcesFormats.user(person, readsUsers)).setHeader("Usuario").setKey("username").setSortProperty("username").setSortable(true)
                 .setAutoWidth(true);
         grid.addColumn(PersonDto::employeeNumber).setHeader("N. empleado").setKey("employeeNumber").setAutoWidth(true);
         grid.addColumn(PersonDto::phone).setHeader("Telefono").setKey("phone").setAutoWidth(true);
@@ -162,7 +165,7 @@ public class PeopleView extends VerticalLayout implements BeforeEnterObserver {
                         ResourcesHistory::person).open()));
         if (canWrite) {
             actions.add(Screens.rowButton("person-edit-" + person.id(), VaadinIcon.EDIT, "Modificar " + person.code(),
-                    click -> new PersonEditorDialog(person, clients, this::refresh).open()));
+                    click -> new PersonEditorDialog(person, clients, readsUsers, this::refresh).open()));
         }
         if (person.isActive() && canDelete) {
             Button deactivate = Screens.rowButton("person-deactivate-" + person.id(), VaadinIcon.BAN, "Desactivar " + person.code(),

@@ -22,6 +22,10 @@ import com.vaadin.flow.data.provider.CallbackDataProvider;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.List;
+import com.alejandro.mtobackoffice.client.dto.resources.PersonDto;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
+import java.util.Map;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -58,6 +62,38 @@ public final class ResourcesPickers {
         combo.setClearButtonVisible(true);
         combo.setPlaceholder("Escribe su nombre o su codigo");
         combo.setItems(provider(people, categories));
+        return combo;
+    }
+
+    /** Cuantas personas se piden de una vez para {@link #username}: las que no tienen usuario se quitan aqui. */
+    static final int USERNAME_PAGE = 200;
+
+    /**
+     * El usuario de una persona activa, para la persona a la que se asigna una orden de mantenimiento: el
+     * valor es el nombre de usuario (lo que guarda la orden), no la persona, asi que el leido se ve aunque
+     * la busqueda no lo traiga. Solo se ofrecen las personas activas que tienen usuario: el servicio no
+     * filtra por eso, asi que se pide un tramo por texto y se quitan aqui las que no lo tienen.
+     */
+    public static ComboBox<String> username(String label, PersonClient people) {
+        Map<String, String> seen = new ConcurrentHashMap<>();
+        ComboBox<String> combo = new ComboBox<>(label);
+        combo.setItemLabelGenerator(username -> seen.getOrDefault(username, username));
+        combo.setClearButtonVisible(true);
+        combo.setPlaceholder("Escribe su nombre, su codigo o su usuario");
+        combo.setItems(query -> {
+            int offset = query.getOffset();
+            int limit = query.getLimit();
+            try {
+                PersonFilter filter = new PersonFilter(query.getFilter().orElse(""), Set.of(), null, true);
+                return people.search(filter, 0, USERNAME_PAGE, BY_NAME).content().stream()
+                        .filter(PersonDto::hasUsername)
+                        .peek(person -> seen.put(person.username(), person.username() + " · " + person.fullName()))
+                        .map(PersonDto::username).distinct().skip(offset).limit(limit);
+            } catch (BackofficeApiException failure) {
+                UiErrors.show(failure);
+                return Stream.empty();
+            }
+        });
         return combo;
     }
 
