@@ -93,6 +93,16 @@ public final class SchematicDrawing {
     public static final int LABEL_MARGIN = 10;
     /** La mitad de la banda de una estacion de la que solo se sabe un KP. */
     public static final int ZONE_HALF = 24;
+    /**
+     * La rama de un aislador que no es en via (una conexion de vias): sale de la via en la aguja de esta via y sube en
+     * diagonal hacia la otra, hacia el lado de los rotulos, hasta {@code BRANCH_RISE} del eje; si sus agujas no dicen
+     * donde, tiene {@code BRANCH_RUN} de ancho. El aislador son dos trazos que la cortan, de {@code BRANCH_MARK} a cada
+     * lado y a {@code BRANCH_GAP} uno de otro. Como en mto-frontend.
+     */
+    public static final int BRANCH_RISE = 40;
+    public static final int BRANCH_RUN = 44;
+    public static final int BRANCH_MARK = 6;
+    public static final int BRANCH_GAP = 5;
     public static final int DISCONNECTOR_FONT = 10;
     public static final int SPAN_FONT = 10;
     public static final int LABEL_FONT = 10;
@@ -126,6 +136,8 @@ public final class SchematicDrawing {
             new PoleRow("kp", 11, profile -> kpLabel(profile.kp())),
             new PoleRow("poleType", 10, ProfileNode::poleType),
             new PoleRow("arms", 10, SchematicDrawing::armsLabel),
+            new PoleRow("heights", 10, SchematicDrawing::heightsLabel),
+            new PoleRow("staggers", 10, SchematicDrawing::staggersLabel),
             new PoleRow("sectionings", 10, profile -> String.join(", ", profile.sectionings())),
             new PoleRow("status", 10, ProfileNode::profileStatus));
 
@@ -173,8 +185,20 @@ public final class SchematicDrawing {
     public record PlacedLine(String text, boolean name, double y) {
     }
 
-    /** Un aislador: su marca en su KP, su rotulo (sus lineas, en su sitio) y la linea de llamada que los une, {x1, y1, x2, y2}. */
-    public record PlacedInsulator(InsulatorMark mark, double x, double labelX, double[] leader, List<PlacedLine> lines) {
+    /**
+     * Un aislador: su marca en su KP, su rotulo (sus lineas, en su sitio) y la linea de llamada que los une, {x1, y1, x2,
+     * y2}. El de conexion de vias lleva ademas su rama ({@code branch}); el que es en via, {@code null}.
+     */
+    public record PlacedInsulator(InsulatorMark mark, double x, double labelX, double[] leader, List<PlacedLine> lines,
+                                  Branch branch) {
+    }
+
+    /** La rama de un aislador de conexion, de la via ({@code x1}, {@code y1}) a la otra ({@code x2}, {@code y2}), con los dos trazos del aislador, {x1, y1, x2, y2}. */
+    public record Branch(double x1, double y1, double x2, double y2, List<double[]> strokes) {
+    }
+
+    /** Donde sale y acaba la rama de un aislador, en x, y en que fraccion de ella va el aislador. */
+    public record BranchSpan(double x1, double x2, double t) {
     }
 
     /** Una estacion: su banda de {@code x1} a {@code x2} y su nombre, en su fila. */
@@ -233,6 +257,31 @@ public final class SchematicDrawing {
         return types.isEmpty() ? null : types;
     }
 
+    /** La altura del hilo de cada mensula de un poste, en m: «Alt. 5.3 m», «Alt. 5.3 / 5.25 m»; {@code null} si ninguna la dice. */
+    public static String heightsLabel(ProfileNode profile) {
+        return armsMeasure(profile, CantileverArm::cwHeight, "Alt.", "m", BigDecimal::toPlainString);
+    }
+
+    /**
+     * El descentramiento de cada mensula de un poste, en cm y con su signo (negativo hacia el poste): «Desc. +20 cm»,
+     * «Desc. +20 / -20 cm»; {@code null} si ninguna lo dice.
+     */
+    public static String staggersLabel(ProfileNode profile) {
+        return armsMeasure(profile, CantileverArm::stagger, "Desc.", "cm",
+                value -> (value.signum() > 0 ? "+" : "") + value.toPlainString());
+    }
+
+    private static String armsMeasure(ProfileNode profile, Function<CantileverArm, String> field, String prefix, String unit,
+                                      Function<BigDecimal, String> format) {
+        List<BigDecimal> values = profile.cantilevers().stream().map(arm -> number(field.apply(arm))).toList();
+        if (values.stream().allMatch(Objects::isNull)) {
+            return null;
+        }
+        return prefix + " " + values.stream()
+                .map(value -> value == null ? "?" : format.apply(value.signum() == 0 ? BigDecimal.ZERO : value.stripTrailingZeros()))
+                .collect(Collectors.joining(" / ")) + " " + unit;
+    }
+
     /** La fila de un seccionador en el bloque: su nombre y, si no es la del poste, la via que maniobra. */
     public static String disconnectorLabel(DisconnectorMark disconnector) {
         String name = disconnector.name() == null || disconnector.name().isBlank() ? "Seccionador" : disconnector.name();
@@ -266,24 +315,34 @@ public final class SchematicDrawing {
 
     /**
      * En que vano cae un KP: entre el poste {@code index} y el siguiente, a la distancia proporcional; antes del
-     * primero; o despues del ultimo o sin KP. Se compara tramo a tramo y vale el primero que lo contiene, asi que una
-     * via con dos tramos y la kilometracion reiniciada tambien lo coloca.
+     * primero; o despues del ultimo o sin KP. De los vanos que lo contienen vale el mas corto (y de dos iguales, el
+     * primero): en una via con la kilometracion reiniciada, el salto de un tramo a otro (del 17+967 al -0+077.96 en la
+     * TRACK 1 del EP11) es un «vano» que lo contiene casi todo, y lo de cada KP va a su vano de verdad, no a ese. Como en
+     * mto-frontend.
      */
     public static Slot insulatorSlot(List<ProfileNode> profiles, String kp) {
         BigDecimal value = number(kp);
         if (profiles.isEmpty() || value == null) {
             return Slot.AFTER;
         }
+        Slot best = null;
+        BigDecimal shortest = null;
         for (int i = 0; i + 1 < profiles.size(); i++) {
             BigDecimal from = number(profiles.get(i).kp());
             BigDecimal to = number(profiles.get(i + 1).kp());
             if (from == null || to == null) {
                 continue;
             }
-            if (value.compareTo(from.min(to)) >= 0 && value.compareTo(from.max(to)) <= 0) {
-                return Slot.between(i, from.compareTo(to) == 0 ? 0.5
+            BigDecimal length = to.subtract(from).abs();
+            if (value.compareTo(from.min(to)) >= 0 && value.compareTo(from.max(to)) <= 0
+                    && (shortest == null || length.compareTo(shortest) < 0)) {
+                shortest = length;
+                best = Slot.between(i, from.compareTo(to) == 0 ? 0.5
                         : value.subtract(from).doubleValue() / to.subtract(from).doubleValue());
             }
+        }
+        if (best != null) {
+            return best;
         }
         BigDecimal first = number(profiles.getFirst().kp());
         return first != null && value.compareTo(first) < 0 ? Slot.BEFORE : Slot.AFTER;
@@ -299,6 +358,38 @@ public final class SchematicDrawing {
             return (xs.length > 0 ? xs[xs.length - 1] : MARGIN) + STEP / 2.0;
         }
         return xs[slot.index()] + slot.fraction() * (xs[slot.index() + 1] - xs[slot.index()]);
+    }
+
+    /** Si un aislador se dibuja como rama: el que no es en via. Uno que no dice como esta instalado sigue sobre la via. */
+    public static boolean isBranch(InsulatorMark mark) {
+        return mark.installationType() != null && !mark.installationType().isBlank() && !"IN_TRACK".equals(mark.installationType());
+    }
+
+    /**
+     * La rama de un aislador de conexion de vias, en x: sale de la via en {@code x1} (su aguja en esta via) y acaba en
+     * {@code x2} (su aguja en la otra), y el aislador va en la fraccion {@code t} de ella, la de su KP entre las dos. Sin
+     * una de las dos agujas, la rama es simetrica respecto al aislador; sin ninguna, o tan corta que no se veria, de
+     * {@code BRANCH_RUN} centrada en el. Como {@code insulatorBranch} de mto-frontend.
+     */
+    public static BranchSpan insulatorBranch(InsulatorMark mark, String trackName, List<ProfileNode> profiles, double[] xs) {
+        double x = insulatorX(profiles, mark.kp(), xs);
+        SwitchMark own = mark.switches().stream()
+                .filter(aguja -> Objects.equals(aguja.track(), trackName) && number(aguja.kp()) != null).findFirst().orElse(null);
+        SwitchMark other = mark.switches().stream()
+                .filter(aguja -> aguja != own && !Objects.equals(aguja.track(), trackName) && number(aguja.kp()) != null)
+                .findFirst().orElse(null);
+        Double x1 = own == null ? null : insulatorX(profiles, own.kp(), xs);
+        Double x2 = other == null ? null : insulatorX(profiles, other.kp(), xs);
+        if (x1 != null && x2 == null) {
+            x2 = 2 * x - x1;
+        } else if (x1 == null && x2 != null) {
+            x1 = 2 * x - x2;
+        }
+        if (x1 == null || Math.abs(x2 - x1) < BRANCH_RUN / 2.0) {
+            x1 = x - BRANCH_RUN / 2.0;
+            x2 = x + BRANCH_RUN / 2.0;
+        }
+        return new BranchSpan(x1, x2, Math.max(0.15, Math.min(0.85, (x - x1) / (x2 - x1))));
     }
 
     /** Las lineas del rotulo de un aislador: su nombre, como esta instalado, la otra via y su estacion, y sus agujas. */
@@ -402,11 +493,16 @@ public final class SchematicDrawing {
     }
 
     /** Lo que hay a ese lado de la via, de dentro hacia fuera. */
-    private static SideGeometry sideGeometry(Side side, List<ProfileNode> here, boolean spans, boolean labels, int labelLines) {
+    private static SideGeometry sideGeometry(Side side, List<ProfileNode> here, boolean spans, boolean labels, int labelLines,
+                                             boolean branches) {
         double distance = CORE;
         Double span = spans ? distance + 2 : null;
         if (spans) {
             distance += 2 + LINE;
+        }
+        // Las ramas de los aisladores de conexion suben hasta BRANCH_RISE: sus rotulos, por encima.
+        if (labels && branches) {
+            distance = Math.max(distance, BRANCH_RISE + BRANCH_MARK);
         }
         Double label = labels ? distance + 8 : null;
         if (labels) {
@@ -464,7 +560,8 @@ public final class SchematicDrawing {
                     here.add(profiles.get(i));
                 }
             }
-            geometry.put(side, sideGeometry(side, here, hasSpans && spanSide == side, labelSide == side, labelLines));
+            geometry.put(side, sideGeometry(side, here, hasSpans && spanSide == side, labelSide == side, labelLines,
+                    insulators.stream().anyMatch(SchematicDrawing::isBranch)));
         }
 
         // Las estaciones que se pueden situar: su nombre va arriba, en filas que se reparten despues.
@@ -632,8 +729,37 @@ public final class SchematicDrawing {
             }
         }
 
-        // Los aisladores: su marca en su KP y su rotulo en su vano, del lado de los rotulos.
-        double[] marks = insulators.stream().mapToDouble(mark -> insulatorX(profiles, mark.kp(), xs)).toArray();
+        // Los aisladores: su marca en su KP y su rotulo en su vano, del lado de los rotulos. El de conexion de vias, en su
+        // rama; dos en el mismo sitio (los de una diagonal doble se cruzan en medio) se separan a lo largo de la suya.
+        double[] marks = new double[insulators.size()];
+        double[][] branchSpans = new double[insulators.size()][];
+        List<double[]> points = new ArrayList<>();
+        for (int k = 0; k < insulators.size(); k++) {
+            InsulatorMark mark = insulators.get(k);
+            if (!isBranch(mark)) {
+                marks[k] = insulatorX(profiles, mark.kp(), xs);
+                continue;
+            }
+            BranchSpan span = insulatorBranch(mark, schematic.trackName(), profiles, xs);
+            double x1 = Math.min(width - 4, Math.max(4, span.x1()));
+            double x2 = Math.min(width - 4, Math.max(4, span.x2()));
+            double t = span.t();
+            double chosen = t;
+            for (double candidate : new double[]{t, t + 0.22, t - 0.22, t + 0.44, t - 0.44}) {
+                double f = Math.max(0.15, Math.min(0.85, candidate));
+                double px = x1 + f * (x2 - x1);
+                double pd = f * BRANCH_RISE;
+                if (points.stream().allMatch(point -> Math.abs(point[0] - px) >= 2 * BRANCH_MARK
+                        || Math.abs(point[1] - pd) >= 2 * BRANCH_MARK)) {
+                    chosen = f;
+                    break;
+                }
+            }
+            double[] point = {x1 + chosen * (x2 - x1), chosen * BRANCH_RISE};
+            points.add(point);
+            branchSpans[k] = new double[]{x1, x2, point[0], point[1]};
+            marks[k] = point[0];
+        }
         double[] centers = new double[insulators.size()];
         Map<String, List<Integer>> groups = new LinkedHashMap<>();
         for (int k = 0; k < slots.size(); k++) {
@@ -671,12 +797,36 @@ public final class SchematicDrawing {
                 LabelLine line = lines.get(k).get(j);
                 placedLines.add(new PlacedLine(line.text(), line.name(), baseline(labelSide, trackY, labelStart + j * LINE)));
             }
-            double[] leader = {marks[k], at(labelSide, trackY, INSULATOR_HALF + 1), centers[k], at(labelSide, trackY, labelStart - 1)};
-            placedInsulators.add(new PlacedInsulator(insulators.get(k), marks[k], centers[k], leader, List.copyOf(placedLines)));
+            double[] span = branchSpans[k];
+            double from = span == null ? INSULATOR_HALF + 1 : span[3] + BRANCH_MARK + 1;
+            double[] leader = {marks[k], at(labelSide, trackY, from), centers[k], at(labelSide, trackY, labelStart - 1)};
+            Branch branch = span == null ? null : branch(span, trackY, at(labelSide, trackY, BRANCH_RISE), at(labelSide, trackY, span[3]));
+            placedInsulators.add(new PlacedInsulator(insulators.get(k), marks[k], centers[k], leader, List.copyOf(placedLines), branch));
         }
 
         return new Layout(xs, sides, trackY, width, height, labelSide, spanSide, List.copyOf(poles), List.copyOf(wires),
                 List.copyOf(spans), List.copyOf(placedInsulators), List.copyOf(stations), trackY - CORE + 2, trackY + CORE - 2);
+    }
+
+    /**
+     * La rama ya situada ({x1, x2, x del aislador, su distancia al eje}), para pintarla: la linea de la via a la otra, y
+     * los dos trazos del aislador que la cortan en su punto, perpendiculares a ella y a {@code BRANCH_GAP} uno de otro.
+     */
+    private static Branch branch(double[] span, double trackY, double endY, double pointY) {
+        double dx = span[1] - span[0];
+        double dy = endY - trackY;
+        double length = Math.hypot(dx, dy);
+        double ux = dx / length;
+        double uy = dy / length;
+        double nx = -uy;
+        double ny = ux;
+        List<double[]> strokes = new ArrayList<>();
+        for (double offset : new double[]{-BRANCH_GAP / 2.0, BRANCH_GAP / 2.0}) {
+            double cx = span[2] + offset * ux;
+            double cy = pointY + offset * uy;
+            strokes.add(new double[]{cx - BRANCH_MARK * nx, cy - BRANCH_MARK * ny, cx + BRANCH_MARK * nx, cy + BRANCH_MARK * ny});
+        }
+        return new Branch(span[0], trackY, span[1], endY, List.copyOf(strokes));
     }
 
     /** La altura de lo que esta a esa distancia del eje de la via, de ese lado. */
@@ -732,12 +882,16 @@ public final class SchematicDrawing {
                 + ".row-kp{fill:#37474f}"
                 + ".row-poleType{fill:#546e7a}"
                 + ".row-arms{fill:#1565c0}"
+                + ".row-heights{fill:#1565c0}"
+                + ".row-staggers{fill:#1565c0}"
                 + ".row-sectionings{font-weight:600;fill:#2e7d32}"
                 + ".row-status{fill:#78909c}"
                 + ".row-disconnector{font-weight:600;fill:#6d4c41}"
                 + ".small{fill:#546e7a}"
                 + ".span{fill:#1e88e5}"
                 + ".ins{fill:#c62828}"
+                + ".branch{stroke:#1565c0;stroke-width:1.6;stroke-linecap:round}"
+                + ".branch-mark{stroke:#c62828;stroke-width:2.4;stroke-linecap:round}"
                 + ".leader{stroke:#c62828;stroke-width:1;stroke-dasharray:3 2;opacity:0.7}"
                 + ".ins-label{font-weight:600;fill:#c62828}"
                 + "</style>");
@@ -832,12 +986,22 @@ public final class SchematicDrawing {
     private static void insulator(StringBuilder out, PlacedInsulator placed, double trackY) {
         InsulatorMark mark = placed.mark();
         double x = placed.x();
-        out.append("<g id=\"insulator-").append(mark.id()).append("\"><title>").append(esc(insulatorTitle(mark))).append("</title>");
-        out.append("<rect fill=\"#fff\" x=\"").append(fmt(x - 6)).append("\" y=\"").append(fmt(trackY - 5)).append("\" width=\"12\" height=\"10\"/>");
-        out.append("<rect class=\"ins\" x=\"").append(fmt(x - 5)).append("\" y=\"").append(fmt(trackY - INSULATOR_HALF))
-                .append("\" width=\"3\" height=\"").append(2 * INSULATOR_HALF).append("\"/>");
-        out.append("<rect class=\"ins\" x=\"").append(fmt(x + 2)).append("\" y=\"").append(fmt(trackY - INSULATOR_HALF))
-                .append("\" width=\"3\" height=\"").append(2 * INSULATOR_HALF).append("\"/>");
+        Branch branch = placed.branch();
+        out.append("<g id=\"insulator-").append(mark.id()).append("\" data-shape=\"").append(branch == null ? "in-track" : "branch")
+                .append("\"><title>").append(esc(insulatorTitle(mark))).append("</title>");
+        if (branch != null) {
+            // De conexion de vias: la rama de la via hacia la otra, y el aislador, dos trazos que la cortan.
+            line(out, "branch", "data-kind=\"branch\"", branch.x1(), branch.y1(), branch.x2(), branch.y2());
+            for (double[] stroke : branch.strokes()) {
+                line(out, "branch-mark", "data-kind=\"branch-mark\"", stroke[0], stroke[1], stroke[2], stroke[3]);
+            }
+        } else {
+            out.append("<rect fill=\"#fff\" x=\"").append(fmt(x - 6)).append("\" y=\"").append(fmt(trackY - 5)).append("\" width=\"12\" height=\"10\"/>");
+            out.append("<rect class=\"ins\" x=\"").append(fmt(x - 5)).append("\" y=\"").append(fmt(trackY - INSULATOR_HALF))
+                    .append("\" width=\"3\" height=\"").append(2 * INSULATOR_HALF).append("\"/>");
+            out.append("<rect class=\"ins\" x=\"").append(fmt(x + 2)).append("\" y=\"").append(fmt(trackY - INSULATOR_HALF))
+                    .append("\" width=\"3\" height=\"").append(2 * INSULATOR_HALF).append("\"/>");
+        }
         double[] leader = placed.leader();
         line(out, "leader", "data-kind=\"leader\"", leader[0], leader[1], leader[2], leader[3]);
         for (PlacedLine labelLine : placed.lines()) {

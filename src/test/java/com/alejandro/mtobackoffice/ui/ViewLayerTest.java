@@ -325,7 +325,9 @@ import com.alejandro.mtobackoffice.ui.stock.StockRoutes;
 import com.alejandro.mtobackoffice.ui.stock.SuppliersView;
 import com.alejandro.mtobackoffice.ui.stock.WarehousesView;
 import java.time.ZoneId;
+import java.util.DoubleSummaryStatistics;
 import java.util.function.BiFunction;
+import java.util.stream.DoubleStream;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -2128,6 +2130,101 @@ class ViewLayerTest {
     }
 
     /**
+     * Como la TRACK 1 del EP11: del 17+967 salta al -0+077.96, y ese salto «contiene» todos los KP de 0 a 17967. Cada
+     * aislador va a su vano de verdad, no al salto, y el de conexion de vias se dibuja en su rama, que sale de la via en su
+     * aguja de esta via y sube hacia la otra; los de una diagonal doble se cruzan sin caer uno encima del otro. Como en
+     * mto-frontend.
+     */
+    @Test
+    void withARestartedKilometrageEachInsulatorGoesToItsSpanAndAConnectionOneToItsBranch() {
+        Function<String[], TrackSchematicDto.ProfileNode> profile = data -> new TrackSchematicDto.ProfileNode(Long.parseLong(data[0]), data[1],
+                data[2], Integer.parseInt(data[0]), null, null, null, null, null, List.of(), List.of(), null, null);
+        List<TrackSchematicDto.ProfileNode> profiles = List.of(profile.apply(new String[]{"1", "17-1.21", "17912"}),
+                profile.apply(new String[]{"2", "17-1.22", "17967"}), profile.apply(new String[]{"3", "0-1.01", "-77.96"}),
+                profile.apply(new String[]{"4", "0-1.02", "48.26"}), profile.apply(new String[]{"5", "0-1.50", "7000"}),
+                profile.apply(new String[]{"6", "0-1.51", "7050"}), profile.apply(new String[]{"7", "0-1.52", "7100"}),
+                profile.apply(new String[]{"8", "0-1.53", "7200"}));
+        BiFunction<Long, String[], TrackSchematicDto.InsulatorMark> connection = (id, data) -> new TrackSchematicDto.InsulatorMark(id, data[0], "7072",
+                "TRACK_CONNECTION", true, "MOM", "TRACK 2", "TRACK 1", List.of(
+                new TrackSchematicDto.SwitchMark(id * 10, data[1], data[2], 12, "TRACK 1"),
+                new TrackSchematicDto.SwitchMark(id * 10 + 1, data[3], data[4], 12, "TRACK 2")));
+        // Una diagonal doble: las dos ramas se cruzan en el 7072.
+        List<TrackSchematicDto.InsulatorMark> insulators = List.of(
+                connection.apply(31L, new String[]{"SI W4-W3", "W3", "7024", "W4", "7120"}),
+                connection.apply(32L, new String[]{"SI W1-W2", "W2", "7120", "W1", "7024"}),
+                new TrackSchematicDto.InsulatorMark(33L, "SI EN VIA", "7180", "IN_TRACK", true, null, "TRACK 1", null, List.of()));
+        TrackSchematicDto schematic = new TrackSchematicDto(1L, "TRACK 1", true, "EP11", List.of("MOM"), profiles, insulators,
+                List.of(new TrackSchematicDto.StationZone("MOM", "Modi'n Merkaz", "7000", "7200")));
+        SchematicDrawing.Layout layout = SchematicDrawing.layout(schematic);
+        double[] xs = layout.xs();
+        double trackY = layout.trackY();
+        var w43 = layout.insulators().get(0);
+        var w12 = layout.insulators().get(1);
+        var inTrack = layout.insulators().get(2);
+
+        // Al vano del 7050 al 7100, no al salto entre el 17-1.22 y el 0-1.01; y la estacion, del 7000 al 7200.
+        assertEquals(xs[5] + (xs[6] - xs[5]) * 22 / 50, SchematicDrawing.insulatorX(profiles, "7072", xs), 0.001);
+        assertEquals(xs[6] + (xs[7] - xs[6]) * 80 / 100, inTrack.x(), 0.001);
+        assertEquals(xs[4], layout.stations().getFirst().x1(), 0.001);
+        assertEquals(xs[7], layout.stations().getFirst().x2(), 0.001);
+
+        // Cada rama sale de la via en su aguja de esta via y sube hacia la otra; las dos se cruzan.
+        Function<String, Double> x = kp -> SchematicDrawing.insulatorX(profiles, kp, xs);
+        assertArrayEquals(new double[]{x.apply("7024"), trackY, x.apply("7120"), trackY - SchematicDrawing.BRANCH_RISE},
+                new double[]{w43.branch().x1(), w43.branch().y1(), w43.branch().x2(), w43.branch().y2()}, 0.001);
+        assertArrayEquals(new double[]{x.apply("7120"), trackY, x.apply("7024"), trackY - SchematicDrawing.BRANCH_RISE},
+                new double[]{w12.branch().x1(), w12.branch().y1(), w12.branch().x2(), w12.branch().y2()}, 0.001);
+        assertNull(inTrack.branch());
+        // Los dos aisladores no caen uno encima del otro en el cruce, y el rotulo empieza por encima de las ramas.
+        Function<SchematicDrawing.PlacedInsulator, double[]> center = placed -> new double[]{
+                (placed.branch().strokes().get(0)[0] + placed.branch().strokes().get(1)[2]) / 2,
+                (placed.branch().strokes().get(0)[1] + placed.branch().strokes().get(1)[3]) / 2};
+        double[] a = center.apply(w43);
+        double[] b = center.apply(w12);
+        assertTrue(Math.abs(a[0] - b[0]) >= 2 * SchematicDrawing.BRANCH_MARK || Math.abs(a[1] - b[1]) >= 2 * SchematicDrawing.BRANCH_MARK,
+                "los dos aisladores del cruce, separados");
+        for (var placed : layout.insulators()) {
+            assertTrue(placed.leader()[3] < trackY - SchematicDrawing.BRANCH_RISE, "el rotulo, por encima de las ramas");
+        }
+
+        String svg = SchematicDrawing.svg(schematic);
+        assertEquals(2, Pattern.compile("data-shape=\"branch\"").matcher(svg).results().count());
+        assertEquals(2, Pattern.compile("data-kind=\"branch\"").matcher(svg).results().count());
+        assertEquals(4, Pattern.compile("data-kind=\"branch-mark\"").matcher(svg).results().count());
+        Matcher inTrackGroup = Pattern.compile("<g id=\"insulator-33\" data-shape=\"in-track\">.*?</g>").matcher(svg);
+        assertTrue(inTrackGroup.find());
+        assertEquals(2, Pattern.compile("class=\"ins\"").matcher(inTrackGroup.group()).results().count(), "la doble barra, sobre la via");
+        assertEquals(0, Pattern.compile("<g id=\"insulator-3[12]\"[^>]*>(?:(?!</g>).)*class=\"ins\"").matcher(svg).results().count(),
+                "la de conexion, sin la doble barra");
+    }
+
+    /** Cada poste dice la altura del hilo y el descentramiento de cada mensula, como en mto-frontend. */
+    @Test
+    void eachPoleSaysTheHeightAndTheStaggerOfEachCantilever() {
+        BiFunction<String, String, TrackSchematicDto.CantileverArm> arm = (height, stagger) -> new TrackSchematicDto.CantileverArm(1L, "EMT-1",
+                stagger, height, null, null, null);
+        Function<List<TrackSchematicDto.CantileverArm>, TrackSchematicDto.ProfileNode> pole = arms -> new TrackSchematicDto.ProfileNode(1L,
+                "P-001", "10", 1, null, null, null, null, null, List.of(), arms, null, null);
+        assertEquals("Alt. 5.3 / 5.25 m", SchematicDrawing.heightsLabel(pole.apply(List.of(arm.apply("5.300", "20"), arm.apply("5.250", "-20.0")))));
+        assertEquals("Desc. +20 / -20 cm", SchematicDrawing.staggersLabel(pole.apply(List.of(arm.apply("5.300", "20"), arm.apply("5.250", "-20.0")))));
+        assertEquals("Desc. 0 / ? cm", SchematicDrawing.staggersLabel(pole.apply(List.of(arm.apply(null, "0"), arm.apply(null, null)))));
+        assertNull(SchematicDrawing.heightsLabel(pole.apply(List.of(arm.apply(null, "10")))));
+        assertNull(SchematicDrawing.staggersLabel(pole.apply(List.of())));
+
+        TrackSchematicDto schematic = new TrackSchematicDto(1L, "VIA 1", true, null, null, List.of(
+                new TrackSchematicDto.ProfileNode(1L, "P-001", "10", 1, null, null, null, null, null, List.of(),
+                        List.of(new TrackSchematicDto.CantileverArm(1L, "EMT-1", "-25", "5.300", null, null, null)), null, null),
+                new TrackSchematicDto.ProfileNode(2L, "P-002", "60", 2, null, null, null, null, null, List.of(),
+                        List.of(new TrackSchematicDto.CantileverArm(2L, "EMT-2", "25", "5.300", null, null, null),
+                                new TrackSchematicDto.CantileverArm(3L, "EMT-T", "-10", "5.450", null, null, null)), null, null)), null);
+        String svg = SchematicDrawing.svg(schematic);
+        assertEquals(List.of("Alt. 5.3 m", "Alt. 5.3 / 5.45 m"), Pattern.compile("data-row=\"heights\"[^>]*>([^<]*)<").matcher(svg).results()
+                .map(match -> match.group(1)).toList());
+        assertEquals(List.of("Desc. -25 cm", "Desc. +25 / -10 cm"), Pattern.compile("data-row=\"staggers\"[^>]*>([^<]*)<").matcher(svg).results()
+                .map(match -> match.group(1)).toList());
+    }
+
+    /**
      * Como en el layout, ningun texto pisa a otro ni a un poste o un seccionador, ni en una via apretada: soportes de
      * tunel entre mastiles (todos debajo de la via), mensulas con tipos largos, seccionadores con su rotulo largo, seis aisladores (cuatro en el mismo vano) y
      * tres estaciones, una dentro de otra. Lo que ocupa cada texto sale del propio SVG: su tamano, su anclaje y sus
@@ -2204,6 +2301,15 @@ class ViewLayerTest {
             for (var placed : pole.disconnectors()) {
                 glyphs.add(new Box("el seccionador " + placed.disconnector().name(), pole.x() - SchematicDrawing.DISCONNECTOR_HALF,
                         pole.x() + SchematicDrawing.DISCONNECTOR_HALF, placed.y() - 7, placed.y() + 3));
+            }
+        }
+        for (var placed : layout.insulators()) {
+            if (placed.branch() != null) {
+                DoubleSummaryStatistics strokeXs = placed.branch().strokes().stream().flatMapToDouble(stroke -> DoubleStream.of(stroke[0], stroke[2]))
+                        .summaryStatistics();
+                DoubleSummaryStatistics strokeYs = placed.branch().strokes().stream().flatMapToDouble(stroke -> DoubleStream.of(stroke[1], stroke[3]))
+                        .summaryStatistics();
+                glyphs.add(new Box("el aislador " + placed.mark().name(), strokeXs.getMin(), strokeXs.getMax(), strokeYs.getMin(), strokeYs.getMax()));
             }
         }
         List<String> overlaps = new ArrayList<>();
