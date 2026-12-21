@@ -18,6 +18,7 @@ import com.alejandro.mtobackoffice.client.error.ValidationApiException;
 import com.alejandro.mtobackoffice.ui.master.Pickers;
 import com.alejandro.mtobackoffice.ui.master.RefItem;
 import com.alejandro.mtobackoffice.ui.resources.ResourcesPickers;
+import com.alejandro.mtobackoffice.ui.support.DateTimeFields;
 import com.alejandro.mtobackoffice.ui.support.Numbers;
 import com.alejandro.mtobackoffice.ui.support.Screens;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
@@ -100,9 +101,9 @@ public class ShiftEditorDialog extends Dialog {
         startKp.setId("shift-start-kp");
         BigDecimalField endKp = new BigDecimalField("KP final");
         endKp.setId("shift-end-kp");
-        DateTimePicker plannedStart = new DateTimePicker("Inicio previsto");
+        DateTimePicker plannedStart = DateTimeFields.picker("Inicio previsto");
         plannedStart.setId("shift-planned-start");
-        DateTimePicker plannedEnd = new DateTimePicker("Fin previsto");
+        DateTimePicker plannedEnd = DateTimeFields.picker("Fin previsto");
         plannedEnd.setId("shift-planned-end");
         MultiSelectComboBox<AssetSummaryDto> disconnectors = MaintenancePickers.assets("Seccionadores que se abren", clients.assets(),
                 CatenaryAssetType.DISCONNECTOR);

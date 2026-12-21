@@ -8,6 +8,7 @@ import com.alejandro.mtobackoffice.client.dto.MergePatch;
 import com.alejandro.mtobackoffice.client.dto.maintenance.OrderDto;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.ValidationApiException;
+import com.alejandro.mtobackoffice.ui.support.DateTimeFields;
 import com.alejandro.mtobackoffice.ui.support.Numbers;
 import com.alejandro.mtobackoffice.ui.support.Screens;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
@@ -80,7 +81,7 @@ public class DefectEditorDialog extends Dialog {
             } else {
                 add(new Paragraph("Defecto de la orden " + order.code() + " sobre " + order.asset().label() + "; queda vinculado a ella."));
             }
-            DateTimePicker detectedAt = new DateTimePicker("Detectado");
+            DateTimePicker detectedAt = DateTimeFields.picker("Detectado");
             detectedAt.setId("defect-detected-at");
             detectedAt.setHelperText("Vacio: ahora");
             BigDecimalField startKp = new BigDecimalField("KP inicial");

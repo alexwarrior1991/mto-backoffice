@@ -301,9 +301,11 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   y la comparación sin mayúsculas ni tildes de una lista que ya está entera en pantalla;
   `Required`, lo obligatorio que no admite solo espacios; `LazyPages`, la lista paginada en el
   servidor con una sola petición por página; `RowActions`, cómo se abre una fila: doble clic o su
-  botón; `Numbers`, las comprobaciones de un número antes de llamar, con y sin `Binder`).
+  botón; `Numbers`, las comprobaciones de un número antes de llamar, con y sin `Binder`; `DateTimeFields`,
+  el campo de fecha y hora con lo que dice cuando le falta el día o la hora).
 - `configuration/vaadin` — `BackofficeSystemMessages`, los mensajes de sistema de Vaadin en
-  castellano y con el aviso de sesión caducada apagado (recarga → login → SSO); `FrontendProperties`
+  castellano y con el aviso de sesión caducada apagado (recarga → login → SSO); `UnexpectedErrorHandler`,
+  el manejador de errores de cada sesión, que dice en la pantalla lo que nadie trató; `FrontendProperties`
   (`app.frontend.url`, la SPA: `linkTo(ruta)` da el enlace de «Abrir en mto-frontend», o nada si no
   es una dirección `http(s)`) y `FrontendConfiguration`, que la registra. El tema no vive
   aquí sino en `MtoBackofficeApplication`, el `AppShellConfigurator`: `@StyleSheet(Lumo.STYLESHEET)`
@@ -923,13 +925,30 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   reparto sabe ponerlos a los dos (`SchematicDrawing.layout(esquema, sideOf)`). Cada poste, con sus ménsulas hasta el hilo y, hacia fuera,
   sus seccionadores (el interruptor de la leyenda, uno tras otro) y su bloque, con el código junto a la vía
   como en el layout y cada dato en su fila (`POLE_ROWS`: código, KP en km+m, `kpLabel`, como `formatKp` de la
-  SPA, tipo, ménsulas, seccionamientos y estado; detrás, una fila por seccionador), alineada con la de los
+  SPA, tipo, ménsulas, la altura del hilo de cada una en m, «Alt. 5.3 / 5.25 m», y su descentramiento en cm con
+  signo, «Desc. +20 / -20 cm» (`heightsLabel`, `staggersLabel`), seccionamientos y estado; detrás, una fila por
+  seccionador), alineada con la de los
   demás postes de su lado. Dos postes del mismo lado se separan hasta que caben sus bloques fila a fila
   (aunque haya otro del otro lado entre ellos); a los dos lados no se estorban. Entre dos postes, en azul, el
-  vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. El aislador es una doble
-  barra sobre la vía en su KP entre sus vecinos, y su rótulo va al otro lado (el de menos postes), una línea
+  vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. Un KP va a su vano entre sus
+  vecinos, y de los que lo contienen, al más corto (`insulatorSlot`): en una vía con la kilometración reiniciada (la
+  TRACK 1 del EP11 salta del 17+967 al -0+077.96) el salto lo contiene casi todo y se lo comía. Un tramo de más de
+  `JUMP_SPAN` (1.000 m) entre dos postes no es un vano y no contiene nada; lo que no cae en un vano es de la vía a
+  `NEAR_END` (500 m) como mucho del primer poste o del último, y si no, `outside`: no es de esta vía. Las mismas cuentas
+  que `TrackSchematicService.TrackLine` de `mto-configuration`. Un aislador está en su KP si es de esta vía y, si tiene
+  agujas en ella, a `SWITCH_REACH` (300 m) como mucho de una (`insulatorPlace`); si no, el de conexión de vías, en su
+  aguja de esta vía; y si tampoco (en una vía de estación con su kilometración propia, su KP y su aguja pueden ser los de
+  la vía principal), detrás del último poste, más tenue, con la rama a trazos y «Fuera de esta via · KP …» en su rótulo.
+  Lo de antes del primer poste, lo de después del último y lo de fuera se reparte en su sitio, cada uno bajo su rótulo,
+  y no se apila (`whatIsNotOfTheKilometrageOfTheTrackGoesToItsSwitchOrFadedBehindTheLastPole`). El aislador en vía
+  (`IN_TRACK`, o sin tipo) es una doble barra sobre la vía en su KP; el de conexión de vías (lo que no es `IN_TRACK`,
+  `isBranch`) es una rama azul que sale de la vía en su aguja de esta vía y sube en diagonal hacia la otra
+  (`insulatorBranch`: de aguja a aguja, `BRANCH_RISE`), con el aislador, dos trazos rojos, cortándola en su KP; los dos
+  de una diagonal doble se cruzan sin caer uno encima del otro. Su rótulo va al otro lado (el de menos postes), por
+  encima de las ramas, una línea
   por dato, dentro de su vano y lo más cerca de su marca sin pisar al de al lado (`spreadLabels`), con su
-  línea de llamada; el vano crece hasta que caben. Cada estación que el servicio sitúa (`stationZones`) es una
+  línea de llamada; el vano crece hasta que caben. Cada estación que el servicio sitúa (`stationZones`: de lo primero
+  a lo último de lo suyo a lo largo de la vía, solo con lo que cae en su kilometración) es una
   banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se pisan; la que no se
   sitúa, y las de un servicio anterior, solo salen en el resumen. La letra es monoespaciada, así que el ancho
   de un texto sale de sus caracteres (`textWidth`), cada `<text>` lleva su `font-size` y su `text-anchor` como
@@ -1039,6 +1058,19 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   (`APP_DISPLAY_TIME_ZONE`, `Asia/Jerusalem` como los informes de `mto-maintenance`; UTC en los
   tests). Las fechas de auditoría de `mto-configuration` (`createDate`, `versionDate`) son
   `LocalDateTime` del servicio y se pintan tal cual.
+- **Una fecha y hora son dos casillas, el día y la hora, y a medias no se guardan.** Los ocho
+  `DateTimePicker` de la aplicación salen de `DateTimeFields.picker` (un movimiento y una reserva del
+  almacén, un defecto, un turno y su inicio, su fin y su corte de tensión, una ubicación). Vacías las dos, el
+  servicio pone ahora; con una sola, el validador del propio campo, que el `Binder` aplica, no lo acepta y el
+  campo dice «Falta el dia o la hora» (`DateTimeFields.INCOMPLETE`; antes se quedaba en rojo sin texto y no se
+  sabía por qué no se guardaba), y lo que no se lee, «Fecha u hora no validas». En mto-frontend el campo es
+  igual, el día con su calendario y la hora con su desplegable, y dice «Falta la hora» o «Falta el día».
+- **Ningún fallo deja la pantalla callada.** `UnexpectedErrorHandler` es el `ErrorHandler` de cada sesión de
+  Vaadin (lo pone al iniciarse la sesión): lo que lanza un botón o un diálogo y nadie recoge se apunta en el
+  log, como antes, y además se dice en la pantalla de la persona. Un fallo de la API que se escapó, como
+  cualquier otro de la API (`UiErrors.show`, con su referencia); lo demás, «Error inesperado» con lo que dice
+  (`UiErrors.showUnexpected`). El diálogo se queda como estaba. Como el aviso de los fallos sin tratar de
+  mto-frontend (`ui/errors/uncaughtErrors.js`).
 - **Personal, organigrama y flota son de `mto-resources`, y sus reglas las decide el servicio.** Lo que
   se copia aquí es solo para no ofrecer lo que va a fallar: un equipo nace con su jefe y de 2 a 6
   linemen (comprobado antes de llamar), «Añadir lineman» se apaga con 6 y «Sale del equipo» con 2, y
@@ -1096,7 +1128,7 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
 - **Una estación tiene su código y su nombre completo, y su lista se filtra por paquete en el servicio**,
   como en mto-frontend. `name` es el código (MOM: el que nombran las vías, los seccionadores y el maestro de
   perfiles) y `fullName`, el nombre completo (Modi'n Merkaz, `V34` de `mto-configuration`, opcional: vacío
-  viaja a `null`, `StationEditor`). `StationsView` los enseña en «Codigo» y «Nombre», ordenables, y la
+  viaja a `null`, `StationEditor`). `StationsView` los enseña de izquierda a derecha en «Nombre» y «Codigo», ordenables, y la
   búsqueda del servicio mira los dos. «Paquete» (`stations-package`), junto a «Recargar», viaja como
   `executionPackageId`: las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería las del
   EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.
@@ -1105,6 +1137,10 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   elegido, entre las suyas, y cambiar de paquete la conserva si el nuevo la tiene y la vacía si no, con una sola
   petición), «Estado» (`enabled`) y «Perfiles» (`tracks-profiles`, `hasProfiles`: con alguno sin borrar, o sin
   ninguno). Lo que no se elige no viaja.
+- **Los seccionadores y los aisladores de seccion se eligen por paquete, en el servicio** (`DisconnectorsView`,
+  `SectionInsulatorsView`), como en mto-frontend: «Paquete» (`disconnectors-package`, `section-insulators-package`), el
+  primer filtro, viaja como `executionPackageId`, y el servicio decide que es del paquete (un seccionador, por su estacion,
+  la via de su poste o su via propia; un aislador, por su estacion o su via, no por la conectada). Solo salen los suyos.
 - **Un punto de acceso a la vía es un maestro de `mto-configuration`, y lo aplica `mto-resources`.** Es
   un maestro más de Infraestructura (`infraestructura/accesos`, «Accesos a via», `TrackAccessPointsView`):
   la lista paginada en el servidor con el nombre de su vía y de su estación, filtrada por texto, paquete
