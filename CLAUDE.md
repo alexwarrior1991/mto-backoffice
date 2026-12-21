@@ -301,9 +301,11 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   y la comparación sin mayúsculas ni tildes de una lista que ya está entera en pantalla;
   `Required`, lo obligatorio que no admite solo espacios; `LazyPages`, la lista paginada en el
   servidor con una sola petición por página; `RowActions`, cómo se abre una fila: doble clic o su
-  botón; `Numbers`, las comprobaciones de un número antes de llamar, con y sin `Binder`).
+  botón; `Numbers`, las comprobaciones de un número antes de llamar, con y sin `Binder`; `DateTimeFields`,
+  el campo de fecha y hora con lo que dice cuando le falta el día o la hora).
 - `configuration/vaadin` — `BackofficeSystemMessages`, los mensajes de sistema de Vaadin en
-  castellano y con el aviso de sesión caducada apagado (recarga → login → SSO); `FrontendProperties`
+  castellano y con el aviso de sesión caducada apagado (recarga → login → SSO); `UnexpectedErrorHandler`,
+  el manejador de errores de cada sesión, que dice en la pantalla lo que nadie trató; `FrontendProperties`
   (`app.frontend.url`, la SPA: `linkTo(ruta)` da el enlace de «Abrir en mto-frontend», o nada si no
   es una dirección `http(s)`) y `FrontendConfiguration`, que la registra. El tema no vive
   aquí sino en `MtoBackofficeApplication`, el `AppShellConfigurator`: `@StyleSheet(Lumo.STYLESHEET)`
@@ -1056,6 +1058,19 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   (`APP_DISPLAY_TIME_ZONE`, `Asia/Jerusalem` como los informes de `mto-maintenance`; UTC en los
   tests). Las fechas de auditoría de `mto-configuration` (`createDate`, `versionDate`) son
   `LocalDateTime` del servicio y se pintan tal cual.
+- **Una fecha y hora son dos casillas, el día y la hora, y a medias no se guardan.** Los ocho
+  `DateTimePicker` de la aplicación salen de `DateTimeFields.picker` (un movimiento y una reserva del
+  almacén, un defecto, un turno y su inicio, su fin y su corte de tensión, una ubicación). Vacías las dos, el
+  servicio pone ahora; con una sola, el validador del propio campo, que el `Binder` aplica, no lo acepta y el
+  campo dice «Falta el dia o la hora» (`DateTimeFields.INCOMPLETE`; antes se quedaba en rojo sin texto y no se
+  sabía por qué no se guardaba), y lo que no se lee, «Fecha u hora no validas». En mto-frontend el campo es
+  igual, el día con su calendario y la hora con su desplegable, y dice «Falta la hora» o «Falta el día».
+- **Ningún fallo deja la pantalla callada.** `UnexpectedErrorHandler` es el `ErrorHandler` de cada sesión de
+  Vaadin (lo pone al iniciarse la sesión): lo que lanza un botón o un diálogo y nadie recoge se apunta en el
+  log, como antes, y además se dice en la pantalla de la persona. Un fallo de la API que se escapó, como
+  cualquier otro de la API (`UiErrors.show`, con su referencia); lo demás, «Error inesperado» con lo que dice
+  (`UiErrors.showUnexpected`). El diálogo se queda como estaba. Como el aviso de los fallos sin tratar de
+  mto-frontend (`ui/errors/uncaughtErrors.js`).
 - **Personal, organigrama y flota son de `mto-resources`, y sus reglas las decide el servicio.** Lo que
   se copia aquí es solo para no ofrecer lo que va a fallar: un equipo nace con su jefe y de 2 a 6
   linemen (comprobado antes de llamar), «Añadir lineman» se apaga con 6 y «Sale del equipo» con 2, y

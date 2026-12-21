@@ -8,6 +8,7 @@ import com.alejandro.mtobackoffice.client.dto.stock.SupplierSummaryDto;
 import com.alejandro.mtobackoffice.client.dto.stock.WarehouseSummaryDto;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.ValidationApiException;
+import com.alejandro.mtobackoffice.ui.support.DateTimeFields;
 import com.alejandro.mtobackoffice.ui.support.Numbers;
 import com.alejandro.mtobackoffice.ui.support.ServerValidation;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
@@ -104,7 +105,7 @@ public class MovementDialog extends Dialog {
         BigDecimalField quantity = new BigDecimalField("Cantidad");
         quantity.setId("movement-quantity");
         quantity.setRequiredIndicatorVisible(true);
-        DateTimePicker occurredAt = new DateTimePicker("Fecha y hora");
+        DateTimePicker occurredAt = DateTimeFields.picker("Fecha y hora");
         occurredAt.setHelperText("Vacio: ahora");
         TextField reference = new TextField("Referencia externa");
         reference.setMaxLength(REFERENCE_LENGTH);

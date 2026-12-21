@@ -15,6 +15,7 @@ import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.NotFoundApiException;
 import com.alejandro.mtobackoffice.client.error.ValidationApiException;
 import com.alejandro.mtobackoffice.ui.master.RefItem;
+import com.alejandro.mtobackoffice.ui.support.DateTimeFields;
 import com.alejandro.mtobackoffice.ui.support.Formats;
 import com.alejandro.mtobackoffice.ui.support.Numbers;
 import com.alejandro.mtobackoffice.ui.support.Screens;
@@ -83,7 +84,7 @@ public class VehicleLocationDialog extends Dialog {
     private final ComboBox<VehicleSummaryDto> carrier = new ComboBox<>("Con");
     private final Select<VehicleAttachment> attachment = new Select<>();
     private final TextArea description = new TextArea("Descripcion");
-    private final DateTimePicker observedAt = new DateTimePicker("Cuando");
+    private final DateTimePicker observedAt = DateTimeFields.picker("Cuando");
     /** Cada campo por el nombre del suyo en la peticion, para los errores del servicio. */
     private final Map<String, HasValidation> fields = new LinkedHashMap<>();
     /** Mientras el EP cambia las vias ofrecidas y la elegida sigue entre ellas: la via no ha cambiado. */

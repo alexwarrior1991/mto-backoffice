@@ -218,6 +218,7 @@ import com.alejandro.mtobackoffice.ui.resources.VehicleTypeEditorDialog;
 import com.alejandro.mtobackoffice.ui.resources.VehicleTypesView;
 import com.alejandro.mtobackoffice.ui.resources.VehiclesView;
 import com.alejandro.mtobackoffice.ui.support.ClientTimeZone;
+import com.alejandro.mtobackoffice.ui.support.DateTimeFields;
 import com.alejandro.mtobackoffice.ui.support.RevisionsDialog;
 import com.alejandro.mtobackoffice.ui.support.RowActions;
 import com.alejandro.mtobackoffice.ui.maintenance.CheckItemsDialog;
@@ -316,10 +317,12 @@ import com.alejandro.mtobackoffice.ui.stock.StockFormats;
 import com.alejandro.mtobackoffice.ui.stock.StockView;
 import com.alejandro.mtobackoffice.ui.stock.MaterialsView;
 import com.vaadin.flow.component.datepicker.DatePicker;
+import com.vaadin.flow.component.timepicker.TimePicker;
 import com.vaadin.flow.component.datetimepicker.DateTimePicker;
 import com.vaadin.flow.component.ComponentUtil;
 import com.vaadin.flow.component.html.Div;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import com.alejandro.mtobackoffice.ui.stock.ProjectsView;
 import com.alejandro.mtobackoffice.ui.stock.StockRoutes;
 import com.alejandro.mtobackoffice.ui.stock.SuppliersView;
@@ -570,6 +573,10 @@ import com.vaadin.flow.component.textfield.IntegerField;
 import com.vaadin.flow.internal.nodefeature.PropertyChangeDeniedException;
 import com.vaadin.flow.internal.nodefeature.ElementPropertyMap;
 import com.vaadin.flow.server.SystemMessages;
+import com.vaadin.flow.server.VaadinSession;
+import com.vaadin.flow.server.ErrorHandler;
+import com.vaadin.flow.server.ErrorEvent;
+import com.alejandro.mtobackoffice.configuration.vaadin.UnexpectedErrorHandler;
 import com.vaadin.flow.server.VaadinService;
 import java.math.BigDecimal;
 import java.net.ConnectException;
@@ -587,6 +594,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -4454,6 +4462,34 @@ class ViewLayerTest {
         assertNull(messages.getSessionExpiredCaption(), "Vaadin retiene el texto mientras el aviso esta apagado");
     }
 
+    /**
+     * Un fallo que ninguna pantalla trato no deja la pantalla callada: el manejador de la sesion lo dice en
+     * rojo (uno de la API, como siempre, con su referencia; cualquier otro, como «Error inesperado» con lo que
+     * dice) y el dialogo se queda como estaba. Antes solo quedaba en el log. Como en mto-frontend.
+     */
+    @Test
+    void aFailureNoScreenHandledIsSaidOnTheScreen() {
+        loginAs("almacen.operario", "ROLE_STOCK_READ", "ROLE_STOCK_WRITE");
+        UI.getCurrent().navigate(StockRoutes.MOVEMENTS);
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("operation-transfer")));
+        ErrorHandler handler = VaadinSession.getCurrent().getErrorHandler();
+        assertInstanceOf(UnexpectedErrorHandler.class, handler, "cada sesion lleva el de esta aplicacion");
+
+        handler.error(new ErrorEvent(new IllegalArgumentException("Fecha y hora no validas: 2026-12-23")));
+        NotificationsKt.expectNotifications("Error inesperado: Fecha y hora no validas: 2026-12-23");
+        assertFalse(LocatorJ._find(Dialog.class).isEmpty(), "el dialogo sigue abierto, con lo escrito");
+
+        handler.error(new ErrorEvent(new IllegalStateException(BackofficeApiException.of(HttpStatus.SERVICE_UNAVAILABLE, ApiProblem.empty(),
+                "corr-u1", null, "POST /api/stock/movements/transfers"))));
+        List<Notification> notifications = NotificationsKt.getNotifications();
+        assertEquals(1, notifications.size());
+        LocatorJ._get(notifications.getFirst(), Span.class, spec -> spec.withText("Referencia: corr-u1"));
+        NotificationsKt.clearNotifications();
+
+        handler.error(new ErrorEvent(new NullPointerException()));
+        NotificationsKt.expectNotifications("Error inesperado.");
+    }
+
     // --- Trabajos en segundo plano ---------------------------------------------------------------
 
     private static final UUID JOB_ID = UUID.fromString("6f1c0000-0000-4000-8000-000000000001");
@@ -6984,6 +7020,40 @@ class ViewLayerTest {
         verify(movementClient).transfer(new TransferRequest(MAT1, WH1, WH2, new BigDecimal("3"), null, null, null));
         assertTrue(LocatorJ._find(Dialog.class).isEmpty());
         NotificationsKt.expectNotifications("Transferencia registrada: 3 m de MAT-001");
+    }
+
+    /**
+     * Un dia sin su hora no se guarda, y el campo dice que falta: antes se quedaba en rojo sin texto y no se
+     * sabia por que no se registraba (en mto-frontend el envio fallaba sin aviso). Con las dos partes viaja
+     * como el Instant de la zona de la persona.
+     */
+    @Test
+    void aDayWithoutItsTimeIsSaidOnTheFieldAndNothingIsSent() {
+        loginAs("almacen.operario", "ROLE_STOCK_READ", "ROLE_STOCK_WRITE");
+        when(movementClient.transfer(any())).thenReturn(List.of(movement(MovementType.OUTGOING_TRANSFER, "-3"), movement(MovementType.INCOMING_TRANSFER, "3")));
+
+        UI.getCurrent().navigate(StockRoutes.MOVEMENTS);
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("operation-transfer")));
+        Dialog dialog = LocatorJ._get(Dialog.class);
+        LocatorJ._setValue(LocatorJ._get(dialog, ComboBox.class, spec -> spec.withId("movement-material")), HILO);
+        LocatorJ._setValue(LocatorJ._get(dialog, ComboBox.class, spec -> spec.withId("movement-warehouse")), CENTRAL);
+        LocatorJ._setValue(LocatorJ._get(dialog, ComboBox.class, spec -> spec.withId("movement-target")), NAVE2);
+        LocatorJ._setValue(LocatorJ._get(dialog, BigDecimalField.class, spec -> spec.withId("movement-quantity")), new BigDecimal("3"));
+        DateTimePicker when = LocatorJ._get(dialog, DateTimePicker.class);
+        LocatorJ._setValue(LocatorJ._get(when, DatePicker.class), LocalDate.of(2026, 9, 15));
+        LocatorJ._click(LocatorJ._get(dialog, Button.class, spec -> spec.withId("movement-save")));
+
+        assertTrue(when.isInvalid(), "solo el dia");
+        assertEquals(DateTimeFields.INCOMPLETE, when.getErrorMessage());
+        verify(movementClient, never()).transfer(any());
+
+        LocatorJ._setValue(LocatorJ._get(when, TimePicker.class), LocalTime.of(8, 30));
+        LocatorJ._setValue(when, LocalDateTime.of(2026, 9, 15, 8, 30));
+        LocatorJ._click(LocatorJ._get(dialog, Button.class, spec -> spec.withId("movement-save")));
+
+        verify(movementClient).transfer(new TransferRequest(MAT1, WH1, WH2, new BigDecimal("3"),
+                Formats.toInstant(LocalDateTime.of(2026, 9, 15, 8, 30)), null, null));
+        assertTrue(LocatorJ._find(Dialog.class).isEmpty());
     }
 
     /**
