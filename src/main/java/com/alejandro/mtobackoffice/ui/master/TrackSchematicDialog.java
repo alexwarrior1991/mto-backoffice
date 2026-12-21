@@ -44,8 +44,9 @@ public class TrackSchematicDialog extends Dialog {
             + "naranja) y su bloque: codigo, KP (km+m), tipo, mensulas, la altura del hilo y el descentramiento de cada una, "
             + "seccionamientos, estado y seccionadores. Entre dos postes, en azul, el vano. Un aislador de seccion en via es una doble "
             + "barra roja sobre la via; uno de conexion de vias, la rama que sale de la via en su aguja hacia la otra, con el aislador "
-            + "en rojo cortandola; los dos con su rotulo arriba. La banda rosa es el tramo de una estacion, con su nombre arriba. El "
-            + "detalle de cada elemento sale al pasar por encima.";
+            + "en rojo cortandola; los dos con su rotulo arriba; el que no es de esta via por su KP ni por sus agujas va, mas tenue, "
+            + "detras del ultimo poste. La banda rosa es el tramo de una estacion, con su nombre arriba. El detalle de cada elemento "
+            + "sale al pasar por encima.";
 
     private final TrackSchematicDto schematic;
     private Svg drawing;

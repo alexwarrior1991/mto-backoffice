@@ -330,6 +330,7 @@ import java.util.function.BiFunction;
 import java.util.stream.DoubleStream;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.ToDoubleFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -2191,11 +2192,80 @@ class ViewLayerTest {
         assertEquals(2, Pattern.compile("data-shape=\"branch\"").matcher(svg).results().count());
         assertEquals(2, Pattern.compile("data-kind=\"branch\"").matcher(svg).results().count());
         assertEquals(4, Pattern.compile("data-kind=\"branch-mark\"").matcher(svg).results().count());
-        Matcher inTrackGroup = Pattern.compile("<g id=\"insulator-33\" data-shape=\"in-track\">.*?</g>").matcher(svg);
+        Matcher inTrackGroup = Pattern.compile("<g id=\"insulator-33\" data-shape=\"in-track\"[^>]*>.*?</g>").matcher(svg);
         assertTrue(inTrackGroup.find());
         assertEquals(2, Pattern.compile("class=\"ins\"").matcher(inTrackGroup.group()).results().count(), "la doble barra, sobre la via");
         assertEquals(0, Pattern.compile("<g id=\"insulator-3[12]\"[^>]*>(?:(?!</g>).)*class=\"ins\"").matcher(svg).results().count(),
                 "la de conexion, sin la doble barra");
+    }
+
+    /**
+     * Lo que no es de la kilometracion de la via no se dibuja donde caeria: va en su aguja o, mas tenue, detras del ultimo
+     * poste; y lo de antes del primero se reparte sin apilarse. Como en mto-frontend.
+     */
+    @Test
+    void whatIsNotOfTheKilometrageOfTheTrackGoesToItsSwitchOrFadedBehindTheLastPole() {
+        Function<String[], TrackSchematicDto.ProfileNode> profile = data -> new TrackSchematicDto.ProfileNode(Long.parseLong(data[0]), data[1],
+                data[2], Integer.parseInt(data[0]), null, null, null, null, null, List.of(), List.of(), null, null);
+        // Un salto de mas de JUMP_SPAN no es un vano: no contiene nada; y lo de cerca de los extremos es de la via.
+        List<TrackSchematicDto.ProfileNode> jump = List.of(profile.apply(new String[]{"1", "A", "17912"}),
+                profile.apply(new String[]{"2", "B", "17967"}), profile.apply(new String[]{"3", "C", "-77.96"}),
+                profile.apply(new String[]{"4", "D", "48.26"}));
+        assertTrue(SchematicDrawing.insulatorSlot(jump, "5000").outside());
+        assertTrue(SchematicDrawing.insulatorSlot(jump, "17500").before());
+        assertTrue(SchematicDrawing.insulatorSlot(jump, "400").after());
+        assertTrue(SchematicDrawing.insulatorSlot(jump, "17000").outside());
+
+        // Una via de estacion con su kilometracion propia (como la TRACK 1 MOM, del 0 al 730), y cuatro aisladores: uno con
+        // el KP y la aguja de la via principal, que no dicen donde esta; uno con el KP de la principal y su aguja aqui; y dos
+        // en via antes del primer poste.
+        List<TrackSchematicDto.ProfileNode> profiles = List.of(profile.apply(new String[]{"1", "0-1M.01", "20"}),
+                profile.apply(new String[]{"2", "0-1M.02", "60"}), profile.apply(new String[]{"3", "0-1M.03", "100"}));
+        List<TrackSchematicDto.InsulatorMark> insulators = List.of(
+                new TrackSchematicDto.InsulatorMark(1L, "SI W5-W6", "7174", "TRACK_CONNECTION", true, "MOM", "TRACK 1", "TRACK 1 MOM", List.of(
+                        new TrackSchematicDto.SwitchMark(10L, "W5", "7127", 12, "TRACK 1"),
+                        new TrackSchematicDto.SwitchMark(11L, "W6", "7221", 12, "TRACK 1 MOM"))),
+                new TrackSchematicDto.InsulatorMark(2L, "SI W10-W12", "3155", "TRACK_CONNECTION", true, "MOM", "TRACK 2", "TRACK 1 MOM", List.of(
+                        new TrackSchematicDto.SwitchMark(20L, "W10", "3155", 12, "TRACK 2"),
+                        new TrackSchematicDto.SwitchMark(21L, "W12", "40", 12, "TRACK 1 MOM"))),
+                new TrackSchematicDto.InsulatorMark(3L, "SI ANTES 1", "5", "IN_TRACK", true, null, "TRACK 1 MOM", null, List.of()),
+                new TrackSchematicDto.InsulatorMark(4L, "SI ANTES 2", "12", "IN_TRACK", true, null, "TRACK 1 MOM", null, List.of()));
+        TrackSchematicDto schematic = new TrackSchematicDto(9L, "TRACK 1 MOM", true, "EP11A", List.of("MOM"), profiles, insulators, List.of());
+        assertTrue(SchematicDrawing.insulatorPlace(insulators.get(0), "TRACK 1 MOM", profiles).slot().outside());
+        SchematicDrawing.Place atItsSwitch = SchematicDrawing.insulatorPlace(insulators.get(1), "TRACK 1 MOM", profiles);
+        assertEquals("40", atItsSwitch.kp());
+        assertFalse(atItsSwitch.onTrack());
+        assertEquals(0, atItsSwitch.slot().index());
+        assertEquals(0.5, atItsSwitch.slot().fraction(), 0.001);
+
+        SchematicDrawing.Layout layout = SchematicDrawing.layout(schematic);
+        double[] xs = layout.xs();
+        var w56 = layout.insulators().get(0);
+        var w1012 = layout.insulators().get(1);
+        var before1 = layout.insulators().get(2);
+        var before2 = layout.insulators().get(3);
+        // Fuera de la via: detras del ultimo poste, y su rotulo lo dice.
+        assertTrue(w56.outside());
+        assertTrue(w56.x() > xs[2]);
+        assertEquals("Fuera de esta via · KP 7174", w56.lines().getLast().text());
+        // En su aguja de esta via, en el 40: la rama sube desde ella.
+        assertFalse(w1012.outside());
+        assertEquals((xs[0] + xs[1]) / 2, w1012.branch().x1(), 0.001);
+        assertEquals(SchematicDrawing.BRANCH_RUN, w1012.branch().x2() - w1012.branch().x1(), 0.001);
+        // Los dos de antes del primer poste, cada uno en su sitio, el mas lejano mas a la izquierda, y sin pisarse.
+        assertTrue(before1.x() < before2.x());
+        assertTrue(before2.x() < xs[0]);
+        ToDoubleFunction<SchematicDrawing.PlacedInsulator> half = placed -> placed.lines().stream()
+                .mapToDouble(line -> SchematicDrawing.textWidth(line.text(), SchematicDrawing.LABEL_FONT)).max().orElse(0) / 2;
+        assertTrue(before1.labelX() + half.applyAsDouble(before1) <= before2.labelX() - half.applyAsDouble(before2) + 0.01);
+
+        String svg = SchematicDrawing.svg(schematic);
+        assertEquals(4, Pattern.compile("<g id=\"insulator-").matcher(svg).results().count());
+        Matcher outside = Pattern.compile("<g id=\"insulator-1\"[^>]*data-placement=\"outside\" opacity=\"0.6\">.*?</g>").matcher(svg);
+        assertTrue(outside.find(), "el de fuera, mas tenue");
+        assertTrue(outside.group().contains("class=\"branch branch-outside\""), "con la rama a trazos");
+        assertTrue(outside.group().contains(">Fuera de esta via · KP 7174<"));
+        assertEquals(3, Pattern.compile("data-placement=\"on-track\"").matcher(svg).results().count());
     }
 
     /** Cada poste dice la altura del hilo y el descentramiento de cada mensula, como en mto-frontend. */
