@@ -105,6 +105,24 @@ public final class UiErrors {
         return notification;
     }
 
+    /**
+     * El aviso de un fallo que ninguna pantalla trato (un error de programa al preparar una llamada, por
+     * ejemplo): rojo, como los de la API, con lo que dice el fallo, y sin referencia porque no hubo llamada.
+     * Lo abre {@code UnexpectedErrorHandler}; antes solo quedaba en el log y la pantalla no decia nada.
+     */
+    public static Notification showUnexpected(Throwable error) {
+        Notification notification = new Notification(unexpectedMessage(error), DURATION_MS, Notification.Position.BOTTOM_START);
+        notification.addThemeVariants(NotificationVariant.LUMO_ERROR);
+        notification.open();
+        return notification;
+    }
+
+    /** «Error inesperado», con lo que dice el fallo si dice algo. Como en mto-frontend. */
+    public static String unexpectedMessage(Throwable error) {
+        String detail = error == null ? null : error.getMessage();
+        return detail == null || detail.isBlank() ? "Error inesperado." : "Error inesperado: " + detail;
+    }
+
     /** Texto para la persona. Se prueba aparte de la notificacion. */
     public static String message(BackofficeApiException exception) {
         return switch (exception) {

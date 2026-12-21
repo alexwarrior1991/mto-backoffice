@@ -6,6 +6,7 @@ import com.alejandro.mtobackoffice.client.dto.stock.ReservationDto;
 import com.alejandro.mtobackoffice.client.dto.stock.WarehouseSummaryDto;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.ValidationApiException;
+import com.alejandro.mtobackoffice.ui.support.DateTimeFields;
 import com.alejandro.mtobackoffice.ui.support.Numbers;
 import com.alejandro.mtobackoffice.ui.support.ServerValidation;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
@@ -50,7 +51,7 @@ public class ReservationDialog extends Dialog {
         BigDecimalField quantity = new BigDecimalField("Cantidad");
         quantity.setId("reservation-quantity");
         quantity.setRequiredIndicatorVisible(true);
-        DateTimePicker reservedAt = new DateTimePicker("Reservada el");
+        DateTimePicker reservedAt = DateTimeFields.picker("Reservada el");
         reservedAt.setHelperText("Vacio: ahora");
 
         binder.forField(material).asRequired("Elige el material").bind("materialId");
