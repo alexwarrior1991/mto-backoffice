@@ -923,13 +923,30 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   reparto sabe ponerlos a los dos (`SchematicDrawing.layout(esquema, sideOf)`). Cada poste, con sus ménsulas hasta el hilo y, hacia fuera,
   sus seccionadores (el interruptor de la leyenda, uno tras otro) y su bloque, con el código junto a la vía
   como en el layout y cada dato en su fila (`POLE_ROWS`: código, KP en km+m, `kpLabel`, como `formatKp` de la
-  SPA, tipo, ménsulas, seccionamientos y estado; detrás, una fila por seccionador), alineada con la de los
+  SPA, tipo, ménsulas, la altura del hilo de cada una en m, «Alt. 5.3 / 5.25 m», y su descentramiento en cm con
+  signo, «Desc. +20 / -20 cm» (`heightsLabel`, `staggersLabel`), seccionamientos y estado; detrás, una fila por
+  seccionador), alineada con la de los
   demás postes de su lado. Dos postes del mismo lado se separan hasta que caben sus bloques fila a fila
   (aunque haya otro del otro lado entre ellos); a los dos lados no se estorban. Entre dos postes, en azul, el
-  vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. El aislador es una doble
-  barra sobre la vía en su KP entre sus vecinos, y su rótulo va al otro lado (el de menos postes), una línea
+  vano («(52.5)», `spanLabel`), en una fila junto a la vía del lado de los postes. Un KP va a su vano entre sus
+  vecinos, y de los que lo contienen, al más corto (`insulatorSlot`): en una vía con la kilometración reiniciada (la
+  TRACK 1 del EP11 salta del 17+967 al -0+077.96) el salto lo contiene casi todo y se lo comía. Un tramo de más de
+  `JUMP_SPAN` (1.000 m) entre dos postes no es un vano y no contiene nada; lo que no cae en un vano es de la vía a
+  `NEAR_END` (500 m) como mucho del primer poste o del último, y si no, `outside`: no es de esta vía. Las mismas cuentas
+  que `TrackSchematicService.TrackLine` de `mto-configuration`. Un aislador está en su KP si es de esta vía y, si tiene
+  agujas en ella, a `SWITCH_REACH` (300 m) como mucho de una (`insulatorPlace`); si no, el de conexión de vías, en su
+  aguja de esta vía; y si tampoco (en una vía de estación con su kilometración propia, su KP y su aguja pueden ser los de
+  la vía principal), detrás del último poste, más tenue, con la rama a trazos y «Fuera de esta via · KP …» en su rótulo.
+  Lo de antes del primer poste, lo de después del último y lo de fuera se reparte en su sitio, cada uno bajo su rótulo,
+  y no se apila (`whatIsNotOfTheKilometrageOfTheTrackGoesToItsSwitchOrFadedBehindTheLastPole`). El aislador en vía
+  (`IN_TRACK`, o sin tipo) es una doble barra sobre la vía en su KP; el de conexión de vías (lo que no es `IN_TRACK`,
+  `isBranch`) es una rama azul que sale de la vía en su aguja de esta vía y sube en diagonal hacia la otra
+  (`insulatorBranch`: de aguja a aguja, `BRANCH_RISE`), con el aislador, dos trazos rojos, cortándola en su KP; los dos
+  de una diagonal doble se cruzan sin caer uno encima del otro. Su rótulo va al otro lado (el de menos postes), por
+  encima de las ramas, una línea
   por dato, dentro de su vano y lo más cerca de su marca sin pisar al de al lado (`spreadLabels`), con su
-  línea de llamada; el vano crece hasta que caben. Cada estación que el servicio sitúa (`stationZones`) es una
+  línea de llamada; el vano crece hasta que caben. Cada estación que el servicio sitúa (`stationZones`: de lo primero
+  a lo último de lo suyo a lo largo de la vía, solo con lo que cae en su kilometración) es una
   banda rosa sobre la vía, con su nombre («NET · Netanya») arriba, en filas que no se pisan; la que no se
   sitúa, y las de un servicio anterior, solo salen en el resumen. La letra es monoespaciada, así que el ancho
   de un texto sale de sus caracteres (`textWidth`), cada `<text>` lleva su `font-size` y su `text-anchor` como
@@ -1096,7 +1113,7 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
 - **Una estación tiene su código y su nombre completo, y su lista se filtra por paquete en el servicio**,
   como en mto-frontend. `name` es el código (MOM: el que nombran las vías, los seccionadores y el maestro de
   perfiles) y `fullName`, el nombre completo (Modi'n Merkaz, `V34` de `mto-configuration`, opcional: vacío
-  viaja a `null`, `StationEditor`). `StationsView` los enseña en «Codigo» y «Nombre», ordenables, y la
+  viaja a `null`, `StationEditor`). `StationsView` los enseña de izquierda a derecha en «Nombre» y «Codigo», ordenables, y la
   búsqueda del servicio mira los dos. «Paquete» (`stations-package`), junto a «Recargar», viaja como
   `executionPackageId`: las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería las del
   EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.
@@ -1105,6 +1122,10 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   elegido, entre las suyas, y cambiar de paquete la conserva si el nuevo la tiene y la vacía si no, con una sola
   petición), «Estado» (`enabled`) y «Perfiles» (`tracks-profiles`, `hasProfiles`: con alguno sin borrar, o sin
   ninguno). Lo que no se elige no viaja.
+- **Los seccionadores y los aisladores de seccion se eligen por paquete, en el servicio** (`DisconnectorsView`,
+  `SectionInsulatorsView`), como en mto-frontend: «Paquete» (`disconnectors-package`, `section-insulators-package`), el
+  primer filtro, viaja como `executionPackageId`, y el servicio decide que es del paquete (un seccionador, por su estacion,
+  la via de su poste o su via propia; un aislador, por su estacion o su via, no por la conectada). Solo salen los suyos.
 - **Un punto de acceso a la vía es un maestro de `mto-configuration`, y lo aplica `mto-resources`.** Es
   un maestro más de Infraestructura (`infraestructura/accesos`, «Accesos a via», `TrackAccessPointsView`):
   la lista paginada en el servidor con el nombre de su vía y de su estación, filtrada por texto, paquete
