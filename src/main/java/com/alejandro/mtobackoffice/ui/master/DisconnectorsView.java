@@ -12,6 +12,7 @@ import com.alejandro.mtobackoffice.client.dto.master.DisconnectorDto;
 import com.alejandro.mtobackoffice.configuration.security.SecurityRoles;
 import com.alejandro.mtobackoffice.ui.MainLayout;
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.grid.Grid;
 import com.vaadin.flow.component.select.Select;
 import com.vaadin.flow.router.Menu;
@@ -24,7 +25,10 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 
-/** Los seccionadores: en que estacion y en que perfil estan, y su funcion de catalogo. */
+/**
+ * Los seccionadores: en que estacion y en que perfil estan, y su funcion de catalogo. «Paquete» filtra en el
+ * servicio por su id: los de sus estaciones, los de los postes de sus vias y los que dicen como suya una de sus vias.
+ */
 @Route(value = MasterView.ROUTE_PREFIX + "/seccionadores", layout = MainLayout.class)
 @PageTitle("Seccionadores")
 @Menu(title = "Seccionadores", order = 14, icon = "vaadin:power-off")
@@ -34,6 +38,7 @@ public class DisconnectorsView extends MasterView<DisconnectorDto> {
     private final ReferenceCatalog catalog;
     private final LovCatalog lovs;
     private final ProfileClient profiles;
+    private final ComboBox<RefItem> executionPackage;
     private final Select<EnabledFilter> onLoad = EnabledFilter.select("Carga", "Todos", "En carga", "Sin carga");
 
     public DisconnectorsView(DisconnectorClient client, ProfileClient profiles, ExecutionPackageClient packages, StationClient stations,
@@ -43,17 +48,23 @@ public class DisconnectorsView extends MasterView<DisconnectorDto> {
         this.catalog = new ReferenceCatalog(packages, stations, tracks, companies);
         this.lovs = new LovCatalog(lovClient);
         this.profiles = profiles;
+        executionPackage = Pickers.reference("Paquete", catalog.packages());
+        executionPackage.setId("disconnectors-package");
+        executionPackage.addValueChangeListener(change -> refresh());
         onLoad.addValueChangeListener(change -> refresh());
         init();
     }
 
     @Override
     protected List<Component> extraFilters() {
-        return List.of(onLoad);
+        return List.of(executionPackage, onLoad);
     }
 
     @Override
     protected void addFilters(Map<String, Object> filter) {
+        if (executionPackage.getValue() != null) {
+            filter.put("executionPackageId", executionPackage.getValue().id());
+        }
         if (onLoad.getValue() != null && onLoad.getValue().value() != null) {
             filter.put("onLoad", onLoad.getValue().value());
         }

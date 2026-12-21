@@ -1111,6 +1111,10 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   elegido, entre las suyas, y cambiar de paquete la conserva si el nuevo la tiene y la vacía si no, con una sola
   petición), «Estado» (`enabled`) y «Perfiles» (`tracks-profiles`, `hasProfiles`: con alguno sin borrar, o sin
   ninguno). Lo que no se elige no viaja.
+- **Los seccionadores y los aisladores de seccion se eligen por paquete, en el servicio** (`DisconnectorsView`,
+  `SectionInsulatorsView`), como en mto-frontend: «Paquete» (`disconnectors-package`, `section-insulators-package`), el
+  primer filtro, viaja como `executionPackageId`, y el servicio decide que es del paquete (un seccionador, por su estacion,
+  la via de su poste o su via propia; un aislador, por su estacion o su via, no por la conectada). Solo salen los suyos.
 - **Un punto de acceso a la vía es un maestro de `mto-configuration`, y lo aplica `mto-resources`.** Es
   un maestro más de Infraestructura (`infraestructura/accesos`, «Accesos a via», `TrackAccessPointsView`):
   la lista paginada en el servidor con el nombre de su vía y de su estación, filtrada por texto, paquete

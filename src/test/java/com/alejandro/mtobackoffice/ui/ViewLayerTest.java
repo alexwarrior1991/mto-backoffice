@@ -3809,6 +3809,63 @@ class ViewLayerTest {
     }
 
     /**
+     * Seccionadores y aisladores de seccion se eligen por paquete, como en mto-frontend: «Paquete», el primer filtro,
+     * viaja como {@code executionPackageId} y el servicio decide que es del paquete; solo salen los suyos.
+     */
+    @Test
+    void theDisconnectorsAndTheSectionInsulatorsAreChosenByPackageInTheService() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        when(executionPackageClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(executionPackage(100L, "EP4"), executionPackage(101L, "EP6")), 0, 50));
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.<TrackDto>of(), 0, 50));
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.<StationDto>of(), 0, 50));
+        DisconnectorDto ofEp4 = disconnectorOnPole(5L, "SEC-1", "Disc");
+        DisconnectorDto ofEp6 = disconnectorOnPole(7L, "SEC-EP6", "Disc");
+        when(disconnectorClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenAnswer(call -> {
+            Map<String, Object> body = call.getArgument(3);
+            Object id = body.get("executionPackageId");
+            return page(id == null ? List.of(ofEp4, ofEp6) : List.of(id.equals(101L) ? ofEp6 : ofEp4), 0, 50);
+        });
+
+        UI.getCurrent().navigate("infraestructura/seccionadores");
+        @SuppressWarnings("unchecked")
+        Grid<DisconnectorDto> disconnectors = LocatorJ._get(Grid.class);
+        assertEquals(2, GridKt._size(disconnectors));
+        assertEquals("Paquete", comboWithId("disconnectors-package").getLabel());
+
+        LocatorJ._setValue(comboWithId("disconnectors-package"), new RefItem(101L, "EP6"));
+        assertEquals(1, GridKt._size(disconnectors));
+        assertEquals("SEC-EP6", GridKt._get(disconnectors, 0).getName());
+        verify(disconnectorClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 101L)));
+
+        SectionInsulatorDto insulatorOfEp6 = new SectionInsulatorDto();
+        insulatorOfEp6.setId(10L);
+        insulatorOfEp6.setName("SI-EP6");
+        SectionInsulatorDto insulatorOfEp4 = new SectionInsulatorDto();
+        insulatorOfEp4.setId(9L);
+        insulatorOfEp4.setName("B7");
+        when(sectionInsulatorClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenAnswer(call -> {
+            Map<String, Object> body = call.getArgument(3);
+            Object id = body.get("executionPackageId");
+            return page(id == null ? List.of(insulatorOfEp4, insulatorOfEp6) : List.of(id.equals(101L) ? insulatorOfEp6 : insulatorOfEp4), 0, 50);
+        });
+
+        UI.getCurrent().navigate("infraestructura/aisladores");
+        @SuppressWarnings("unchecked")
+        Grid<SectionInsulatorDto> insulators = LocatorJ._get(Grid.class);
+        assertEquals(2, GridKt._size(insulators));
+
+        LocatorJ._setValue(comboWithId("section-insulators-package"), new RefItem(101L, "EP6"));
+        assertEquals(1, GridKt._size(insulators));
+        assertEquals("SI-EP6", GridKt._get(insulators, 0).getName());
+        verify(sectionInsulatorClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 101L)));
+
+        LocatorJ._setValue(comboWithId("section-insulators-package"), new RefItem(100L, "EP4"));
+        assertEquals("B7", GridKt._get(insulators, 0).getName());
+        verify(sectionInsulatorClient, atLeastOnce()).filter(anyInt(), anyInt(), anyList(), eq(Map.of("executionPackageId", 100L)));
+    }
+
+    /**
      * Las vias se filtran arriba, todo en el servicio y como en mto-frontend: «Paquete» ({@code executionPackageId}),
      * «Estacion» ({@code stationId}, entre las del paquete elegido; otro paquete que no la tiene la vacia), «Estado»
      * ({@code enabled}) y «Perfiles» ({@code hasProfiles}). Lo que no se elige no viaja.

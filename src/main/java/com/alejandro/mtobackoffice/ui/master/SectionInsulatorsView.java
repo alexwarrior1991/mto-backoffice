@@ -24,7 +24,10 @@ import tools.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 
-/** Los aisladores de seccion: donde estan, como estan instalados y que vias conectan. Sus agujas no se tocan aqui. */
+/**
+ * Los aisladores de seccion: donde estan, como estan instalados y que vias conectan. Sus agujas no se tocan aqui.
+ * «Paquete» filtra en el servicio por su id: los de sus estaciones y los de sus vias (la conectada no cuenta).
+ */
 @Route(value = MasterView.ROUTE_PREFIX + "/aisladores", layout = MainLayout.class)
 @PageTitle("Aisladores de seccion")
 @Menu(title = "Aisladores de seccion", order = 15, icon = "vaadin:split")
@@ -32,6 +35,7 @@ import java.util.Map;
 public class SectionInsulatorsView extends MasterView<SectionInsulatorDto> {
 
     private final ReferenceCatalog catalog;
+    private final ComboBox<RefItem> executionPackage;
     private final Select<EnabledFilter> state = EnabledFilter.select("Estado", "Todos", "Activos", "Inactivos");
     private final ComboBox<SectionInsulatorInstallationType> installation = new ComboBox<>("Instalacion");
 
@@ -39,6 +43,9 @@ public class SectionInsulatorsView extends MasterView<SectionInsulatorDto> {
                                  BusinessEntityClient companies, AuthenticationContext authentication, ObjectMapper objectMapper) {
         super(MasterResource.SECTION_INSULATORS, SectionInsulatorDto.class, client, authentication, objectMapper);
         this.catalog = new ReferenceCatalog(packages, stations, tracks, companies);
+        executionPackage = Pickers.reference("Paquete", catalog.packages());
+        executionPackage.setId("section-insulators-package");
+        executionPackage.addValueChangeListener(change -> refresh());
         state.addValueChangeListener(change -> refresh());
         installation.setItems(SectionInsulatorInstallationType.values());
         installation.setItemLabelGenerator(SectionInsulatorInstallationType::label);
@@ -49,11 +56,14 @@ public class SectionInsulatorsView extends MasterView<SectionInsulatorDto> {
 
     @Override
     protected List<Component> extraFilters() {
-        return List.of(state, installation);
+        return List.of(executionPackage, state, installation);
     }
 
     @Override
     protected void addFilters(Map<String, Object> filter) {
+        if (executionPackage.getValue() != null) {
+            filter.put("executionPackageId", executionPackage.getValue().id());
+        }
         if (state.getValue() != null && state.getValue().value() != null) {
             filter.put("enabled", state.getValue().value());
         }
