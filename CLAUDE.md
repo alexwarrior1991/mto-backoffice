@@ -1085,7 +1085,7 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
 - **Una estación tiene su código y su nombre completo, y su lista se filtra por paquete en el servicio**,
   como en mto-frontend. `name` es el código (MOM: el que nombran las vías, los seccionadores y el maestro de
   perfiles) y `fullName`, el nombre completo (Modi'n Merkaz, `V34` de `mto-configuration`, opcional: vacío
-  viaja a `null`, `StationEditor`). `StationsView` los enseña en «Codigo» y «Nombre», ordenables, y la
+  viaja a `null`, `StationEditor`). `StationsView` los enseña de izquierda a derecha en «Nombre» y «Codigo», ordenables, y la
   búsqueda del servicio mira los dos. «Paquete» (`stations-package`), junto a «Recargar», viaja como
   `executionPackageId`: las del EP6 y ninguna más (por su nombre sería «contiene», y el EP1 traería las del
   EP11). Los desplegables de las demás pantallas siguen nombrando la estación por su código.

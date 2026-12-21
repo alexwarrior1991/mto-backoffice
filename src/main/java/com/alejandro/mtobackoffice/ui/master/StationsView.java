@@ -60,9 +60,10 @@ public class StationsView extends MasterView<StationDto> {
 
     @Override
     protected void configureColumns(Grid<StationDto> grid) {
-        grid.addColumn(StationDto::getName).setHeader("Codigo").setKey("name").setSortProperty("name").setSortable(true).setAutoWidth(true);
+        // De izquierda a derecha, el nombre completo y luego el codigo, como en mto-frontend.
         grid.addColumn(StationDto::getFullName).setHeader("Nombre").setKey("fullName").setSortProperty("fullName").setSortable(true)
                 .setFlexGrow(1);
+        grid.addColumn(StationDto::getName).setHeader("Codigo").setKey("name").setSortProperty("name").setSortable(true).setAutoWidth(true);
         grid.addColumn(dto -> catalog.packageName(dto.getExecutionPackageId())).setHeader("Paquete de ejecucion").setKey("executionPackage")
                 .setSortProperty("executionPackage.name").setSortable(true).setAutoWidth(true);
     }

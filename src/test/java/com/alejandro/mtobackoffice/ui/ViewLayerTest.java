@@ -3600,7 +3600,7 @@ class ViewLayerTest {
     }
 
     /**
-     * Una estacion se lista con su codigo y su nombre completo (V34 de mto-configuration), y «Paquete»,
+     * Una estacion se lista con su nombre completo (V34 de mto-configuration) y luego su codigo, y «Paquete»,
      * junto a Recargar, filtra en el servicio por el id del paquete: las del EP6 y ninguna mas.
      */
     @Test
@@ -3620,8 +3620,10 @@ class ViewLayerTest {
 
         @SuppressWarnings("unchecked")
         Grid<StationDto> grid = LocatorJ._get(Grid.class);
-        assertEquals(List.of("ATOCHA", "Madrid Puerta de Atocha", "EP4"), GridKt._getFormattedRow(grid, 0).subList(0, 3));
-        assertEquals(List.of("CHAMARTIN", "", "EP4"), GridKt._getFormattedRow(grid, 1).subList(0, 3));
+        assertEquals(List.of("Nombre", "Codigo", "Paquete de ejecucion"),
+                grid.getColumns().stream().limit(3).map(Grid.Column::getHeaderText).toList(), "el nombre y luego el codigo");
+        assertEquals(List.of("Madrid Puerta de Atocha", "ATOCHA", "EP4"), GridKt._getFormattedRow(grid, 0).subList(0, 3));
+        assertEquals(List.of("", "CHAMARTIN", "EP4"), GridKt._getFormattedRow(grid, 1).subList(0, 3));
         assertEquals("fullName", grid.getColumnByKey("fullName").getSortOrder(SortDirection.ASCENDING).findFirst().orElseThrow().getSorted(),
                 "el nombre completo se ordena en el servicio");
 
