@@ -69,10 +69,11 @@ public final class ResourcesPickers {
     static final int USERNAME_PAGE = 200;
 
     /**
-     * El usuario de una persona activa, para la persona a la que se asigna una orden de mantenimiento: el
-     * valor es el nombre de usuario (lo que guarda la orden), no la persona, asi que el leido se ve aunque
-     * la busqueda no lo traiga. Solo se ofrecen las personas activas que tienen usuario: el servicio no
-     * filtra por eso, asi que se pide un tramo por texto y se quitan aqui las que no lo tienen.
+     * El usuario de una persona activa, para la persona a la que se asigna una orden de mantenimiento o una
+     * de sus tareas: el valor es el nombre de usuario (lo que guardan), no la persona, asi que el leido se ve
+     * aunque la busqueda no lo traiga. Solo se ofrecen las personas activas que tienen usuario y no lo tienen
+     * desactivado en Keycloak ({@code userEnabled: false}; sin la clave, se ofrece): el servicio no filtra por
+     * eso, asi que se pide un tramo por texto y se quitan aqui las demas.
      */
     public static ComboBox<String> username(String label, PersonClient people) {
         Map<String, String> seen = new ConcurrentHashMap<>();
@@ -86,7 +87,7 @@ public final class ResourcesPickers {
             try {
                 PersonFilter filter = new PersonFilter(query.getFilter().orElse(""), Set.of(), null, true);
                 return people.search(filter, 0, USERNAME_PAGE, BY_NAME).content().stream()
-                        .filter(PersonDto::hasUsername)
+                        .filter(person -> person.hasUsername() && !person.isUserDisabled())
                         .peek(person -> seen.put(person.username(), person.username() + " · " + person.fullName()))
                         .map(PersonDto::username).distinct().skip(offset).limit(limit);
             } catch (BackofficeApiException failure) {

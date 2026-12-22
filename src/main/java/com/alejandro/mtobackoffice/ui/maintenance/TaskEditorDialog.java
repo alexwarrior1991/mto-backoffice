@@ -10,6 +10,8 @@ import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.ValidationApiException;
 import com.alejandro.mtobackoffice.ui.support.Screens;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
+import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.HasValidation;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.button.ButtonVariant;
 import com.vaadin.flow.component.checkbox.Checkbox;
@@ -18,13 +20,13 @@ import com.vaadin.flow.component.combobox.MultiSelectComboBox;
 import com.vaadin.flow.component.dialog.Dialog;
 import com.vaadin.flow.component.formlayout.FormLayout;
 import com.vaadin.flow.component.textfield.TextArea;
-import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.data.binder.Binder;
 
 /**
  * Alta y modificacion de una tarea abierta de una orden. El activo se elige en el alta (buscado en
  * el servidor) y ya no cambia; los tipos de tarea son los del plan, y si cambian van enteros. En la
- * modificacion se anaden las notas y los defectos encontrados, y se manda solo lo que cambio.
+ * modificacion se anaden las notas y los defectos encontrados, y se manda solo lo que cambio. Su
+ * persona se elige o se escribe como la de la orden, y su rechazo (400 {@code VAL-001}) cae en su campo.
  */
 public class TaskEditorDialog extends Dialog {
 
@@ -33,8 +35,10 @@ public class TaskEditorDialog extends Dialog {
 
     private final Binder<TaskForm> binder = new Binder<>(TaskForm.class);
     private final TaskForm form;
+    private final HasValidation assignedUser;
 
-    public TaskEditorDialog(OrderDto order, TaskDto existing, MaintenanceClients clients, MaintenanceCatalogs catalogs, Runnable saved) {
+    public TaskEditorDialog(OrderDto order, TaskDto existing, MaintenanceClients clients, MaintenanceCatalogs catalogs, MaintenanceNames names,
+                            Runnable saved) {
         boolean creating = existing == null;
         this.form = TaskForm.of(existing, catalogs.taskTypes());
         setHeaderTitle(creating ? "Nueva tarea en " + order.code() : "Tarea " + existing.sequence() + " de " + order.code());
@@ -45,16 +49,16 @@ public class TaskEditorDialog extends Dialog {
         description.setId("task-description");
         description.setMaxLength(DESCRIPTION_LENGTH);
         description.setRequiredIndicatorVisible(true);
-        TextField assignedUser = new TextField("Asignada a");
-        assignedUser.setId("task-assigned-user");
-        assignedUser.setMaxLength(OrderEditorDialog.USER_LENGTH);
         MultiSelectComboBox<TaskTypeDto> types = MaintenancePickers.taskTypes("Tipos de tarea", catalogs.taskTypes());
         types.setId("task-types");
 
         FormLayout layout = new FormLayout();
         layout.setResponsiveSteps(new FormLayout.ResponsiveStep("0", 1), new FormLayout.ResponsiveStep("480px", 2));
         binder.forField(description).asRequired("La descripcion es obligatoria").bind("description");
-        binder.forField(assignedUser).bind("assignedUser");
+        // Como la de una orden: el usuario de una persona activa de Recursos, elegido o escrito. Sin la ayuda
+        // de la orden: una tarea sin persona se queda sin ella.
+        this.assignedUser = OrderEditorDialog.assignedUserField("Asignada a", "task-assigned-user", null, clients, names, binder);
+        Component assignedUser = (Component) this.assignedUser;
         binder.forField(types).bind("taskTypeCodes");
         layout.add(description);
         layout.setColspan(description, 2);
@@ -104,7 +108,9 @@ public class TaskEditorDialog extends Dialog {
             close();
             saved.run();
         } catch (ValidationApiException validation) {
-            Screens.showValidation(binder, validation);
+            if (!OrderEditorDialog.assignedUserRejected(validation, assignedUser)) {
+                Screens.showValidation(binder, validation);
+            }
         } catch (BackofficeApiException failure) {
             UiErrors.show(failure);
         }

@@ -139,15 +139,21 @@ public class OrderEditorDialog extends Dialog {
 
     /**
      * La persona de una orden, ligada a {@code assignedUser}. Con {@code resources-read} se elige entre las
-     * personas activas de Recursos que tienen usuario, y el valor es su nombre de usuario (el leido se ve
+     * personas activas de Recursos que tienen usuario y no lo tienen desactivado, y el valor es su nombre de usuario (el leido se ve
      * aunque no este entre ellas); sin el, se escribe, como siempre. Que sea el usuario de una persona activa
      * lo comprueba el servicio (400 {@code VAL-001}, {@link #assignedUserRejected}).
      */
     static HasValidation assignedUserField(String label, String id, MaintenanceClients clients, MaintenanceNames names, Binder<?> binder) {
+        return assignedUserField(label, id, LEADER_HINT, clients, names, binder);
+    }
+
+    /** Lo mismo con la ayuda que diga quien lo usa: la persona de una tarea no tiene jefe que la sustituya, y va sin ella ({@code null}). */
+    static HasValidation assignedUserField(String label, String id, String hint, MaintenanceClients clients, MaintenanceNames names,
+                                           Binder<?> binder) {
         if (names.readsResources()) {
             ComboBox<String> picker = ResourcesPickers.username(label, clients.people());
             picker.setId(id);
-            picker.setHelperText(LEADER_HINT);
+            picker.setHelperText(hint);
             binder.forField(picker).withConverter(value -> value == null ? "" : value, value -> value == null || value.isBlank() ? null : value)
                     .bind("assignedUser");
             return picker;
@@ -155,7 +161,7 @@ public class OrderEditorDialog extends Dialog {
         TextField text = new TextField(label);
         text.setId(id);
         text.setMaxLength(USER_LENGTH);
-        text.setHelperText(LEADER_HINT);
+        text.setHelperText(hint);
         binder.forField(text).bind("assignedUser");
         return text;
     }
