@@ -16105,6 +16105,85 @@ class ViewLayerTest {
         verify(personClient, never()).search(any(PersonFilter.class), anyInt(), anyInt(), anyList());
     }
 
+    private static TaskDto taskAssignedTo(String assignedUser) {
+        TaskDto base = task(TASK1, 1, MaintenanceTaskStatus.PENDING);
+        return new TaskDto(base.id(), base.orderId(), base.sequence(), base.description(), base.status(), assignedUser, base.asset(),
+                base.shiftId(), base.startedAt(), base.completedAt(), base.defectsFound(), base.notes(), base.photoRefs(), base.taskTypeCodes(),
+                base.checkItems(), base.audit(), base.version());
+    }
+
+    /**
+     * La persona de una tarea se elige como la de su orden: con resources-read, entre las personas activas
+     * que tienen usuario y no lo tienen desactivado (quien no dice userEnabled, vale), y viaja su nombre de
+     * usuario; sin la ayuda del jefe, que es de la orden. Al modificarla, la leida se ve aunque ya no se
+     * ofrezca, y el 400 VAL-001 de una que no vale cae en su campo, con el dialogo abierto.
+     */
+    @Test
+    void aTaskPicksItsPersonAmongThePeopleWithAnEnabledUserAndItsRejectionFallsOnItsField() {
+        loginAs("mantenimiento.tecnico", with(MAINTENANCE_TECHNICIAN, "ROLE_RESOURCES_READ"));
+        when(maintenanceCatalogClient.taskTypes(any(), any(), any())).thenReturn(twoTaskTypes());
+        PersonDto dana = personWithUser(PERSON2, "PER-000004", "Dana", "dana");
+        PersonDto disabled = new PersonDto(dana.id(), dana.code(), dana.employeeNumber(), dana.firstName(), dana.lastName(), dana.fullName(),
+                "dana", dana.category(), dana.employer(), dana.company(), dana.phone(), true, 2L, false, "kc-dana");
+        PersonDto yossi = personWithUser(PERSON1, "PER-000003", "Yossi", "equipo.jefe");
+        PersonDto enabled = new PersonDto(UUID.randomUUID(), "PER-000005", null, "Noa", "Cohen", "Noa Cohen", "noa", PersonCategory.WORKER,
+                PersonEmployer.OWN, null, null, true, 2L, true, "kc-noa");
+        stubPeople(List.of(yossi, disabled, enabled, personWithUser(UUID.randomUUID(), "PER-000006", "Sin", null)));
+        when(orderClient.tasks(ORDER1)).thenReturn(List.of(taskAssignedTo("dana")));
+        when(orderClient.createTask(eq(ORDER1), any())).thenReturn(task(TASK2, 2, MaintenanceTaskStatus.PENDING));
+        when(orderClient.updateTask(eq(ORDER1), eq(TASK1), any())).thenThrow(maintenanceError(400, "VAL-001",
+                "assignedUser: dana is the user of a person whose account is disabled"));
+        openOrder(orderOf(MaintenanceOrderStatus.DRAFT, MaintenanceOrderType.PREVENTIVE));
+
+        click("task-add");
+        ComboBox<String> person = comboWithId("task-assigned-user");
+        assertEquals(List.of("equipo.jefe", "noa"), ComboBoxKt.getSuggestionItems(person),
+                "ni quien no tiene usuario ni quien lo tiene desactivado; quien no lo dice, si");
+        assertNull(person.getHelperText(), "la ayuda del jefe del equipo es de la orden");
+        LocatorJ._setValue(LocatorJ._get(TextArea.class, spec -> spec.withId("task-description")), "Revisar la mensula");
+        LocatorJ._setValue(person, "noa");
+        click(TaskEditorDialog.SAVE_ID);
+        verify(orderClient).createTask(ORDER1, new TaskRequest("Revisar la mensula", null, "noa", null, null));
+
+        // Modificar: la leida se ve aunque ya no se ofrezca, y el rechazo cae en su campo.
+        Grid<Object> tasks = gridWithId("order-tasks-grid");
+        LocatorJ._click(LocatorJ._get(GridKt._getCellComponent(tasks, 0, "actions"), Button.class, spec -> spec.withId("task-edit-" + TASK1)));
+        ComboBox<String> assigned = comboWithId("task-assigned-user");
+        assertEquals("dana", assigned.getValue());
+        LocatorJ._setValue(LocatorJ._get(TextArea.class, spec -> spec.withId("task-notes")), "Falta la llave");
+        int notifications = NotificationsKt.getNotifications().size();
+        click(TaskEditorDialog.SAVE_ID);
+        verify(orderClient).updateTask(eq(ORDER1), eq(TASK1), argThat(patch -> patch.values().assignedUser() == null
+                && patch.cleared().isEmpty() && "Falta la llave".equals(patch.values().notes())));
+        assertTrue(assigned.isInvalid());
+        assertEquals("dana is the user of a person whose account is disabled", assigned.getErrorMessage());
+        assertEquals(notifications, NotificationsKt.getNotifications().size(), "en su campo, sin aviso aparte");
+        assertFalse(LocatorJ._find(TaskEditorDialog.class).isEmpty(), "el dialogo sigue abierto");
+    }
+
+    /** Sin resources-read la persona de una tarea se escribe, como siempre, y el mismo 400 VAL-001 cae en ese campo. */
+    @Test
+    void withoutResourcesReadThePersonOfATaskIsTypedAndItsRejectionFallsOnItsField() {
+        loginAs("mantenimiento.tecnico", MAINTENANCE_TECHNICIAN);
+        when(maintenanceCatalogClient.taskTypes(any(), any(), any())).thenReturn(twoTaskTypes());
+        when(orderClient.tasks(ORDER1)).thenReturn(List.of());
+        when(orderClient.createTask(eq(ORDER1), any())).thenThrow(maintenanceError(400, "VAL-001",
+                "assignedUser: nadie is not the user of an active person of mto-resources"));
+        openOrder(orderOf(MaintenanceOrderStatus.DRAFT, MaintenanceOrderType.PREVENTIVE));
+
+        click("task-add");
+        TextField person = LocatorJ._get(TextField.class, spec -> spec.withId("task-assigned-user"));
+        assertNull(person.getHelperText());
+        LocatorJ._setValue(LocatorJ._get(TextArea.class, spec -> spec.withId("task-description")), "Revisar la mensula");
+        LocatorJ._setValue(person, "nadie");
+        click(TaskEditorDialog.SAVE_ID);
+        verify(orderClient).createTask(ORDER1, new TaskRequest("Revisar la mensula", null, "nadie", null, null));
+        assertTrue(person.isInvalid());
+        assertEquals("nadie is not the user of an active person of mto-resources", person.getErrorMessage());
+        assertFalse(LocatorJ._find(TaskEditorDialog.class).isEmpty(), "el dialogo sigue abierto");
+        verify(personClient, never()).search(any(PersonFilter.class), anyInt(), anyInt(), anyList());
+    }
+
     private static DailyReportDto reportWithVehicles(ReportStatus status, List<ReportVehicleDto> vehicles) {
         DailyReportDto base = productionReport(status);
         return new DailyReportDto(base.id(), base.code(), base.reportDate(), base.shift(), base.status(), base.teamId(), base.teamCode(),

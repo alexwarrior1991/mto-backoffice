@@ -1115,12 +1115,16 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `mto-resources`** (`TeamDto.assignable`, `MaintenanceCatalogs.assignableTeams`: el editor de la orden y el
   del turno, asignar y la orden correctiva de una inspección); los filtros de las listas ofrecen todos, y el
   equipo leído de una orden o de un turno se ve aunque ya no se ofrezca.
-- **La persona de una orden es el usuario de una persona activa de Recursos.** Con `resources-read`,
-  «Asignada a» (el editor) y «Persona» (asignar) son un desplegable sobre las personas activas que tienen
-  usuario (`ResourcesPickers.username`: el valor es el nombre de usuario, y el leído se ve aunque no esté
-  entre ellas); sin él, el texto de siempre. El 400 `VAL-001` de una que no vale llega sin errores por campo
-  y con `assignedUser:` delante de su mensaje: cae en su campo con lo que sigue al prefijo, con el diálogo
-  abierto y sin aviso (`OrderEditorDialog.assignedUserRejected`).
+- **La persona de una orden, y la de una tarea, es el usuario de una persona activa de Recursos con el usuario
+  sin desactivar.** Con `resources-read`, «Asignada a» (el editor de la orden y el de la tarea,
+  `TaskEditorDialog`) y «Persona» (asignar) son un desplegable sobre las personas activas que tienen usuario y
+  no lo tienen desactivado en Keycloak (`ResourcesPickers.username`: el valor es el nombre de usuario, y el
+  leído se ve aunque no esté entre ellas; `userEnabled: false` no se ofrece, y quien no lo dice, sí); sin él,
+  el texto de siempre. El 400 `VAL-001` de una que no vale (no es de una persona activa, o su usuario está
+  desactivado) llega sin errores por campo y con `assignedUser:` delante de su mensaje: cae en su campo con lo
+  que sigue al prefijo, con el diálogo abierto y sin aviso (`OrderEditorDialog.assignedUserRejected`). La que
+  la orden o la tarea ya tenía no se vuelve a comprobar, e iniciar una tarea no cambia. La ayuda del jefe del
+  equipo (`LEADER_HINT`) es solo de la orden: una tarea sin persona se queda sin ella.
 - **Un turno sin dotación no ofrece «Iniciar».** Sin su jefe o con menos de 2 linemen
   (`ShiftDto.hasCrewToStart`) el botón sale deshabilitado y la ficha dice por qué («El turno necesita su jefe
   y de 2 a 6 linemen», `shift-start-needs-crew`): sería el 409 `SHF-001` del servicio, que si llega se dice

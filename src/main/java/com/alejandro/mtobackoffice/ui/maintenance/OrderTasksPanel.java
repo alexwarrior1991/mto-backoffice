@@ -57,7 +57,7 @@ class OrderTasksPanel extends LazyPanel {
         this.canPickMaterials = canPickMaterials;
         this.changed = changed;
         add.setId("task-add");
-        add.addClickListener(click -> new TaskEditorDialog(order.get(), null, clients, catalogs, this::changed).open());
+        add.addClickListener(click -> new TaskEditorDialog(order.get(), null, clients, catalogs, names, this::changed).open());
         generate.setId("task-generate");
         generate.addClickListener(click -> new GenerateTasksDialog(order.get(), clients, catalogs, names, this::changed).open());
 
@@ -84,7 +84,7 @@ class OrderTasksPanel extends LazyPanel {
         if (canWrite && task.isOpen()) {
             OrderDto current = order.get();
             actions.add(Screens.rowButton("task-edit-" + task.id(), VaadinIcon.EDIT, "Modificar",
-                    click -> new TaskEditorDialog(current, task, clients, catalogs, this::changed).open()));
+                    click -> new TaskEditorDialog(current, task, clients, catalogs, names, this::changed).open()));
             if (!task.checkItems().isEmpty()) {
                 actions.add(Screens.rowButton("task-checklist-" + task.id(), VaadinIcon.CHECK_SQUARE_O, "Checklist",
                         click -> CheckItemsDialog.ofTask(current.id(), task, clients, this::changed).open()));
