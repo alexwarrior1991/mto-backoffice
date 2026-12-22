@@ -1,5 +1,6 @@
 package com.alejandro.mtobackoffice.ui.maintenance;
 
+import com.vaadin.flow.theme.lumo.LumoUtility;
 import com.alejandro.mtobackoffice.client.dto.maintenance.AssetSummaryDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ReasonRequest;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ShiftDto;
@@ -60,6 +61,10 @@ public class ShiftDetailView extends VerticalLayout implements BeforeEnterObserv
     static final String TASKS_TAB = "Tareas";
     static final String PROFILES_TAB = "Perfiles";
     static final String REPORT_TAB = "Parte";
+
+    /** Por que no se ofrece iniciar: la dotacion de mto-resources que exige el servicio para arrancar. */
+    public static final String NEEDS_CREW = "El turno necesita su jefe y de 2 a 6 linemen";
+    public static final String NEEDS_CREW_ID = "shift-start-needs-crew";
 
     private final MaintenanceClients clients;
     private final MaintenanceNames names;
@@ -237,8 +242,18 @@ public class ShiftDetailView extends VerticalLayout implements BeforeEnterObserv
                     () -> new AssignTasksDialog(loaded, clients, names, this::reload).open()));
         }
         if (status.canStart()) {
-            buttons.add(button("shift-start", "Iniciar", VaadinIcon.PLAY,
-                    () -> new ShiftTransitionDialog(ShiftTransitionDialog.Kind.START, loaded, clients, names, this::changed).open()));
+            Button start = button("shift-start", "Iniciar", VaadinIcon.PLAY,
+                    () -> new ShiftTransitionDialog(ShiftTransitionDialog.Kind.START, loaded, clients, names, this::changed).open());
+            buttons.add(start);
+            if (!loaded.hasCrewToStart()) {
+                // Un turno no se inicia sin dotacion (409 SHF-001): no se ofrece, y se dice por que.
+                start.setEnabled(false);
+                start.setTooltipText(NEEDS_CREW);
+                Span reason = new Span(NEEDS_CREW);
+                reason.setId(NEEDS_CREW_ID);
+                reason.addClassNames(LumoUtility.TextColor.SECONDARY, LumoUtility.FontSize.SMALL);
+                buttons.add(reason);
+            }
         }
         if (status.canClose()) {
             buttons.add(button("shift-close", "Cerrar", VaadinIcon.FLAG_CHECKERED,

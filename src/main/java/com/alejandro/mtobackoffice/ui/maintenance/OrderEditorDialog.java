@@ -1,5 +1,8 @@
 package com.alejandro.mtobackoffice.ui.maintenance;
 
+import com.alejandro.mtobackoffice.ui.resources.ResourcesPickers;
+import com.vaadin.flow.component.HasValidation;
+import com.vaadin.flow.component.Component;
 import com.alejandro.mtobackoffice.client.dto.maintenance.AssetSummaryDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.MaintenanceOrderStatus;
 import com.alejandro.mtobackoffice.client.dto.maintenance.MaintenanceOrderType;
@@ -45,10 +48,13 @@ public class OrderEditorDialog extends Dialog {
      * Lo que hace el servicio con la persona vacia: una orden de un equipo de mto-resources va al usuario
      * de su jefe (y la que tenia al jefe del equipo anterior, al del nuevo). Aqui solo se dice.
      */
+    static final String ASSIGNED_USER_PREFIX = "assignedUser:";
+    static final String NOT_A_PERSON = "No es el usuario de nadie activo de Recursos";
     static final String LEADER_HINT = "Vacia: el jefe del equipo, si es de Recursos";
 
     private final Binder<OrderForm> binder = new Binder<>(OrderForm.class);
     private final OrderForm form;
+    private final HasValidation assignedUser;
 
     /**
      * @param existing la orden a modificar, o {@code null} para un alta
@@ -81,12 +87,9 @@ public class OrderEditorDialog extends Dialog {
         asset.setRequiredIndicatorVisible(true);
         DatePicker plannedDate = new DatePicker("Prevista");
         plannedDate.setId("order-planned-date");
-        ComboBox<TeamSummaryDto> team = MaintenancePickers.team("Equipo", catalogs.activeTeams());
+        ComboBox<TeamSummaryDto> team = MaintenancePickers.team("Equipo", catalogs.assignableTeams());
         team.setId("order-team");
-        TextField assignedUser = new TextField("Asignada a");
-        assignedUser.setId("order-assigned-user");
-        assignedUser.setMaxLength(USER_LENGTH);
-        assignedUser.setHelperText(LEADER_HINT);
+        this.assignedUser = assignedUserField("Asignada a", "order-assigned-user", clients, names, binder);
         TextArea closingNotes = new TextArea("Notas de cierre");
         closingNotes.setId("order-closing-notes");
 
@@ -101,8 +104,7 @@ public class OrderEditorDialog extends Dialog {
             binder.forField(title).asRequired("El titulo es obligatorio").bind("title");
             binder.forField(plannedDate).bind("plannedDate");
             binder.forField(team).bind("teamId");
-            binder.forField(assignedUser).bind("assignedUser");
-            layout.add(title, priority, plannedDate, team, assignedUser);
+            layout.add(title, priority, plannedDate, team, (Component) assignedUser);
             if (names.readsStock()) {
                 ComboBox<ProjectSummaryDto> project = StockPickers.project("Proyecto de almacen", clients.projects());
                 project.setId("order-stock-project");
@@ -133,6 +135,46 @@ public class OrderEditorDialog extends Dialog {
         save.setId(SAVE_ID);
         save.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         getFooter().add(new Button("Cancelar", click -> close()), save);
+    }
+
+    /**
+     * La persona de una orden, ligada a {@code assignedUser}. Con {@code resources-read} se elige entre las
+     * personas activas de Recursos que tienen usuario, y el valor es su nombre de usuario (el leido se ve
+     * aunque no este entre ellas); sin el, se escribe, como siempre. Que sea el usuario de una persona activa
+     * lo comprueba el servicio (400 {@code VAL-001}, {@link #assignedUserRejected}).
+     */
+    static HasValidation assignedUserField(String label, String id, MaintenanceClients clients, MaintenanceNames names, Binder<?> binder) {
+        if (names.readsResources()) {
+            ComboBox<String> picker = ResourcesPickers.username(label, clients.people());
+            picker.setId(id);
+            picker.setHelperText(LEADER_HINT);
+            binder.forField(picker).withConverter(value -> value == null ? "" : value, value -> value == null || value.isBlank() ? null : value)
+                    .bind("assignedUser");
+            return picker;
+        }
+        TextField text = new TextField(label);
+        text.setId(id);
+        text.setMaxLength(USER_LENGTH);
+        text.setHelperText(LEADER_HINT);
+        binder.forField(text).bind("assignedUser");
+        return text;
+    }
+
+    /**
+     * El 400 {@code VAL-001} de una persona que no vale llega sin errores por campo, con el campo delante de
+     * su mensaje ({@code assignedUser: ...}): se dice en su campo (lo que sigue al prefijo), con el dialogo abierto.
+     *
+     * @return si era ese rechazo y ya esta dicho
+     */
+    static boolean assignedUserRejected(ValidationApiException validation, HasValidation field) {
+        String detail = validation.getProblem().detail();
+        if (field == null || validation.getProblem().hasFieldErrors() || detail == null || !detail.startsWith(ASSIGNED_USER_PREFIX)) {
+            return false;
+        }
+        String reason = detail.substring(ASSIGNED_USER_PREFIX.length()).trim();
+        field.setErrorMessage(reason.isEmpty() ? NOT_A_PERSON : reason);
+        field.setInvalid(true);
+        return true;
     }
 
     /**
@@ -170,7 +212,9 @@ public class OrderEditorDialog extends Dialog {
             Screens.success("Guardada " + result.code());
             saved.accept(result);
         } catch (ValidationApiException validation) {
-            Screens.showValidation(binder, validation);
+            if (!assignedUserRejected(validation, assignedUser)) {
+                Screens.showValidation(binder, validation);
+            }
         } catch (BackofficeApiException failure) {
             UiErrors.show(failure);
         }

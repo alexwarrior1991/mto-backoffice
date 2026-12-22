@@ -562,9 +562,8 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   lo obligatorio lleva `asRequired` y nunca sale vacío. Un formulario nunca lee como vacía una
   referencia que no sabe nombrar, porque la mandaría a vaciar: `MaintenanceNames.trackRef`,
   `packageRef`, `stationRef` y `projectRef` devuelven `#id` sin nombre, nunca `null`. `MergePatch`
-  rechaza antes de llamar un campo a vaciar que su record no tiene. Los equipos son la excepción: su
-  `PUT` es completo (base y vehículo a `null` los borran) y por eso `TeamRequest` no lleva
-  `NON_NULL`. Un record de petición no lleva métodos `isX()`/`getX()`: Jackson los serializa como
+  rechaza antes de llamar un campo a vaciar que su record no tiene. Los equipos no se
+  escriben aquí (ver más abajo). Un record de petición no lleva métodos `isX()`/`getX()`: Jackson los serializa como
   propiedades (`isEmpty()` salió como `"empty":false`); por eso se llaman `changesNothing()`. Como
   en mto-frontend, los tipos de una tarea (al modificarla y al completarla) y los seccionadores de
   un turno se comparan como conjunto, los tipos que el catálogo no trae se conservan, y quitarlos
@@ -1106,10 +1105,41 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   activos (y el leído, aunque esté retirado): vacía en el alta no viaja y la pone el servicio según la
   movilidad y el permiso; vaciarla al modificar viaja a `null` (no exige ninguna). Un código repetido
   (`QTY-409`, `INT-409`) y los 409 de una de cada tipo no piden recargar.
-- **Un equipo de mantenimiento que llega de `mto-resources` se lee.** Su origen, su jefe, su supervisor
-  y sus linemen salen en la lista, y su fila lleva a su unidad del organigrama y a su vehículo (con
-  `resources-read`) en vez de a «Modificar», que el servicio rechazaría con 409 `TEA-001`; si llega, se
-  dice que se cambia en Recursos > Organigrama.
+- **Los equipos de mantenimiento se leen: se crean y se cambian en Recursos > Organigrama.** `TeamsView` no
+  tiene ni «Nuevo equipo» ni «Modificar» (el `POST` y el `PUT` del servicio son siempre 409 `TEA-001`, que se
+  dice así, con su detalle; `MaintenanceCatalogClient` solo tiene `teams()`). Cada fila dice su origen, su
+  jefe, su supervisor, sus linemen y sus vehículos (`vehicles [{id, code, main}]`, el principal marcado; sin la
+  clave, de un servicio anterior, el texto de siempre y `defaultVehicleId`), y lleva a su unidad del
+  organigrama y a su vehículo principal (con `resources-read`). Uno local, de antes de `mto-resources`, se
+  sigue viendo, «Local (ya no se usa)». **Una orden o un turno nuevos solo ofrecen los equipos activos de
+  `mto-resources`** (`TeamDto.assignable`, `MaintenanceCatalogs.assignableTeams`: el editor de la orden y el
+  del turno, asignar y la orden correctiva de una inspección); los filtros de las listas ofrecen todos, y el
+  equipo leído de una orden o de un turno se ve aunque ya no se ofrezca.
+- **La persona de una orden es el usuario de una persona activa de Recursos.** Con `resources-read`,
+  «Asignada a» (el editor) y «Persona» (asignar) son un desplegable sobre las personas activas que tienen
+  usuario (`ResourcesPickers.username`: el valor es el nombre de usuario, y el leído se ve aunque no esté
+  entre ellas); sin él, el texto de siempre. El 400 `VAL-001` de una que no vale llega sin errores por campo
+  y con `assignedUser:` delante de su mensaje: cae en su campo con lo que sigue al prefijo, con el diálogo
+  abierto y sin aviso (`OrderEditorDialog.assignedUserRejected`).
+- **Un turno sin dotación no ofrece «Iniciar».** Sin su jefe o con menos de 2 linemen
+  (`ShiftDto.hasCrewToStart`) el botón sale deshabilitado y la ficha dice por qué («El turno necesita su jefe
+  y de 2 a 6 linemen», `shift-start-needs-crew`): sería el 409 `SHF-001` del servicio, que si llega se dice
+  como siempre.
+- **El usuario de una persona se comprueba en Keycloak, y lo hace `mto-resources`.** Con `users-read` el
+  editor de una persona elige «Usuario» buscando en `mto-users` (su usuario y su nombre; las cuentas de
+  servicio no se ofrecen; el leído se ve aunque no se encuentre); sin él, se escribe. Si no existe o es de una
+  cuenta de servicio, 400 `PER-001`: en el campo, con el diálogo abierto; con Keycloak caído, 503 `KCK-503`.
+  La lista y la ficha dicen «Usuario desactivado» solo si el servicio lo dice (`userEnabled: false`;
+  `PersonDto.isUserDisabled`), y con `users-read` y `keycloakUserId` el usuario enlaza a su ficha en Usuarios.
+  A la inversa, la ficha de un usuario enlaza con `resources-read` a su persona («Ficha en Recursos»): la
+  búsqueda de personas mira el usuario (`search`) y vale quien lo tiene exacto; un fallo no se avisa.
+- **Un equipo trabaja con sus vehículos, uno el principal.** El editor de un equipo elige «Vehiculos» (los
+  activos y disponibles) y «Vehiculo principal» entre ellos (`vehicleIds`, `defaultVehicleId`): uno nuevo
+  necesita al menos uno (antes de llamar); al modificar, el conjunto solo viaja si cambió, nunca vacío, y el
+  principal nunca viaja a `null`. La ficha los lista con el enlace a cada uno y el principal marcado. Un
+  equipo leído sin `vehicles` (un servicio anterior) sigue con su «Vehiculo por defecto» de siempre. Que un
+  vehículo ya sea de otro equipo, o que el jefe no tenga usuario (lo dice la ayuda del campo), es el 409
+  `UNI-001`, con el diálogo abierto.
 - **La dotación, los vehículos y los instrumentos de un turno son de `mto-resources`.** Con
   `resources-read` el editor elige el jefe (cualquiera menos un operario), el supervisor (de supervisor
   para arriba), los linemen (operarios o jefes de equipo), los vehículos disponibles y los instrumentos
@@ -1334,7 +1364,17 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
     elija en el diálogo, que viaja como `system` (flexible, el de siempre, no viaja; sin código de anclaje solo se
     ofrecen flexible y tranviaria, que es lo que el servicio admite; con él, todos). Un objetivo es de un paquete y una actividad, con su fin
     no anterior a su inicio. De una actividad solo cambian su nombre, su orden, su peso y si está activa.
-- **Puestos y perfiles es un informe de `mto-resources`, y se lee.** `PositionDiscrepanciesView`
+- **Los vehículos de un parte son de la flota que `mto-production` guarda de `mto-resources`.** La ficha de
+  un parte los dice siempre («V-01 · Dresina», o «#V-01» sin nombre; sin `vehicles`, ninguno), y en un
+  borrador con `production-write` «Vehiculos» abre `ReportVehiclesDialog`: se eligen entre la flota activa
+  (`ProductionCatalogClient.vehicles(true)`, `GET /vehicles?active=true`, pedida una vez por pantalla; los que
+  ya lleva el parte se ven aunque no estén en ella) y viaja la lista entera (`DailyReportClient.replaceVehicles`,
+  `PUT /daily-reports/{id}/vehicles`), también vacía, 20 como mucho (antes de llamar). Un rechazo (409
+  `RPT-001`, 403 `SCP-403`, un 400) se dice con el diálogo abierto, y la ficha pinta lo que devuelve el
+  servicio. Si la flota responde 404 (un servicio anterior), el botón no se ofrece y no se avisa.
+- **Puestos y perfiles es un informe de `mto-resources`, y se lee.** Con `withoutActiveUser` trae una quinta
+  sección, «Sin usuario activo» (`USER_NOT_FOUND`, «El usuario no existe»; `USER_DISABLED`, «Usuario
+  desactivado»; otro motivo, tal cual); sin la clave, la sección no sale. `PositionDiscrepanciesView`
   (`recursos/discrepancias`, con `resources-read`) pide `GET /reports/position-discrepancies` al entrar y
   con «Actualizar»: cuándo se calculó, cuántas personas y cuántos usuarios con perfil de puesto, y cuatro
   secciones (con otro perfil, con varios, sin perfil de puesto, con perfil y sin ficha) con la persona como
@@ -1391,7 +1431,7 @@ repetido) y un valor desconocido leído como `UNKNOWN`, la petición en duda de 
 salida o desconocida, y cuál se puede quitar), su JSON de error por alias, el merge-patch
 (lo cambiado, lo vaciado a `null` y la versión; un campo a vaciar que no existe, rechazado antes de
 llamar; el 409 `CON-001`), activos (búsqueda, alta, `PATCH` con lo cambiado y lo vaciado,
-desactivar), catálogos y equipos enteros,
+desactivar), catálogos y equipos, de lectura,
 órdenes y sus transiciones con sus cuerpos, tareas (alta, generar, modificar, cancelar), un aislador
 que une dos vías (su vía conectada, sus turnos con `trackId` repetido, generar con los aisladores, el
 parte con las inspecciones del turno y el alta de una inspección con su turno), generar en varias vías
@@ -1496,7 +1536,7 @@ descarga de un fichero; activos filtrados en el servidor, el alta de un tramo co
 activo sincronizado que solo cambia descripción e intervalo (y vacía el intervalo) y se desactiva aquí con su aviso, el estado
 que dice quién desactivó un activo y la reactivación solo de lo desactivado aquí, desactivar y
 reactivar un tramo,
-equipos enteros y catálogos de lectura; órdenes filtradas, el alta con su activo buscado, vaciar la
+equipos y catálogos de lectura; órdenes filtradas, el alta con su activo buscado, vaciar la
 fecha y el equipo con el `CON-001` de una versión vieja y el diálogo abierto, el proyecto de almacén
 que no se vacía sin `stock-read`, la ficha
 con lo que su estado admite, planificar y el `TRN-001` con el diálogo abierto, `force` solo con
@@ -1628,4 +1668,4 @@ propias (sin desactivar, borrar ni «sacar a la persona», perfiles y roles leí
 como siempre; activarse sí, estando desactivado), el alta con el prefijo reservado rechazada en su campo
 sin llamar, y un `USR-SVC-403` que aun así llega, dicho con su mensaje y el diálogo abierto. Las plantillas de inspección también: en `ClientLayerTest`, la lista con `lockVersion` y `audit` (una versión de un servicio anterior sin ellas, y un tipo de activo nuevo, que no se escriben), el `POST` con la lista entera sin `version` ni lo vacío y `replacesVersion` solo si había activa, el `PATCH` con `lockVersion` y nunca `version`, y `CON-001`, `TPL-404` y los errores por campo con la ruta de su fila; en `ViewLayerTest`, los cuatro tipos con su activa y las versiones con quién las creó, las acciones solo con supervise y write (ni con uno solo, ni ante un servicio anterior, ni en un tipo desconocido), la versión nueva desde la activa (lo que se comprueba antes de llamar, quitar y bajar puntos, la lista entera con la versión que sustituye, la lista releída con la nueva elegida), desde una anterior y desde nada (los errores del servicio en su campo, en su fila o bajo la lista, el `VAL-001` y el `CON-001` con el diálogo abierto), y renombrar, activar y desactivar con su `lockVersion`, sus confirmaciones y la lista releída, también cuando el servicio dice que no. Todo corre en la JVM sin Docker. En un navegador, contra la plataforma entera, lo prueba el job `e2e` del
 CI: `mto-platform/scripts/e2e.sh` construye la imagen de este commit, usa la publicada de cada
-hermano y corre el e2e de Playwright de mto-frontend, que recorre las dos aplicaciones. La producción también: en `ClientLayerTest`, el avance por paquete, por vía y por equipo (con lo nuevo como `UNKNOWN`), los partes (la lista con sus filtros y su desempate, el alta, el merge-patch, sus personas, sus líneas y cada transición), sus tres rechazos tipados (`RPT-001`, `PRG-001`, `SCP-403`) y los cantones, las actividades, los objetivos, los equipos y los elementos; en `SecurityLayerTest`, `ProductionRoles` frente al realm y un rol de realm que no abre el módulo; en `ViewLayerTest`, el menú y sus mensajes, el panel con sus cifras y su filtro, la tira de una vía con su texto escapado, la lista de partes, el alta con el paquete de su equipo, lo que ofrece un borrador y a quién, registrar avance sobre elementos y sobre un cantón (lo evidente antes de llamar, el aviso de orden, el rechazo con el diálogo abierto), aprobar y rechazar solo con los dos permisos, quién trabajó, los cantones con su propuesta, un objetivo, una actividad, «Avance» desde una vía y las rutas iguales a las de la SPA. El material de un parte: en `ClientLayerTest`, apuntarlo, quitarlo y sincronizarlo, un estado nuevo como `UNKNOWN` y el parte sin la clave; en `ViewLayerTest`, apuntarlo solo con `stock-read` y con lo evidente comprobado, el almacén por su nombre o por su id, y la línea rechazada que dice por qué y se vuelve a pedir. Los sistemas de tendido (catenaria rígida, tranviaria, feeder y retorno): en `ClientLayerTest`, el sistema de un cantón en su alta y en su parche, uno nuevo como `UNKNOWN` y las actividades con sus sistemas; en `ViewLayerTest`, el editor y la lista de cantones, los tramos que ofrece «Registrar avance», «Aplica a» del catálogo y el dibujo de la rígida y la tranviaria. El mapa de producción: en `ClientLayerTest`, el mapa leído como lo calcula el servicio (una fase y un estado nuevos, el vano sin cantón, las posiciones y el carril); en `ViewLayerTest`, el mapa de la primera vía con cada poste por partes, cada vano y cada cantón (todo escapado), el paquete y la vía de la URL, el fallo dicho en su sitio con «Reintentar», y los enlaces desde la tira y desde el avance por vía.
+hermano y corre el e2e de Playwright de mto-frontend, que recorre las dos aplicaciones. La producción también: en `ClientLayerTest`, el avance por paquete, por vía y por equipo (con lo nuevo como `UNKNOWN`), los partes (la lista con sus filtros y su desempate, el alta, el merge-patch, sus personas, sus líneas y cada transición), sus tres rechazos tipados (`RPT-001`, `PRG-001`, `SCP-403`) y los cantones, las actividades, los objetivos, los equipos y los elementos; en `SecurityLayerTest`, `ProductionRoles` frente al realm y un rol de realm que no abre el módulo; en `ViewLayerTest`, el menú y sus mensajes, el panel con sus cifras y su filtro, la tira de una vía con su texto escapado, la lista de partes, el alta con el paquete de su equipo, lo que ofrece un borrador y a quién, registrar avance sobre elementos y sobre un cantón (lo evidente antes de llamar, el aviso de orden, el rechazo con el diálogo abierto), aprobar y rechazar solo con los dos permisos, quién trabajó, los cantones con su propuesta, un objetivo, una actividad, «Avance» desde una vía y las rutas iguales a las de la SPA. El material de un parte: en `ClientLayerTest`, apuntarlo, quitarlo y sincronizarlo, un estado nuevo como `UNKNOWN` y el parte sin la clave; en `ViewLayerTest`, apuntarlo solo con `stock-read` y con lo evidente comprobado, el almacén por su nombre o por su id, y la línea rechazada que dice por qué y se vuelve a pedir. Los sistemas de tendido (catenaria rígida, tranviaria, feeder y retorno): en `ClientLayerTest`, el sistema de un cantón en su alta y en su parche, uno nuevo como `UNKNOWN` y las actividades con sus sistemas; en `ViewLayerTest`, el editor y la lista de cantones, los tramos que ofrece «Registrar avance», «Aplica a» del catálogo y el dibujo de la rígida y la tranviaria. El mapa de producción: en `ClientLayerTest`, el mapa leído como lo calcula el servicio (una fase y un estado nuevos, el vano sin cantón, las posiciones y el carril); en `ViewLayerTest`, el mapa de la primera vía con cada poste por partes, cada vano y cada cantón (todo escapado), el paquete y la vía de la URL, el fallo dicho en su sitio con «Reintentar», y los enlaces desde la tira y desde el avance por vía. Los equipos con sus vehículos y sus usuarios: en `ClientLayerTest`, el usuario de una persona con sus dos claves y sin ellas, el `PER-001`, un equipo con `vehicles` y sin la clave, el alta con `vehicleIds`, `withoutActiveUser`, los equipos de mantenimiento con sus vehículos y cuál se asigna, el `VAL-001` de `assignedUser`, y los vehículos de un parte, la flota y su 404; en `ViewLayerTest`, el usuario elegido entre los de Keycloak con su `PER-001` en el campo, el estado del usuario y sus enlaces en los dos sentidos, los vehículos de un equipo en su ficha y en su editor, la quinta sección del informe, los equipos de solo lectura, los que ofrece una orden nueva, la persona de una orden elegida o escrita con su rechazo en el campo, el turno sin dotación que no se inicia, y los vehículos de un parte (también ante un servicio anterior).

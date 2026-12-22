@@ -2,6 +2,7 @@ package com.alejandro.mtobackoffice.ui.resources;
 
 import com.alejandro.mtobackoffice.client.dto.resources.PositionDiscrepancyDto;
 import com.alejandro.mtobackoffice.client.dto.resources.PositionDiscrepancyReportDto;
+import com.alejandro.mtobackoffice.client.dto.resources.UserDiscrepancyDto;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.ServiceUnavailableApiException;
 import com.alejandro.mtobackoffice.configuration.security.ResourcesRoles;
@@ -31,7 +32,8 @@ import java.util.List;
  * Puestos y perfiles, como en mto-frontend: el informe de mto-resources que cruza la categoria de cada
  * persona con el perfil de puesto ({@code mto-position-*}) de su usuario en Keycloak. Cuatro secciones:
  * con otro perfil que el de su categoria, con varios, sin ninguno, y usuarios con perfil de puesto y sin
- * ficha. Es una lectura: arreglarlo es cambiar la categoria aqui o el perfil en Usuarios, y lo calcula el
+ * ficha; y una quinta, «Sin usuario activo», las personas activas cuyo usuario no existe en el realm o esta
+ * desactivado, si el servicio la dice. Es una lectura: arreglarlo es cambiar la categoria aqui o el perfil en Usuarios, y lo calcula el
  * servicio cada vez que se pide («Actualizar»). Con Keycloak caido el servicio responde 503 {@code KCK-503}:
  * se dice en el sitio del informe, con «Reintentar», y sin notificacion.
  */
@@ -45,6 +47,7 @@ public class PositionDiscrepanciesView extends VerticalLayout {
     static final String SEVERAL_PROFILES = "Con varios perfiles";
     static final String WITHOUT_PROFILE = "Sin perfil de puesto";
     static final String WITHOUT_RECORD = "Con perfil y sin ficha";
+    static final String WITHOUT_ACTIVE_USER = "Sin usuario activo";
     static final String NOTHING = "Nada";
     static final String UNAVAILABLE_ID = "discrepancies-unavailable";
     static final String RETRY_ID = "discrepancies-retry";
@@ -96,6 +99,10 @@ public class PositionDiscrepanciesView extends VerticalLayout {
                 section("several-profiles", SEVERAL_PROFILES, loaded.severalProfiles()),
                 section("without-profile", WITHOUT_PROFILE, loaded.withoutProfile()),
                 section("without-record", WITHOUT_RECORD, loaded.withoutRecord()));
+        if (loaded.withoutActiveUser() != null) {
+            // Un servicio anterior no manda la clave: la seccion no se ensena.
+            report.add(userSection(loaded.withoutActiveUser()));
+        }
     }
 
     private static int count(Integer value) {
@@ -120,6 +127,37 @@ public class PositionDiscrepanciesView extends VerticalLayout {
         grid.addColumn(row -> row.category() == null ? "" : row.category().label()).setHeader("Categoria").setKey("category").setAutoWidth(true);
         grid.addColumn(PositionDiscrepancyDto::expectedProfile).setHeader("Perfil esperado").setKey("expectedProfile").setAutoWidth(true);
         grid.addColumn(row -> String.join(", ", row.profilesOrEmpty())).setHeader("Perfiles").setKey("profiles").setAutoWidth(true);
+        grid.setItems(rows);
+        grid.setAllRowsVisible(true);
+        section.add(grid);
+        return section;
+    }
+
+    /** Las personas activas cuyo usuario no existe en Keycloak o esta desactivado alli, con el motivo; vacia, «Nada». */
+    private static Component userSection(List<UserDiscrepancyDto> rows) {
+        String key = "without-active-user";
+        VerticalLayout section = new VerticalLayout(new H4(WITHOUT_ACTIVE_USER + " (" + rows.size() + ")"));
+        section.setPadding(false);
+        section.setId("discrepancies-" + key);
+        if (rows.isEmpty()) {
+            Span nothing = new Span(NOTHING);
+            nothing.setId("discrepancies-" + key + "-empty");
+            section.add(nothing);
+            return section;
+        }
+        Grid<UserDiscrepancyDto> grid = new Grid<>();
+        grid.setId("discrepancies-" + key + "-grid");
+        grid.addComponentColumn(row -> {
+            if (row.personId() == null) {
+                return new Span(row.personLabel());
+            }
+            RouterLink link = new RouterLink(row.personLabel(), PersonDetailView.class, PersonDetailView.parametersOf(row.personId()));
+            link.setId("discrepancies-" + key + "-person-" + row.personId());
+            return link;
+        }).setHeader("Persona").setKey("person").setAutoWidth(true);
+        grid.addColumn(UserDiscrepancyDto::username).setHeader("Usuario").setKey("username").setAutoWidth(true);
+        grid.addColumn(row -> row.category() == null ? "" : row.category().label()).setHeader("Categoria").setKey("category").setAutoWidth(true);
+        grid.addColumn(UserDiscrepancyDto::reasonLabel).setHeader("Motivo").setKey("reason").setAutoWidth(true);
         grid.setItems(rows);
         grid.setAllRowsVisible(true);
         section.add(grid);

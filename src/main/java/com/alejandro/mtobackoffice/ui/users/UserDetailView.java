@@ -1,5 +1,13 @@
 package com.alejandro.mtobackoffice.ui.users;
 
+import java.util.Set;
+import com.vaadin.flow.router.RouterLink;
+import com.alejandro.mtobackoffice.ui.resources.PersonDetailView;
+import com.alejandro.mtobackoffice.configuration.security.ResourcesRoles;
+import com.alejandro.mtobackoffice.client.dto.PageResponse;
+import com.alejandro.mtobackoffice.client.dto.resources.PersonFilter;
+import com.alejandro.mtobackoffice.client.dto.resources.PersonDto;
+import com.alejandro.mtobackoffice.client.resources.PersonClient;
 import com.alejandro.mtobackoffice.client.dto.users.RequiredAction;
 import com.alejandro.mtobackoffice.client.dto.users.UserDto;
 import com.alejandro.mtobackoffice.client.dto.users.UserEnabledRequest;
@@ -65,6 +73,9 @@ public class UserDetailView extends VerticalLayout implements BeforeEnterObserve
     static final String ACTIONS_EMAIL_ID = "user-actions-email";
     static final String DELETE_ID = "user-delete";
     static final String TAKE_OUT_ID = "user-take-out";
+    public static final String PERSON_RECORD_ID = "user-person-record";
+    public static final String PERSON_RECORD_LINK_ID = "user-person-record-link";
+    static final int PERSON_SEARCH_SIZE = 20;
     static final String SERVICE_ACCOUNT_NOTICE_ID = "user-service-account";
     static final String SERVICE_ACCOUNT_NOTICE = "Cuenta de servicio: solo lectura. Se administra con el realm, no desde aqui.";
     static final String OWN_PERMISSIONS_HINT = "Nadie cambia sus propios permisos: tus perfiles y tus roles los asigna o los quita otra persona.";
@@ -74,6 +85,11 @@ public class UserDetailView extends VerticalLayout implements BeforeEnterObserve
     static final String CREDENTIALS_TAB = "Credenciales";
 
     private final UsersClient client;
+    private final PersonClient people;
+    /** La ficha de mto-resources de este usuario, si la tiene y se puede leer: solo un enlace. */
+    private final Div personRecord = new Div();
+    /** El usuario cuya ficha ya se busco: no se vuelve a pedir en cada repintado. */
+    private String personSoughtFor;
     private final AuthenticationContext authentication;
 
     private final H2 title = new H2();
@@ -101,8 +117,9 @@ public class UserDetailView extends VerticalLayout implements BeforeEnterObserve
         return new RouteParameters(USER_ID_PARAMETER, userId);
     }
 
-    public UserDetailView(UsersClient client, AuthenticationContext authentication) {
+    public UserDetailView(UsersClient client, PersonClient people, AuthenticationContext authentication) {
         this.client = client;
+        this.people = people;
         this.authentication = authentication;
         setSizeFull();
         enabledBadge.getElement().getThemeList().add("badge");
@@ -115,7 +132,9 @@ public class UserDetailView extends VerticalLayout implements BeforeEnterObserve
         serviceAccountNotice.setId(SERVICE_ACCOUNT_NOTICE_ID);
         serviceAccountNotice.getElement().getThemeList().add("badge contrast");
         serviceAccountNotice.setVisible(false);
-        add(heading, serviceAccountNotice, summary, pendingActions, attributes, buttons(), tabsHolder);
+        personRecord.setId(PERSON_RECORD_ID);
+        personRecord.setVisible(false);
+        add(heading, serviceAccountNotice, summary, personRecord, pendingActions, attributes, buttons(), tabsHolder);
         expand(tabsHolder);
     }
 
@@ -214,6 +233,39 @@ public class UserDetailView extends VerticalLayout implements BeforeEnterObserve
         }
     }
 
+    /**
+     * Con {@code resources-read}, el enlace a la ficha de mto-resources de la persona que tiene este usuario.
+     * La busqueda de personas mira tambien el usuario ({@code search}), y de lo que encuentra vale quien lo
+     * tiene exacto. Un fallo no se avisa: el enlace, sin mas, no sale. Una cuenta de servicio no es de nadie.
+     */
+    private void paintPersonRecord(UserDto loaded) {
+        String username = loaded.username() == null ? "" : loaded.username().trim();
+        if (username.equals(personSoughtFor)) {
+            return;
+        }
+        personSoughtFor = username;
+        personRecord.removeAll();
+        personRecord.setVisible(false);
+        if (username.isEmpty() || loaded.isServiceAccount() || !authentication.hasRole(ResourcesRoles.RESOURCES_READ)) {
+            return;
+        }
+        try {
+            PageResponse<PersonDto> found = people.search(new PersonFilter(username, Set.of(), null, null), 0, PERSON_SEARCH_SIZE,
+                    List.of("code,asc"));
+            if (found == null || found.content() == null) {
+                return;
+            }
+            found.content().stream().filter(person -> username.equalsIgnoreCase(person.username())).findFirst().ifPresent(person -> {
+                RouterLink link = new RouterLink(person.label(), PersonDetailView.class, PersonDetailView.parametersOf(person.id()));
+                link.setId(PERSON_RECORD_LINK_ID);
+                personRecord.add(new Span("Ficha en Recursos: "), link);
+                personRecord.setVisible(true);
+            });
+        } catch (BackofficeApiException failure) {
+            // Sin enlace: la ficha del usuario no depende de mto-resources.
+        }
+    }
+
     /** La cabecera, a partir de la fila leida; se repinta tras cada cambio. */
     private void paint(UserDto loaded) {
         user = loaded;
@@ -233,6 +285,7 @@ public class UserDetailView extends VerticalLayout implements BeforeEnterObserve
             parts.add("creado el " + Formats.dateTime(loaded.createdAt()));
         }
         summary.setText(String.join(" · ", parts));
+        paintPersonRecord(loaded);
         pendingActions.setVisible(!loaded.requiredActions().isEmpty());
         pendingActions.setText("Acciones pendientes al entrar: " + String.join(", ", loaded.requiredActions().stream().map(UserDetailView::actionLabel).toList()));
         attributes.setVisible(!loaded.attributes().isEmpty());

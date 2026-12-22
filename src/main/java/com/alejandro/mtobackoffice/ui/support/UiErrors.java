@@ -199,6 +199,10 @@ public final class UiErrors {
                     "El aviso nombra una audiencia o un canal que el servicio no conoce." + detail(exception);
             // mto-users: Keycloak no admite lo pedido (la politica de contrasenas del realm, un atributo que
             // el perfil de usuario exige...). Su detalle, que es el texto de Keycloak, es lo que lo explica.
+            // mto-resources: el usuario que se le pone a una persona se busca en Keycloak. Se dice asi, sin el
+            // detalle del servicio; el editor lo pone en el campo del usuario.
+            case ValidationApiException user when "PER-001".equals(user.getProblem().code()) ->
+                    "Ese usuario no existe en Keycloak, o es de una cuenta de servicio.";
             case ValidationApiException keycloak when "KC-400".equals(keycloak.getProblem().code()) && !keycloak.getProblem().hasFieldErrors() ->
                     "Keycloak ha rechazado la peticion." + detail(exception);
             // Un 422 sin errores por campo es una regla de negocio (mto-stock: reserva no activa, conjunto
@@ -240,7 +244,7 @@ public final class UiErrors {
             case ConflictApiException material when "MAT-001".equals(material.getProblem().code()) ->
                     "La linea de material no admite esta operacion." + detail(exception);
             case ConflictApiException team when "TEA-001".equals(team.getProblem().code()) ->
-                    "El equipo es de mto-resources: se cambia en Recursos > Organigrama.";
+                    "Los equipos se crean y se cambian en Recursos > Organigrama." + detail(exception);
             case ConflictApiException asset when "AST-001".equals(asset.getProblem().code()) ->
                     "El activo esta desactivado, o ese dato lo manda mto-configuration." + detail(exception);
             // Un codigo repetido en mto-maintenance (activos y equipos) y en los catalogos de mto-stock:
@@ -290,12 +294,13 @@ public final class UiErrors {
             // servicio de mantenimiento si responde, y la linea se queda como estaba.
             case ServiceUnavailableApiException stock when "STK-503".equals(stock.getProblem().code()) ->
                     "El almacen no responde: la linea de material se queda como estaba. Intentalo mas tarde." + detail(exception);
-            // mto-resources no ha podido leer Keycloak para el informe de puestos y perfiles: es transitorio.
+            // mto-resources no ha podido leer Keycloak, para el informe de puestos y perfiles o para comprobar el
+            // usuario de una persona: es transitorio, y nada se ha escrito.
             // mto-notification no ha podido hablar con RabbitMQ: las colas de mensajes muertos siguen como estaban.
             case ServiceUnavailableApiException broker when "SRC-503".equals(broker.getProblem().code()) ->
                     "RabbitMQ no responde ahora: la cola se queda como estaba. Intentalo mas tarde.";
             case ServiceUnavailableApiException keycloak when "KCK-503".equals(keycloak.getProblem().code()) ->
-                    "Keycloak no responde ahora: el informe no se puede calcular. Intentalo mas tarde.";
+                    "Keycloak no responde ahora: mto-resources no puede leerlo. Intentalo mas tarde.";
             // Un 502 no es transitorio (mto-users sin SMTP, por ejemplo): su detalle es lo unico que lo explica.
             case ServiceUnavailableApiException unavailable when unavailable.getStatus().value() == 502 ->
                     "El servicio no ha podido completar la operacion." + detail(exception);

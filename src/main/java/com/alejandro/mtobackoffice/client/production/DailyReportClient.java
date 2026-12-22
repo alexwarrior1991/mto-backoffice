@@ -1,5 +1,6 @@
 package com.alejandro.mtobackoffice.client.production;
 
+import com.alejandro.mtobackoffice.client.dto.production.ReportVehiclesRequest;
 import com.alejandro.mtobackoffice.client.configuration.MasterFilters;
 import com.alejandro.mtobackoffice.client.dto.MergePatch;
 import com.alejandro.mtobackoffice.client.dto.PageResponse;
@@ -83,6 +84,17 @@ public interface DailyReportClient {
     DailyReportDto replacePeople(@PathVariable("id") UUID id, @RequestBody ReportPeopleRequest request);
 
     /** 201 con las lineas creadas, cada una con su {@code warning} si lo hay. */
+    /**
+     * Los vehiculos con los que se trabajo, la lista entera (puede ir vacia; 20 como mucho). Solo en un
+     * borrador (409 {@code RPT-001}); uno repetido, desconocido o retirado es un 400. Devuelve el parte.
+     */
+    @PutExchange("/{id}/vehicles")
+    DailyReportDto replaceVehicles(@PathVariable("id") UUID id, @RequestBody ReportVehiclesRequest request);
+
+    default DailyReportDto replaceVehicles(UUID id, List<UUID> vehicleIds) {
+        return replaceVehicles(id, new ReportVehiclesRequest(vehicleIds));
+    }
+
     @PostExchange("/{id}/entries")
     List<ProgressEntryDto> addEntries(@PathVariable("id") UUID id, @RequestBody ProgressEntriesRequest request);
 

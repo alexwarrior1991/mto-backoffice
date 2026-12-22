@@ -30,6 +30,7 @@ import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.data.binder.Binder;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -40,7 +41,8 @@ import java.util.stream.Stream;
  * cargado y de las reglas copiadas del servicio, solo para no ofrecer lo que va a fallar: el padre,
  * de un nivel estrictamente superior y de su disciplina; la disciplina, la del padre si la tiene; el
  * jefe, de las categorias de su nivel. Un equipo nace completo: su jefe y de 2 a 6 linemen, que no
- * sean el jefe, comprobados antes de llamar. Lo demas lo dice el servicio ({@code UNI-001},
+ * sean el jefe, y al menos un vehiculo, con cual es el principal, comprobados antes de llamar. Que un
+ * vehiculo no trabaje ya con otro equipo y que el jefe tenga usuario lo dice el servicio (409 {@code UNI-001}). Lo demas lo dice el servicio ({@code UNI-001},
  * {@code UNI-409}, {@code VAL-001}) con el dialogo abierto. La modificacion no cambia el codigo, el
  * nivel ni la disciplina; manda solo lo que cambio y la version leida. Sin {@code config-read} los EP
  * se ven como {@code #id} y no viajan.
@@ -50,6 +52,9 @@ public class UnitEditorDialog extends Dialog {
     public static final String SAVE_ID = "unit-save";
     static final int CODE_LENGTH = 16;
     static final int NAME_LENGTH = 120;
+    public static final String VEHICLES_ID = "unit-vehicles";
+    public static final String DEFAULT_VEHICLE_ID = "unit-default-vehicle";
+    static final String HEAD_NEEDS_USER = "Quien dirige una unidad necesita un usuario";
 
     private final Binder<UnitForm> binder = new Binder<>(UnitForm.class);
     private final UnitForm form;
@@ -63,7 +68,10 @@ public class UnitEditorDialog extends Dialog {
     private final ComboBox<PersonSummaryDto> head;
     private final MultiSelectComboBox<PersonSummaryDto> members;
     private final DatePicker joinedOn = new DatePicker("Entran el");
+    private final MultiSelectComboBox<VehicleSummaryDto> vehicles;
     private final ComboBox<VehicleSummaryDto> defaultVehicle = new ComboBox<>("Vehiculo por defecto");
+    /** Un equipo leido de un servicio anterior, que no dice {@code vehicles}: solo su vehiculo por defecto, como antes. */
+    private final boolean singleVehicle;
 
     /**
      * @param existing la unidad a modificar, o {@code null} para dar una de alta
@@ -76,6 +84,7 @@ public class UnitEditorDialog extends Dialog {
         this.tree = tree;
         this.names = names;
         boolean creating = existing == null;
+        this.singleVehicle = !creating && !existing.saysVehicles();
         this.form = creating ? UnitForm.creating(under) : UnitForm.of(existing, names::packageRef);
         setHeaderTitle(creating ? "Nueva unidad" : "Modificar " + existing.label());
         setCloseOnOutsideClick(false);
@@ -106,20 +115,29 @@ public class UnitEditorDialog extends Dialog {
         members.setId("unit-members");
         joinedOn.setId("unit-joined-on");
         joinedOn.setHelperText("Vacio: hoy");
-        defaultVehicle.setId("unit-default-vehicle");
+        vehicles = ResourcesPickers.vehicles("Vehiculos", clients.vehicles());
+        vehicles.setId(VEHICLES_ID);
+        vehicles.setHelperText("Los vehiculos con los que trabaja el equipo: al menos uno, y cada uno en un solo equipo");
+        defaultVehicle.setId(DEFAULT_VEHICLE_ID);
         defaultVehicle.setItemLabelGenerator(VehicleSummaryDto::label);
-        defaultVehicle.setClearButtonVisible(true);
-        defaultVehicle.setPlaceholder("Escribe su codigo");
-        defaultVehicle.setHelperText("El que copia un turno nuevo del equipo si no se dice otro");
-        defaultVehicle.setItems(query -> {
-            try {
-                return clients.vehicles().search(VehicleFilter.availableMatching(query.getFilter().orElse("")), query.getPage(), query.getPageSize(),
-                        List.of("code,asc")).content().stream().map(VehicleDto::summary);
-            } catch (BackofficeApiException failure) {
-                UiErrors.show(failure);
-                return Stream.empty();
-            }
-        });
+        if (singleVehicle) {
+            defaultVehicle.setClearButtonVisible(true);
+            defaultVehicle.setPlaceholder("Escribe su codigo");
+            defaultVehicle.setHelperText("El que copia un turno nuevo del equipo si no se dice otro");
+            defaultVehicle.setItems(query -> {
+                try {
+                    return clients.vehicles().search(VehicleFilter.availableMatching(query.getFilter().orElse("")), query.getPage(), query.getPageSize(),
+                            List.of("code,asc")).content().stream().map(VehicleDto::summary);
+                } catch (BackofficeApiException failure) {
+                    UiErrors.show(failure);
+                    return Stream.empty();
+                }
+            });
+        } else {
+            defaultVehicle.setLabel("Vehiculo principal");
+            defaultVehicle.setHelperText("Uno de los del equipo; sin elegirlo, el primero por codigo");
+            defaultVehicle.setItems(byCode(form.getVehicleIds()));
+        }
 
         binder.forField(code).asRequired(Required.text("El codigo es obligatorio")).bind("code");
         binder.forField(name).asRequired(Required.text("El nombre es obligatorio")).bind("name");
@@ -139,9 +157,12 @@ public class UnitEditorDialog extends Dialog {
                 .withValidator(this::membersValid, "Un equipo nace con 2 a 6 linemen, sin su jefe entre ellos")
                 .bind("memberPersonIds");
         binder.forField(joinedOn).bind("joinedOn");
+        binder.forField(vehicles)
+                .withValidator(this::vehiclesValid, "Un equipo trabaja con al menos un vehiculo")
+                .bind("vehicleIds");
         binder.forField(defaultVehicle).bind("defaultVehicleId");
 
-        FormLayout layout = new FormLayout(code, name, kind, parent, discipline, head, packagesField(), defaultVehicle);
+        FormLayout layout = new FormLayout(code, name, kind, parent, discipline, head, packagesField(), vehicles, defaultVehicle);
         if (creating) {
             layout.add(members, joinedOn);
         }
@@ -155,6 +176,7 @@ public class UnitEditorDialog extends Dialog {
         parent.addValueChangeListener(change -> parentChanged());
         discipline.addValueChangeListener(change -> headCategoriesChanged());
         members.addValueChangeListener(change -> countMembers());
+        vehicles.addValueChangeListener(change -> vehiclesChanged());
         levelChanged();
 
         Button save = new Button("Guardar", click -> save(clients, saved));
@@ -189,6 +211,34 @@ public class UnitEditorDialog extends Dialog {
         return kind.getValue() == null ? List.of() : kind.getValue().headCategories(discipline.getValue());
     }
 
+    /**
+     * Un equipo nuevo nace con al menos un vehiculo, y el que ya los tiene no se queda sin ninguno (el
+     * servicio responde 400). Uno de antes que no tenia ninguno puede seguir asi.
+     */
+    private boolean vehiclesValid(Set<VehicleSummaryDto> chosen) {
+        if (kind.getValue() != OrganizationUnitKind.TEAM || singleVehicle) {
+            return true;
+        }
+        boolean had = existing != null && !existing.teamVehicles().isEmpty();
+        return (existing != null && !had) || (chosen != null && !chosen.isEmpty());
+    }
+
+    /** El principal es uno de los elegidos: el que ya lo era si sigue entre ellos; si no, el primero por codigo. */
+    private void vehiclesChanged() {
+        if (singleVehicle) {
+            return;
+        }
+        VehicleSummaryDto main = defaultVehicle.getValue();
+        List<VehicleSummaryDto> chosen = byCode(vehicles.getValue());
+        defaultVehicle.setItems(chosen);
+        defaultVehicle.setValue(main != null && chosen.contains(main) ? main : chosen.isEmpty() ? null : chosen.getFirst());
+    }
+
+    private static List<VehicleSummaryDto> byCode(Set<VehicleSummaryDto> chosen) {
+        return chosen == null ? List.of() : chosen.stream()
+                .sorted(Comparator.comparing(vehicle -> vehicle.code() == null ? "" : vehicle.code())).toList();
+    }
+
     private boolean membersValid(Set<PersonSummaryDto> chosen) {
         if (existing != null || kind.getValue() != OrganizationUnitKind.TEAM) {
             return true;
@@ -207,10 +257,12 @@ public class UnitEditorDialog extends Dialog {
         refreshParents();
         discipline.setVisible(!project);
         head.setRequiredIndicatorVisible(team);
-        head.setHelperText(team ? "Un equipo se dirige siempre: el jefe se sustituye, no se quita" : "Vacio: vacante");
+        head.setHelperText((team ? "Un equipo se dirige siempre: el jefe se sustituye, no se quita" : "Vacio: vacante") + ". " + HEAD_NEEDS_USER);
         members.setVisible(team && existing == null);
         members.setRequiredIndicatorVisible(team);
         joinedOn.setVisible(team && existing == null);
+        vehicles.setVisible(team && !singleVehicle);
+        vehicles.setRequiredIndicatorVisible(team);
         defaultVehicle.setVisible(team);
         parentChanged();
         countMembers();

@@ -8,7 +8,6 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.InspectionTemplateUpda
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeUpdateRequest;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TeamDto;
-import com.alejandro.mtobackoffice.client.dto.maintenance.TeamRequest;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -22,8 +21,8 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Los catalogos de mto-maintenance, sin paginar porque son pocos: los equipos (que se dan de alta y
- * se modifican aqui), los tipos de tarea del plan (de los que solo cambia el equipo que exigen) y las
+ * Los catalogos de mto-maintenance, sin paginar porque son pocos: los equipos (de solo lectura: se crean y
+ * se cambian en mto-resources), los tipos de tarea del plan (de los que solo cambia el equipo que exigen) y las
  * plantillas de inspeccion (versionadas por tipo de activo: se crea la version siguiente, y de una que
  * existe solo cambian el nombre y si es la activa).
  */
@@ -32,14 +31,6 @@ public interface MaintenanceCatalogClient {
 
     @GetExchange("/teams")
     List<TeamDto> teams();
-
-    /** 201; 409 {@code TEA-409} si el codigo ya existe. */
-    @PostExchange("/teams")
-    TeamDto createTeam(@RequestBody TeamRequest request);
-
-    /** Completo: lo que no viaja (base, vehiculo) se borra. */
-    @PutExchange("/teams/{id}")
-    TeamDto updateTeam(@PathVariable("id") UUID id, @RequestBody TeamRequest request);
 
     @GetExchange("/task-types")
     List<TaskTypeDto> taskTypes(@RequestParam(value = "functionalGroup", required = false) FunctionalGroup functionalGroup,

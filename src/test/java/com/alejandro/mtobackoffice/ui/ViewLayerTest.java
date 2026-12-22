@@ -1,5 +1,11 @@
 package com.alejandro.mtobackoffice.ui;
 
+import com.alejandro.mtobackoffice.ui.production.DailyReportDetailView;
+import com.alejandro.mtobackoffice.ui.production.ReportVehiclesDialog;
+import com.alejandro.mtobackoffice.client.dto.production.FleetVehicleDto;
+import com.alejandro.mtobackoffice.client.dto.production.ReportVehicleDto;
+import com.alejandro.mtobackoffice.client.dto.resources.UserDiscrepancyDto;
+import com.alejandro.mtobackoffice.client.dto.resources.TeamVehicleDto;
 import com.alejandro.mtobackoffice.ui.production.WireRunForm;
 import com.alejandro.mtobackoffice.client.dto.production.WireSystem;
 import com.alejandro.mtobackoffice.client.dto.notification.AdminNotificationDto;
@@ -495,14 +501,14 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.InspectionTemplateUpda
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeUpdateRequest;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskUnit;
+import com.alejandro.mtobackoffice.client.dto.maintenance.AssignOrderRequest;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TeamDto;
-import com.alejandro.mtobackoffice.client.dto.maintenance.TeamRequest;
+import com.alejandro.mtobackoffice.client.dto.maintenance.TeamVehicleRefDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TrackKind;
 import com.alejandro.mtobackoffice.ui.maintenance.AssetEditorDialog;
 import com.alejandro.mtobackoffice.ui.maintenance.AssetsView;
 import com.vaadin.flow.component.html.H3;
 import com.vaadin.flow.component.html.Paragraph;
-import com.alejandro.mtobackoffice.ui.maintenance.TeamEditorDialog;
 import com.alejandro.mtobackoffice.ui.maintenance.TeamsView;
 import com.alejandro.mtobackoffice.ui.support.Formats;
 import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceRoutes;
@@ -7643,7 +7649,7 @@ class ViewLayerTest {
                 HttpStatusCode.valueOf(429), tooMany, "corr-o1", Duration.ofSeconds(3), "POST /api/maintenance/orders/1/tasks/generate")));
         // Lo que mantenimiento dice de lo que es de mto-resources: un equipo sincronizado, y una persona o un
         // vehiculo que aun no ha llegado por evento (reintentar vale; recargar la pantalla no hace falta).
-        assertEquals("El equipo es de mto-resources: se cambia en Recursos > Organigrama.",
+        assertEquals("Los equipos se crean y se cambian en Recursos > Organigrama. Team A is synchronized from mto-resources",
                 UiErrors.message(maintenanceError(409, "TEA-001", "Team A is synchronized from mto-resources")));
         assertEquals("Esa persona aun no ha llegado a mantenimiento desde mto-resources: intentalo en un momento.",
                 UiErrors.message(maintenanceError(404, "CRW-404", "Crew person not found")));
@@ -7915,13 +7921,13 @@ class ViewLayerTest {
                 .map(id -> id.replaceAll("-[0-9a-f]{8}-.*$", "")).toList();
     }
 
+    /** Los equipos se leen (ni «Nuevo equipo» ni «Modificar», tampoco con maintenance-write), como los tipos de tarea y las plantillas. */
     @Test
-    void teamsAreWrittenWholeAndTaskTypesAndTemplatesAreOnlyRead() {
+    void teamsTaskTypesAndTemplatesAreOnlyRead() {
         loginAs("mantenimiento.tecnico", MAINTENANCE_TECHNICIAN);
         stubReferencesForMaintenance();
         TeamDto team = new TeamDto(TEAM1, "EQ-01", "Brigada norte", "Base Norte", "DR-2", true, Set.of(3L, 5L), null);
         when(maintenanceCatalogClient.teams()).thenReturn(List.of(team));
-        when(maintenanceCatalogClient.updateTeam(any(), any())).thenReturn(team);
         when(maintenanceCatalogClient.taskTypes(any(), any(), any())).thenReturn(List.of(new TaskTypeDto(UUID.randomUUID(), "RG-04",
                 "Revision del hilo de contacto", FunctionalGroup.OVERHEAD_CONDUCTORS, new BigDecimal("12.50"), TaskUnit.SPAN, null, true, false,
                 true, 4, Set.of(), 1L)));
@@ -7932,14 +7938,12 @@ class ViewLayerTest {
                                 new BigDecimal("5700"), true, 1)))));
 
         UI.getCurrent().navigate(MaintenanceRoutes.TEAMS);
-        assertEquals(List.of("EQ-01", "Brigada norte", "Local", "", "", "", "Base Norte", "DR-2", "PAQ NORTE, PAQ SUR", "Activo"),
+        // Uno local, de antes de mto-resources, se sigue viendo, marcado, con su texto de vehiculo de siempre.
+        assertEquals(List.of("EQ-01", "Brigada norte", TeamsView.LOCAL, "", "", "", "Base Norte", "DR-2", "PAQ NORTE, PAQ SUR", "Activo"),
                 GridKt._getFormattedRow(gridWithId("teams-grid"), 0).subList(0, 10));
-        LocatorJ._click(LocatorJ._get(GridKt._getCellComponent(gridWithId("teams-grid"), 0, TeamsView.ACTIONS_COLUMN), Button.class,
-                spec -> spec.withId("team-edit-" + TEAM1)));
-        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("team-base")), "");
-        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(TeamEditorDialog.SAVE_ID)));
-        verify(maintenanceCatalogClient).updateTeam(TEAM1, new TeamRequest("EQ-01", "Brigada norte", null, "DR-2", true,
-                new java.util.TreeSet<>(Set.of(3L, 5L))));
+        assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("team-create")).isEmpty(), "los equipos se crean en Recursos");
+        assertTrue(LocatorJ._find(GridKt._getCellComponent(gridWithId("teams-grid"), 0, TeamsView.ACTIONS_COLUMN), Button.class).isEmpty(),
+                "ninguno se modifica aqui");
 
         UI.getCurrent().navigate(MaintenanceRoutes.TASK_TYPES);
         assertEquals(List.of("RG-04", "Revision del hilo de contacto", "Conductores aereos", "Vano", "12.5", "", "Si", "No", "—", "Si"),
@@ -7954,12 +7958,13 @@ class ViewLayerTest {
     }
 
     /**
-     * Un equipo de mto-resources se lee: su origen, su jefe, su supervisor y sus linemen en la fila, y en
-     * vez de «Modificar» los botones a su unidad y a su vehiculo (con resources-read). El 409 TEA-001 de
-     * un equipo que se sincronizo entre medias dice donde se cambia.
+     * Un equipo de mto-resources se lee: su origen, su jefe, su supervisor, sus linemen y sus vehiculos (el
+     * principal marcado) en la fila, con los botones a su unidad y a su vehiculo principal (con
+     * resources-read). El de un servicio anterior, sin {@code vehicles}, dice su vehiculo como antes. El 409
+     * TEA-001, si llega, dice donde se crean y se cambian los equipos.
      */
     @Test
-    void aSynchronizedTeamIsOnlyReadAndLeadsToItsUnitAndItsVehicle() {
+    void aSynchronizedTeamIsOnlyReadWithItsVehiclesAndLeadsToItsUnitAndItsMainVehicle() {
         loginAs("mantenimiento.responsable", "ROLE_MAINTENANCE_READ", "ROLE_MAINTENANCE_WRITE", "ROLE_CONFIG_READ", "ROLE_STOCK_READ",
                 "ROLE_RESOURCES_READ");
         stubReferencesForMaintenance();
@@ -7973,18 +7978,23 @@ class ViewLayerTest {
         List<PersonSummaryDto> members = List.of(new PersonSummaryDto(UUID.randomUUID(), "PER-000011", "Lineman 1", null, PersonCategory.WORKER),
                 new PersonSummaryDto(UUID.randomUUID(), "PER-000012", "Lineman 2", null, PersonCategory.WORKER));
         TeamDto synced = new TeamDto(TEAM1, "A", "Equipo A", null, "DR-01", true, Set.of(3L), true, TEAM_UNIT, leader, supervisor, members,
+                VEHICLE1, null, List.of(new TeamVehicleRefDto(VEHICLE2, "BV-02", false), new TeamVehicleRefDto(VEHICLE1, "DR-01", true)));
+        // De un servicio anterior: sin vehicles, su texto y su vehiculo por defecto.
+        TeamDto older = new TeamDto(UUID.randomUUID(), "C", "Equipo C", null, "DR-09", true, Set.of(3L), true, TEAM_UNIT, leader, null, members,
                 VEHICLE1, null);
         TeamDto local = new TeamDto(UUID.randomUUID(), "B", "Equipo B", "Base Sur", null, true, Set.of(5L), null);
-        when(maintenanceCatalogClient.teams()).thenReturn(List.of(local, synced));
-        when(maintenanceCatalogClient.updateTeam(any(), any())).thenThrow(maintenanceError(409, "TEA-001", "Team B is synchronized from mto-resources"));
+        when(maintenanceCatalogClient.teams()).thenReturn(List.of(local, older, synced));
 
         UI.getCurrent().navigate(MaintenanceRoutes.TEAMS);
         Grid<Object> grid = gridWithId("teams-grid");
-        assertEquals(List.of("A", "Equipo A", "mto-resources", "PER-000003 · Yossi Cohen", "PER-000020 · Dana Levi", "2", "", "DR-01"),
+        assertEquals(List.of("A", "Equipo A", "mto-resources", "PER-000003 · Yossi Cohen", "PER-000020 · Dana Levi", "2", "", "DR-01 (principal), BV-02"),
                 GridKt._getFormattedRow(grid, 0).subList(0, 8));
-        assertEquals(List.of("B", "Equipo B", "Local", "", "", "", "Base Sur"), GridKt._getFormattedRow(grid, 1).subList(0, 7));
+        assertEquals(List.of("B", "Equipo B", "Local (ya no se usa)", "", "", "", "Base Sur"), GridKt._getFormattedRow(grid, 1).subList(0, 7));
+        assertEquals("DR-09", GridKt._getFormattedRow(grid, 2).get(7));
         Component syncedActions = GridKt._getCellComponent(grid, 0, TeamsView.ACTIONS_COLUMN);
-        assertTrue(LocatorJ._find(syncedActions, Button.class, spec -> spec.withId("team-edit-" + TEAM1)).isEmpty(), "uno sincronizado no se modifica");
+        assertTrue(LocatorJ._find(syncedActions, Button.class, spec -> spec.withId("team-edit-" + TEAM1)).isEmpty(), "ninguno se modifica aqui");
+        assertTrue(LocatorJ._find(GridKt._getCellComponent(grid, 1, TeamsView.ACTIONS_COLUMN), Button.class).isEmpty(), "el local, tampoco");
+        assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("team-create")).isEmpty());
 
         LocatorJ._click(LocatorJ._get(syncedActions, Button.class, spec -> spec.withId("team-vehicle-" + TEAM1)));
         assertEquals(ResourcesRoutes.FLEET + "/" + VEHICLE1, UI.getCurrent().getInternals().getActiveViewLocation().getPath());
@@ -7993,14 +8003,8 @@ class ViewLayerTest {
                 spec -> spec.withId("team-unit-" + TEAM1)));
         assertEquals(ResourcesRoutes.ORGANIZATION + "/" + TEAM_UNIT, UI.getCurrent().getInternals().getActiveViewLocation().getPath());
 
-        // Se sincronizo mientras se editaba: el servicio lo rechaza, lo dice y el dialogo sigue abierto.
-        UI.getCurrent().navigate(MaintenanceRoutes.TEAMS);
-        LocatorJ._click(LocatorJ._get(GridKt._getCellComponent(gridWithId("teams-grid"), 1, TeamsView.ACTIONS_COLUMN), Button.class,
-                spec -> spec.withId("team-edit-" + local.id())));
-        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(TeamEditorDialog.SAVE_ID)));
-        LocatorJ._get(NotificationsKt.getNotifications().getLast(), Span.class,
-                spec -> spec.withText("El equipo es de mto-resources: se cambia en Recursos > Organigrama."));
-        LocatorJ._get(TeamEditorDialog.class);
+        assertEquals("Los equipos se crean y se cambian en Recursos > Organigrama. Teams are created in mto-resources",
+                UiErrors.message(maintenanceError(409, "TEA-001", "Teams are created in mto-resources")));
     }
 
     // --- Mantenimiento: ordenes y tareas ----------------------------------------------------------
@@ -8514,7 +8518,23 @@ class ViewLayerTest {
         when(shiftClient.tasks(SHIFT1, null)).thenReturn(List.of());
         when(shiftClient.start(eq(SHIFT1), any())).thenReturn(shiftOf(ShiftStatus.IN_PROGRESS));
         when(shiftClient.close(eq(SHIFT1), any())).thenReturn(shiftOf(ShiftStatus.CLOSED));
+        // Sin su jefe y sus linemen no se ofrece iniciar, y se dice por que: seria el 409 SHF-001 del servicio.
         openShift(shiftOf(ShiftStatus.PLANNED));
+        Button blocked = LocatorJ._get(Button.class, spec -> spec.withId("shift-start"));
+        assertFalse(blocked.isEnabled(), "un turno no se inicia sin dotacion");
+        assertEquals("El turno necesita su jefe y de 2 a 6 linemen", spanText(ShiftDetailView.NEEDS_CREW_ID));
+        ShiftDto oneLineman = shiftWithCrew(ShiftStatus.PLANNED, null);
+        oneLineman = new ShiftDto(oneLineman.id(), oneLineman.code(), oneLineman.shiftDate(), oneLineman.team(), oneLineman.baseName(),
+                oneLineman.vehicle(), oneLineman.possessionType(), null, null, null, null, null, null, oneLineman.blockingDisconnectors(), null, null,
+                oneLineman.executionPackageId(), oneLineman.trackIds(), oneLineman.startKp(), oneLineman.endKp(), null, null, oneLineman.status(),
+                null, null, 4L, oneLineman.teamLeader(), null, oneLineman.linemen().subList(0, 1), oneLineman.vehicles(), List.of());
+        assertFalse(oneLineman.hasCrewToStart(), "con un lineman, tampoco");
+        assertFalse(shiftWithCrew(ShiftStatus.CLOSED, null).status().canStart());
+
+        when(vehicleClient.search(any(VehicleFilter.class), anyInt(), anyInt(), anyList())).thenReturn(page(List.of(), 0, 50));
+        openShift(shiftWithCrew(ShiftStatus.PLANNED, null));
+        assertTrue(LocatorJ._get(Button.class, spec -> spec.withId("shift-start")).isEnabled(), "con su jefe y dos linemen, si");
+        assertTrue(LocatorJ._find(Span.class, spec -> spec.withId(ShiftDetailView.NEEDS_CREW_ID)).isEmpty());
 
         assertTrue(hasButton("shift-edit") && hasButton("shift-assign-tasks") && hasButton("shift-start") && hasButton("shift-cancel"));
         assertFalse(hasButton("shift-close"));
@@ -8771,7 +8791,7 @@ class ViewLayerTest {
         when(shiftClient.tasks(SHIFT1, null)).thenReturn(List.of());
         when(shiftClient.start(eq(SHIFT1), any())).thenThrow(BackofficeApiException.of(HttpStatus.BAD_REQUEST, future, "corr-m2", null,
                 "POST /api/maintenance/shifts/" + SHIFT1 + "/start"));
-        openShift(shiftOf(ShiftStatus.PLANNED));
+        openShift(shiftWithCrew(ShiftStatus.PLANNED, null));
         click("shift-start");
         click(ShiftTransitionDialog.CONFIRM_ID);
         DateTimePicker when = LocatorJ._get(DateTimePicker.class, spec -> spec.withId("shift-transition-when"));
@@ -11024,7 +11044,8 @@ class ViewLayerTest {
         UI.getCurrent().navigate(ResourcesRoutes.PEOPLE);
 
         Grid<Object> grid = gridWithId("people-grid");
-        assertEquals(List.of("PER-000003", "Yossi Cohen", "Jefe de equipo", "Propio", "", "E-000003", "+972 50 000 0000", "Activa"),
+        // La columna del usuario es un componente (enlace y marca): sin usuario, vacio.
+        assertEquals(List.of("PER-000003", "Yossi Cohen", "Jefe de equipo", "Propio", "Span[]", "E-000003", "+972 50 000 0000", "Activa"),
                 GridKt._getFormattedRow(grid, 0).subList(0, 8));
         assertEquals("Inactiva", GridKt._getFormattedRow(grid, 1).get(7));
         verify(personClient, atLeastOnce()).search(eq(PersonFilter.NONE), eq(0), anyInt(), eq(List.of("lastName,asc", "firstName,asc")));
@@ -11259,7 +11280,7 @@ class ViewLayerTest {
         LocatorJ._get(UnitDetailView.class);
         LocatorJ._get(H2.class, spec -> spec.withText("A · Equipo A"));
         LocatorJ._get(Div.class, spec -> spec.withId("unit-team-summary").withText("Linemen: 4 de 2 a 6 · Completo: Si · "
-                + "Supervisor: PER-000020 · Dana Levi · Jefe de supervisores: - · Vehiculo: -"));
+                + "Supervisor: PER-000020 · Dana Levi · Jefe de supervisores: -"));
         Grid<Object> members = gridWithId("members-grid");
         assertEquals(4, GridKt._size(members), "la pestana de linemen se pide al abrirse");
         assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("member-add")).stream().noneMatch(Button::isVisible),
@@ -11343,6 +11364,21 @@ class ViewLayerTest {
         @SuppressWarnings("unchecked")
         MultiSelectComboBox<RefItem> packages = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("unit-packages"));
         LocatorJ._setValue(packages, Set.of(new RefItem(6L, "EP 6"), new RefItem(4L, "EP 4")));
+        // Un equipo nuevo trabaja con al menos un vehiculo, y uno de ellos es el principal.
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(UnitEditorDialog.SAVE_ID)));
+        verify(organizationClient, never()).create(any());
+        @SuppressWarnings("unchecked")
+        MultiSelectComboBox<VehicleSummaryDto> vehicles = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("unit-vehicles"));
+        assertTrue(vehicles.isInvalid(), "sin vehiculo no nace");
+        assertEquals("Un equipo trabaja con al menos un vehiculo", vehicles.getErrorMessage());
+        VehicleSummaryDto towerCar = new VehicleSummaryDto(VEHICLE1, "DR-01", "Dresina 1", null, null);
+        VehicleSummaryDto roadRail = new VehicleSummaryDto(VEHICLE2, "BV-02", "Bivial 2", null, null);
+        LocatorJ._setValue(vehicles, new java.util.LinkedHashSet<>(List.of(roadRail, towerCar)));
+        ComboBox<VehicleSummaryDto> mainVehicle = comboWithId("unit-default-vehicle");
+        assertEquals(List.of("BV-02", "DR-01"), ComboBoxKt.getSuggestionItems(mainVehicle).stream().map(VehicleSummaryDto::code).toList(),
+                "el principal se elige entre los suyos");
+        LocatorJ._setValue(mainVehicle, towerCar);
+        assertTrue(comboWithId("unit-head").getHelperText().contains("necesita un usuario"), "quien dirige necesita un usuario");
         LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(UnitEditorDialog.SAVE_ID)));
         assertTrue(LocatorJ._get(TextField.class, spec -> spec.withId("unit-code")).isInvalid(), "el error del servicio, en su campo");
         assertFalse(LocatorJ._find(UnitEditorDialog.class).isEmpty(), "el dialogo sigue abierto con lo escrito");
@@ -11352,7 +11388,8 @@ class ViewLayerTest {
                 && request.kind() == OrganizationUnitKind.TEAM && request.discipline() == WorkDiscipline.MAINTENANCE
                 && request.parentId().equals(SUPERVISION_UNIT) && request.headPersonId().equals(PERSON1)
                 && request.executionPackageIds().equals(Set.of(4L, 6L)) && Set.copyOf(request.memberPersonIds()).equals(Set.of(lineman(1).id(),
-                lineman(2).id())) && request.joinedOn() == null && request.defaultVehicleId() == null));
+                lineman(2).id())) && request.joinedOn() == null && VEHICLE1.equals(request.defaultVehicleId())
+                && request.vehicleIds().equals(Set.of(VEHICLE1, VEHICLE2))));
         assertTrue(LocatorJ._find(UnitEditorDialog.class).isEmpty());
     }
 
@@ -11389,7 +11426,7 @@ class ViewLayerTest {
         LocatorJ._setValue(comboWithId("unit-head"), null);
         LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(UnitEditorDialog.SAVE_ID)));
         MergePatch<OrganizationUnitUpdateRequest> expected = new MergePatch<>(new OrganizationUnitUpdateRequest(null, null, null,
-                new java.util.TreeSet<>(Set.of(4L, 6L)), null, null, null, null), Set.of("headPersonId"), 2L);
+                new java.util.TreeSet<>(Set.of(4L, 6L)), null, null, null, null, null), Set.of("headPersonId"), 2L);
         verify(organizationClient).update(SUPERVISION_UNIT, expected);
         LocatorJ._get(NotificationsKt.getNotifications().getLast(), Span.class,
                 spec -> spec.withText("Conflicto con otro cambio: recarga y vuelve a intentarlo."));
@@ -11419,7 +11456,7 @@ class ViewLayerTest {
         LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("unit-name")), "Supervision del norte");
         LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(UnitEditorDialog.SAVE_ID)));
         verify(organizationClient).update(SUPERVISION_UNIT, new MergePatch<>(new OrganizationUnitUpdateRequest("Supervision del norte", null, null,
-                null, null, null, null, null), Set.of(), 2L));
+                null, null, null, null, null, null), Set.of(), 2L));
         verify(executionPackageClient, never()).filter(anyInt(), anyInt(), anyList(), anyMap());
     }
 
@@ -11465,7 +11502,7 @@ class ViewLayerTest {
         verify(organizationClient, times(2)).addMember(TEAM_UNIT, new TeamMemberRequest(lineman(5).id(), null));
         LocatorJ._get(H2.class, spec -> spec.withText("A · Equipo A"));
         LocatorJ._get(Div.class, spec -> spec.withId("unit-team-summary").withText("Linemen: 3 de 2 a 6 · Completo: Si · "
-                + "Supervisor: PER-000020 · Dana Levi · Jefe de supervisores: - · Vehiculo: -"));
+                + "Supervisor: PER-000020 · Dana Levi · Jefe de supervisores: -"));
 
         when(organizationClient.findById(TEAM_UNIT)).thenReturn(team(3, true));
         when(organizationClient.members(TEAM_UNIT, false)).thenReturn(linemen(3));
@@ -12291,7 +12328,10 @@ class ViewLayerTest {
         LocatorJ._get(VehicleLocationDialog.class);
     }
 
-    /** El vehiculo por defecto de un equipo se elige en su editor y viaja en el merge-patch; vaciarlo viaja a null. */
+    /**
+     * Ante un servicio anterior, que no dice los vehiculos de un equipo ({@code vehicles}), todo sigue como antes:
+     * el vehiculo por defecto se elige en su editor y viaja en el merge-patch; vaciarlo viaja a null.
+     */
     @Test
     void aTeamCarriesItsDefaultVehicleAndItIsEmptiedByPatch() {
         loginAs("recursos.gestor", RESOURCES_MANAGER);
@@ -12307,7 +12347,9 @@ class ViewLayerTest {
 
         UI.getCurrent().navigate(UnitDetailView.class, UnitDetailView.parametersOf(TEAM_UNIT));
         LocatorJ._get(Div.class, spec -> spec.withId("unit-team-summary").withText("Linemen: 2 de 2 a 6 · Completo: Si · Supervisor: - · "
-                + "Jefe de supervisores: - · Vehiculo: DR-01 · Dresina 1"));
+                + "Jefe de supervisores: -"));
+        assertEquals("DR-01 · Dresina 1", LocatorJ._get(LocatorJ._get(Div.class, spec -> spec.withId(UnitDetailView.VEHICLES_ID)), RouterLink.class,
+                spec -> spec.withId("unit-vehicle-" + VEHICLE1)).getText());
         LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("unit-edit")));
         ComboBox<VehicleSummaryDto> vehicle = comboWithId("unit-default-vehicle");
         assertEquals("DR-01", vehicle.getValue().code());
@@ -12316,7 +12358,7 @@ class ViewLayerTest {
         LocatorJ._setValue(vehicle, null);
         LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(UnitEditorDialog.SAVE_ID)));
         verify(organizationClient).update(TEAM_UNIT, new MergePatch<>(new OrganizationUnitUpdateRequest(null, null, null, null, null, null, null,
-                null), Set.of("defaultVehicleId"), 7L));
+                null, null), Set.of("defaultVehicleId"), 7L));
     }
 
     // --- Recursos: cualificaciones, documentos e instrumentos (fase 4, bloque C) -------------------------
@@ -12980,7 +13022,7 @@ class ViewLayerTest {
                 UiErrors.message(maintenanceError(403, "SCP-403", "Execution package 7 is outside your scope (3, 5)")));
         assertEquals("No tienes permiso para esta operacion.", UiErrors.message(maintenanceError(403, null, "Forbidden")),
                 "un 403 sin codigo sigue siendo el de siempre");
-        assertEquals("Keycloak no responde ahora: el informe no se puede calcular. Intentalo mas tarde.",
+        assertEquals("Keycloak no responde ahora: mto-resources no puede leerlo. Intentalo mas tarde.",
                 UiErrors.message(maintenanceError(503, "KCK-503", "Keycloak cannot be read now")));
     }
 
@@ -13790,7 +13832,7 @@ class ViewLayerTest {
                 .thenReturn(discrepancies());
 
         UI.getCurrent().navigate(ResourcesRoutes.DISCREPANCIES);
-        assertEquals("Keycloak no responde ahora: el informe no se puede calcular. Intentalo mas tarde.", textOf("discrepancies-unavailable"));
+        assertEquals("Keycloak no responde ahora: mto-resources no puede leerlo. Intentalo mas tarde.", textOf("discrepancies-unavailable"));
         assertTrue(NotificationsKt.getNotifications().isEmpty(), NotificationsKt.getNotifications().toString());
         assertTrue(LocatorJ._find(Grid.class, spec -> spec.withId("discrepancies-wrong-profile-grid")).isEmpty());
 
@@ -15763,5 +15805,386 @@ class ViewLayerTest {
                         "produccion/rendimientos", "produccion/actividades"),
                 List.of(ProductionRoutes.PREFIX, ProductionRoutes.MAP, ProductionRoutes.TRACKS, ProductionRoutes.REPORTS, ProductionRoutes.WIRE_RUNS, ProductionRoutes.TARGETS,
                         ProductionRoutes.PERFORMANCE, ProductionRoutes.ACTIVITIES));
+    }
+
+    // --- Equipos de mto-resources con sus vehiculos y sus usuarios ------------------------------------
+
+    private static String[] with(String[] roles, String... more) {
+        return java.util.stream.Stream.concat(Arrays.stream(roles), Arrays.stream(more)).toArray(String[]::new);
+    }
+
+    /**
+     * Con users-read el usuario de una persona se elige entre los de mto-users (las cuentas de servicio no se
+     * ofrecen) y viaja su nombre de usuario. Que exista en Keycloak lo comprueba mto-resources: su 400 PER-001
+     * cae en el campo, con el dialogo abierto.
+     */
+    @Test
+    void theUserOfAPersonIsPickedAmongTheUsersOfKeycloakAndPer001FallsOnItsField() {
+        loginAs("recursos.gestor", with(RESOURCES_MANAGER, "ROLE_USERS_READ"));
+        stubPeople(List.of());
+        List<UserDto> users = new java.util.ArrayList<>(threeUsers());
+        users.add(serviceAccount());
+        stubUsers(users);
+        when(personClient.create(any()))
+                .thenThrow(BackofficeApiException.of(HttpStatus.BAD_REQUEST, new ApiProblem(null, "Bad Request", 400,
+                        "username: ana is not a user of the realm", null, "PER-001", null, null, null, false, null, null), "corr-r7", null,
+                        "POST /api/resources/people"))
+                .thenReturn(person(PERSON1, "PER-000003", "Yossi", "Cohen", PersonCategory.WORKER, true));
+
+        UI.getCurrent().navigate(ResourcesRoutes.PEOPLE);
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("person-create")));
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("person-first-name")), "Yossi");
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("person-last-name")), "Cohen");
+        LocatorJ._setValue(comboWithId("person-category"), PersonCategory.WORKER);
+        ComboBox<String> username = comboWithId(PersonEditorDialog.USERNAME_ID);
+        assertEquals(List.of("ana", "bruno", "carla"), ComboBoxKt.getSuggestionItems(username), "una cuenta de servicio no se ofrece");
+        LocatorJ._setValue(username, "ana");
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(PersonEditorDialog.SAVE_ID)));
+
+        assertTrue(username.isInvalid(), "el PER-001, en el campo del usuario");
+        assertEquals("Ese usuario no existe en Keycloak, o es de una cuenta de servicio.", username.getErrorMessage());
+        assertFalse(LocatorJ._find(PersonEditorDialog.class).isEmpty(), "el dialogo sigue abierto");
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(PersonEditorDialog.SAVE_ID)));
+        verify(personClient, times(2)).create(new PersonRequest("Yossi", "Cohen", PersonCategory.WORKER, null, "ana", PersonEmployer.OWN, null, null));
+        assertTrue(LocatorJ._find(PersonEditorDialog.class).isEmpty());
+        assertEquals("Ese usuario no existe en Keycloak, o es de una cuenta de servicio.", UiErrors.message(BackofficeApiException.of(
+                HttpStatus.BAD_REQUEST, new ApiProblem(null, "Bad Request", 400, "x", null, "PER-001", null, null, null, false, null, null),
+                "corr-r8", null, "PATCH /api/resources/people/1")));
+    }
+
+    /**
+     * La lista y la ficha de una persona dicen como esta su usuario: «Usuario desactivado» solo si el servicio
+     * lo dice ({@code userEnabled: false}), y con users-read y su id de Keycloak el usuario enlaza a su ficha
+     * en Usuarios. Sin las claves (un servicio anterior), como siempre.
+     */
+    @Test
+    void aPersonSaysTheStateOfItsUserAndLinksToItOnlyWithUsersRead() {
+        PersonDto base = person(PERSON1, "PER-000003", "Yossi", "Cohen", PersonCategory.TEAM_LEADER, true);
+        PersonDto disabled = new PersonDto(base.id(), base.code(), base.employeeNumber(), base.firstName(), base.lastName(), base.fullName(), "ana",
+                base.category(), base.employer(), base.company(), base.phone(), base.active(), base.version(), false, ANA_ID);
+        PersonDto older = new PersonDto(PERSON2, "PER-000004", "E-000004", "Dana", "Levi", "Dana Levi", "dana", PersonCategory.WORKER,
+                PersonEmployer.OWN, null, null, true, 2L);
+        assertTrue(disabled.isUserDisabled());
+        assertFalse(older.isUserDisabled(), "sin la clave no se da por desactivado");
+        assertFalse(base.isUserDisabled(), "sin usuario no hay nada que decir");
+        stubPeople(List.of(disabled, older));
+
+        loginAs("recursos.lector", with(RESOURCES_READER, "ROLE_USERS_READ"));
+        UI.getCurrent().navigate(ResourcesRoutes.PEOPLE);
+        Component user = GridKt._getCellComponent(gridWithId("people-grid"), 0, "username");
+        RouterLink link = LocatorJ._get(user, RouterLink.class, spec -> spec.withId("person-user-" + PERSON1));
+        assertEquals("ana", link.getText());
+        assertEquals(USERS_ROUTE + "/" + ANA_ID, link.getHref());
+        assertEquals("Usuario desactivado", LocatorJ._get(user, Span.class, spec -> spec.withId("person-user-disabled-" + PERSON1)).getText());
+        Component olderUser = GridKt._getCellComponent(gridWithId("people-grid"), 1, "username");
+        assertTrue(LocatorJ._find(olderUser, RouterLink.class).isEmpty(), "sin su id de Keycloak no hay a donde ir");
+        LocatorJ._get(olderUser, Span.class, spec -> spec.withText("dana"));
+        assertTrue(LocatorJ._find(olderUser, Span.class, spec -> spec.withText("Usuario desactivado")).isEmpty());
+
+        loginAs("recursos.lector", RESOURCES_READER);
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(ResourcesRoutes.PEOPLE);
+        Component plain = GridKt._getCellComponent(gridWithId("people-grid"), 0, "username");
+        assertTrue(LocatorJ._find(plain, RouterLink.class).isEmpty(), "sin users-read no se enlaza");
+        LocatorJ._get(plain, Span.class, spec -> spec.withText("ana"));
+        LocatorJ._get(plain, Span.class, spec -> spec.withId("person-user-disabled-" + PERSON1));
+    }
+
+    /** La ficha de un usuario enlaza, con resources-read, a la persona de mto-resources que lo tiene: la busqueda mira el usuario y vale el exacto. */
+    @Test
+    void theDetailOfAUserLinksToItsPersonOfResourcesOnlyWithResourcesRead() {
+        PersonDto other = new PersonDto(PERSON2, "PER-000004", "E-000004", "Ana", "Belen", "Ana Belen", "ana.b", PersonCategory.WORKER,
+                PersonEmployer.OWN, null, null, true, 2L);
+        PersonDto hers = new PersonDto(PERSON1, "PER-000003", "E-000003", "Ana", "Alvarez", "Ana Alvarez", "ANA", PersonCategory.SUPERVISOR,
+                PersonEmployer.OWN, null, null, true, 2L);
+        stubPeople(List.of(other, hers));
+        stubUserDetail(ana());
+
+        loginAs("usuarios.lector", "ROLE_USERS_READ", "ROLE_RESOURCES_READ");
+        UI.getCurrent().navigate(USERS_ROUTE + "/" + ANA_ID);
+        RouterLink link = LocatorJ._get(RouterLink.class, spec -> spec.withId(UserDetailView.PERSON_RECORD_LINK_ID));
+        assertEquals("PER-000003 · Ana Alvarez", link.getText());
+        assertEquals(ResourcesRoutes.PEOPLE + "/" + PERSON1, link.getHref());
+        verify(personClient).search(eq(new PersonFilter("ana", Set.of(), null, null)), eq(0), anyInt(), anyList());
+
+        // Sin ficha con ese usuario exacto, o si mto-resources falla, no hay enlace y no se avisa.
+        stubPeople(List.of(other));
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(USERS_ROUTE + "/" + ANA_ID);
+        assertTrue(LocatorJ._find(RouterLink.class, spec -> spec.withId(UserDetailView.PERSON_RECORD_LINK_ID)).isEmpty());
+        doThrow(maintenanceError(503, null, null)).when(personClient).search(any(PersonFilter.class), anyInt(), anyInt(), anyList());
+        int notifications = NotificationsKt.getNotifications().size();
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(USERS_ROUTE + "/" + ANA_ID);
+        LocatorJ._get(H2.class, spec -> spec.withText("ana"));
+        assertEquals(notifications, NotificationsKt.getNotifications().size());
+
+        clearInvocations(personClient);
+        loginAs("usuarios.lector", "ROLE_USERS_READ");
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(USERS_ROUTE + "/" + ANA_ID);
+        assertTrue(LocatorJ._find(RouterLink.class, spec -> spec.withId(UserDetailView.PERSON_RECORD_LINK_ID)).isEmpty());
+        verify(personClient, never()).search(any(PersonFilter.class), anyInt(), anyInt(), anyList());
+    }
+
+    private static OrganizationUnitDto teamWithVehicles() {
+        OrganizationUnitDto base = team(2, true);
+        return new OrganizationUnitDto(base.id(), base.code(), base.name(), base.kind(), base.discipline(), base.parent(), base.head(),
+                base.executionPackageIds(), new VehicleSummaryDto(VEHICLE1, "DR-01", "Dresina 1", null, null), base.members(), base.linemen(),
+                base.complete(), base.supervisor(), base.chiefSupervisor(), base.active(), base.version(),
+                List.of(new TeamVehicleDto(VEHICLE2, "BV-02", "Bivial 2", false), new TeamVehicleDto(VEHICLE1, "DR-01", "Dresina 1", true)));
+    }
+
+    /**
+     * Un equipo trabaja con sus vehiculos, uno el principal: la ficha los lista con el enlace a cada uno, y el
+     * editor los cambia como conjunto (solo viajan si cambiaron), nunca los deja vacios ni manda el principal a
+     * null. Que un vehiculo ya sea de otro equipo lo dice el servicio (409 UNI-001), con el dialogo abierto.
+     */
+    @Test
+    void aTeamListsItsVehiclesAndChangesThemAsASetWithoutEverEmptyingThem() {
+        loginAs("recursos.gestor", RESOURCES_MANAGER);
+        stubOrganization(true);
+        OrganizationUnitDto team = teamWithVehicles();
+        when(organizationClient.findById(TEAM_UNIT)).thenReturn(team);
+        when(organizationClient.members(TEAM_UNIT, false)).thenReturn(linemen(2));
+        when(organizationClient.update(any(), any())).thenReturn(team);
+        stubVehicles(List.of(vehicle(VEHICLE1, "DR-01", RAIL_MODEL, null, true), vehicle(VEHICLE2, "BV-02", RAIL_MODEL, null, true)));
+
+        UI.getCurrent().navigate(UnitDetailView.class, UnitDetailView.parametersOf(TEAM_UNIT));
+        Div line = LocatorJ._get(Div.class, spec -> spec.withId(UnitDetailView.VEHICLES_ID));
+        assertEquals(List.of("unit-vehicle-" + VEHICLE2, "unit-vehicle-" + VEHICLE1),
+                LocatorJ._find(line, RouterLink.class).stream().map(link -> link.getId().orElse("")).toList(), "en el orden del servicio");
+        assertEquals(ResourcesRoutes.FLEET + "/" + VEHICLE2, LocatorJ._get(line, RouterLink.class, spec -> spec.withId("unit-vehicle-" + VEHICLE2)).getHref());
+        assertEquals("Principal", LocatorJ._get(line, Span.class, spec -> spec.withId("unit-vehicle-main-" + VEHICLE1)).getText());
+        assertTrue(LocatorJ._find(line, Span.class, spec -> spec.withId("unit-vehicle-main-" + VEHICLE2)).isEmpty());
+
+        // Sin tocar los vehiculos no viajan: solo lo cambiado.
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("unit-edit")));
+        @SuppressWarnings("unchecked")
+        MultiSelectComboBox<VehicleSummaryDto> vehicles = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId(UnitEditorDialog.VEHICLES_ID));
+        assertEquals(Set.of(VEHICLE1, VEHICLE2), vehicles.getValue().stream().map(VehicleSummaryDto::id).collect(Collectors.toSet()));
+        ComboBox<VehicleSummaryDto> main = comboWithId(UnitEditorDialog.DEFAULT_VEHICLE_ID);
+        assertEquals(VEHICLE1, main.getValue().id());
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("unit-name")), "Equipo A1");
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(UnitEditorDialog.SAVE_ID)));
+        verify(organizationClient).update(TEAM_UNIT, new MergePatch<>(new OrganizationUnitUpdateRequest("Equipo A1", null, null, null, null, null,
+                null, null, null), Set.of(), 7L));
+
+        // Vaciarlos no se manda: un equipo trabaja con al menos uno.
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("unit-edit")));
+        @SuppressWarnings("unchecked")
+        MultiSelectComboBox<VehicleSummaryDto> again = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId(UnitEditorDialog.VEHICLES_ID));
+        LocatorJ._setValue(again, Set.of());
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(UnitEditorDialog.SAVE_ID)));
+        assertTrue(again.isInvalid());
+        verify(organizationClient, times(1)).update(any(), any());
+
+        // Quitar el principal: viaja el conjunto que queda y el nuevo principal, nunca un null.
+        when(organizationClient.update(any(), any())).thenThrow(maintenanceError(409, "UNI-001", "Vehicle BV-02 already works with team B"));
+        LocatorJ._setValue(again, Set.of(new VehicleSummaryDto(VEHICLE2, "BV-02", "Bivial 2", null, null)));
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId(UnitEditorDialog.SAVE_ID)));
+        MergePatch<OrganizationUnitUpdateRequest> expected = new MergePatch<>(new OrganizationUnitUpdateRequest(null, null, null, null, VEHICLE2, null,
+                null, null, new java.util.TreeSet<>(Set.of(VEHICLE2))), Set.of(), 7L);
+        verify(organizationClient).update(TEAM_UNIT, expected);
+        assertFalse(LocatorJ._find(UnitEditorDialog.class).isEmpty(), "el UNI-001 deja el dialogo abierto");
+        LocatorJ._get(NotificationsKt.getNotifications().getLast(), Span.class,
+                spec -> spec.withText(UiErrors.message(maintenanceError(409, "UNI-001", "Vehicle BV-02 already works with team B"))));
+        assertTrue(UiErrors.message(maintenanceError(409, "UNI-001", "Vehicle BV-02 already works with team B")).contains("Vehicle BV-02 already works with team B"));
+    }
+
+    /** Puestos y perfiles: la quinta seccion, «Sin usuario activo», solo si el servicio la manda; un motivo nuevo se ensena tal cual. */
+    @Test
+    void thePositionDiscrepanciesListThePeopleWithoutAnActiveUserWhenTheServiceSaysThem() {
+        loginAs("recursos.lector", RESOURCES_READER);
+        PositionDiscrepancyReportDto older = discrepancies();
+        when(resourcesReportClient.positionDiscrepancies()).thenReturn(older);
+        UI.getCurrent().navigate(ResourcesRoutes.DISCREPANCIES);
+        assertTrue(LocatorJ._find(H4.class, spec -> spec.withText("Sin usuario activo (0)")).isEmpty(), "un servicio anterior no la manda: no sale");
+        assertTrue(LocatorJ._find(Grid.class, spec -> spec.withId("discrepancies-without-active-user-grid")).isEmpty());
+
+        when(resourcesReportClient.positionDiscrepancies()).thenReturn(new PositionDiscrepancyReportDto(older.generatedAt(), older.peopleChecked(),
+                older.usersWithPosition(), older.wrongProfile(), older.severalProfiles(), older.withoutProfile(), older.withoutRecord(),
+                List.of(new UserDiscrepancyDto(PERSON1, "PER-000003", "Yossi Cohen", "y.cohen", PersonCategory.TEAM_LEADER, null, "USER_NOT_FOUND"),
+                        new UserDiscrepancyDto(PERSON2, "PER-000004", "David Levi", "d.levi", PersonCategory.WORKER, ANA_ID, "USER_DISABLED"),
+                        new UserDiscrepancyDto(PERSON2, "PER-000005", "Noa Paz", "n.paz", PersonCategory.WORKER, null, "USER_LOCKED"))));
+        click("discrepancies-refresh");
+        LocatorJ._get(H4.class, spec -> spec.withText("Sin usuario activo (3)"));
+        Grid<Object> grid = gridWithId("discrepancies-without-active-user-grid");
+        assertEquals(List.of("y.cohen", "Jefe de equipo", "El usuario no existe"), GridKt._getFormattedRow(grid, 0).subList(1, 4));
+        assertEquals(List.of("d.levi", "Operario", "Usuario desactivado"), GridKt._getFormattedRow(grid, 1).subList(1, 4));
+        assertEquals("USER_LOCKED", GridKt._getFormattedRow(grid, 2).get(3));
+        RouterLink yossi = (RouterLink) GridKt._getCellComponent(grid, 0, "person");
+        assertEquals(ResourcesRoutes.PEOPLE + "/" + PERSON1, yossi.getHref());
+
+        when(resourcesReportClient.positionDiscrepancies()).thenReturn(new PositionDiscrepancyReportDto(older.generatedAt(), older.peopleChecked(),
+                older.usersWithPosition(), older.wrongProfile(), older.severalProfiles(), older.withoutProfile(), older.withoutRecord(), List.of()));
+        click("discrepancies-refresh");
+        assertEquals("Nada", spanText("discrepancies-without-active-user-empty"));
+    }
+
+    private static PersonDto personWithUser(UUID id, String code, String name, String username) {
+        return new PersonDto(id, code, null, name, "Cohen", name + " Cohen", username, PersonCategory.TEAM_LEADER, PersonEmployer.OWN, null, null,
+                true, 2L);
+    }
+
+    /**
+     * Una orden nueva solo ofrece los equipos activos de mto-resources (el filtro de la lista, todos), y con
+     * resources-read su persona se elige entre las personas activas que tienen usuario: viaja su nombre de
+     * usuario. Al asignar, el leido se ve aunque no este entre ellas, y el 400 VAL-001 de una persona que no
+     * vale cae en su campo, con el dialogo abierto.
+     */
+    @Test
+    void anOrderOffersOnlyActiveTeamsOfResourcesAndPicksItsPersonAmongThePeopleWithUser() {
+        loginAs("mantenimiento.tecnico", with(MAINTENANCE_TECHNICIAN, "ROLE_RESOURCES_READ"));
+        stubReferencesForMaintenance();
+        stubAssets(List.of(ownSection(ASSET_OWN, "TS-0001", true)));
+        UUID syncedId = UUID.randomUUID();
+        TeamDto local = new TeamDto(TEAM1, "EQ-01", "Brigada norte", null, null, true, Set.of(3L), null);
+        TeamDto synced = new TeamDto(syncedId, "A", "Equipo A", null, null, true, Set.of(3L), true, TEAM_UNIT, null, null, List.of(), null, null);
+        TeamDto retired = new TeamDto(UUID.randomUUID(), "Z", "Equipo Z", null, null, false, Set.of(3L), true, TEAM_UNIT, null, null, List.of(), null, null);
+        when(maintenanceCatalogClient.teams()).thenReturn(List.of(local, synced, retired));
+        stubOrders(List.of());
+        stubPeople(List.of(personWithUser(PERSON1, "PER-000003", "Yossi", "equipo.jefe"), personWithUser(PERSON2, "PER-000004", "Dana", null)));
+        OrderDto created = orderOf(MaintenanceOrderStatus.PLANNED, MaintenanceOrderType.PREVENTIVE);
+        when(orderClient.create(any())).thenReturn(created);
+        when(orderClient.findById(ORDER1)).thenReturn(created);
+        when(orderClient.tasks(ORDER1)).thenReturn(List.of());
+
+        UI.getCurrent().navigate(MaintenanceRoutes.ORDERS);
+        ComboBox<TeamDto> filter = comboWithId("orders-team");
+        assertEquals(3, ComboBoxKt.getSuggestionItems(filter).size(), "el filtro ofrece todos: tambien se buscan las ordenes de antes");
+        click("order-create");
+        ComboBox<TeamSummaryDto> team = comboWithId("order-team");
+        assertEquals(List.of("A"), ComboBoxKt.getSuggestionItems(team).stream().map(TeamSummaryDto::code).toList(),
+                "ni el local ni el retirado: serian el 409 TEA-001");
+        ComboBox<String> person = comboWithId("order-assigned-user");
+        assertEquals(List.of("equipo.jefe"), ComboBoxKt.getSuggestionItems(person), "solo quien tiene usuario");
+        verify(personClient, atLeastOnce()).search(eq(new PersonFilter(null, Set.of(), null, true)), eq(0), anyInt(), anyList());
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("order-title")), "Revision");
+        LocatorJ._setValue(comboWithId("order-type"), MaintenanceOrderType.PREVENTIVE);
+        LocatorJ._setValue(comboWithId("order-priority"), MaintenancePriority.HIGH);
+        LocatorJ._setValue(comboWithId("order-asset"), ownSection(ASSET_OWN, "TS-0001", true).summary());
+        LocatorJ._setValue(team, synced.summary());
+        LocatorJ._setValue(person, "equipo.jefe");
+        click(OrderEditorDialog.SAVE_ID);
+        verify(orderClient).create(argThat(request -> "equipo.jefe".equals(request.assignedUser()) && syncedId.equals(request.teamId())));
+
+        // Asignar: la persona leida se ve aunque ya no este entre las que se ofrecen, y el rechazo cae en su campo.
+        when(orderClient.assign(eq(ORDER1), any())).thenThrow(maintenanceError(400, "VAL-001",
+                "assignedUser: mantenimiento.tecnico is not the user of an active person of mto-resources"));
+        openOrder(created);
+        click("order-assign");
+        ComboBox<String> assigned = comboWithId("order-transition-assigned-user");
+        assertEquals("mantenimiento.tecnico", assigned.getValue());
+        assertEquals("Vacia: el jefe del equipo, si es de Recursos", assigned.getHelperText());
+        int notifications = NotificationsKt.getNotifications().size();
+        click(OrderTransitionDialog.CONFIRM_ID);
+        verify(orderClient).assign(ORDER1, new AssignOrderRequest(TEAM1, "mantenimiento.tecnico", null));
+        assertTrue(assigned.isInvalid());
+        assertEquals("mantenimiento.tecnico is not the user of an active person of mto-resources", assigned.getErrorMessage());
+        assertEquals(notifications, NotificationsKt.getNotifications().size(), "en su campo, sin aviso aparte");
+        assertFalse(LocatorJ._find(OrderTransitionDialog.class).isEmpty(), "el dialogo sigue abierto");
+    }
+
+    /** Sin resources-read la persona de una orden se escribe, como siempre, y el mismo 400 VAL-001 cae en ese campo. */
+    @Test
+    void withoutResourcesReadThePersonOfAnOrderIsTypedAndItsRejectionFallsOnItsField() {
+        loginAs("mantenimiento.tecnico", MAINTENANCE_TECHNICIAN);
+        when(orderClient.tasks(ORDER1)).thenReturn(List.of());
+        when(orderClient.update(eq(ORDER1), any())).thenThrow(maintenanceError(400, "VAL-001",
+                "assignedUser: nadie is not the user of an active person of mto-resources"));
+        openOrder(orderOf(MaintenanceOrderStatus.DRAFT, MaintenanceOrderType.PREVENTIVE));
+
+        click("order-edit");
+        TextField person = LocatorJ._get(TextField.class, spec -> spec.withId("order-assigned-user"));
+        LocatorJ._setValue(person, "nadie");
+        click(OrderEditorDialog.SAVE_ID);
+        assertTrue(person.isInvalid());
+        assertEquals("nadie is not the user of an active person of mto-resources", person.getErrorMessage());
+        assertFalse(LocatorJ._find(OrderEditorDialog.class).isEmpty(), "el dialogo sigue abierto");
+        verify(personClient, never()).search(any(PersonFilter.class), anyInt(), anyInt(), anyList());
+    }
+
+    private static DailyReportDto reportWithVehicles(ReportStatus status, List<ReportVehicleDto> vehicles) {
+        DailyReportDto base = productionReport(status);
+        return new DailyReportDto(base.id(), base.code(), base.reportDate(), base.shift(), base.status(), base.teamId(), base.teamCode(),
+                base.teamName(), base.executionPackageId(), base.notes(), base.incidents(), base.people(), base.personHours(), base.entries(),
+                base.materials(), base.submittedAt(), base.submittedBy(), base.approvedAt(), base.approvedBy(), base.rejectedAt(), base.rejectedBy(),
+                base.rejectionReason(), base.version(), vehicles);
+    }
+
+    private static FleetVehicleDto fleetVehicle(UUID id, String code, String name) {
+        return new FleetVehicleDto(id, code, name, "TOWER", "Dresina", "RAIL_ONLY", true, true, "OPERATIONAL");
+    }
+
+    /**
+     * Los vehiculos de un parte se ven siempre («V-01 · Dresina», o «#V-02» sin nombre) y, en un borrador con
+     * production-write, se cambian enteros entre la flota activa de mto-production: la lista entera, tambien
+     * vacia, 20 como mucho (comprobado antes de llamar); un rechazo deja el dialogo abierto y la ficha pinta
+     * lo que devuelve el servicio.
+     */
+    @Test
+    void theVehiclesOfADraftReportAreReplacedWholeAmongTheActiveFleet() {
+        stubProductionReferences();
+        DailyReportDto report = reportWithVehicles(ReportStatus.DRAFT, List.of(new ReportVehicleDto(VEHICLE1, "DR-01", "Dresina 1"),
+                new ReportVehicleDto(VEHICLE2, "BV-02", null)));
+        when(dailyReportClient.findById(REPORT)).thenReturn(report);
+        List<FleetVehicleDto> fleet = new java.util.ArrayList<>(List.of(fleetVehicle(VEHICLE1, "DR-01", "Dresina 1")));
+        for (int n = 0; n < 21; n++) {
+            fleet.add(fleetVehicle(UUID.nameUUIDFromBytes(("fleet-" + n).getBytes()), "V-" + (10 + n), "Vehiculo " + n));
+        }
+        when(productionCatalogClient.vehicles(true)).thenReturn(fleet);
+
+        loginAs("produccion.lector", PRODUCTION_READER);
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        assertEquals("DR-01 · Dresina 1, #BV-02", spanText(DailyReportDetailView.VEHICLES_ID));
+        assertFalse(buttonIds().contains(DailyReportDetailView.CHANGE_VEHICLES_ID), "quien solo lee no los cambia");
+        verify(productionCatalogClient, never()).vehicles(any());
+
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        click(DailyReportDetailView.CHANGE_VEHICLES_ID);
+        @SuppressWarnings("unchecked")
+        MultiSelectComboBox<FleetVehicleDto> picker = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId(ReportVehiclesDialog.PICKER_ID));
+        assertEquals(Set.of(VEHICLE1, VEHICLE2), picker.getValue().stream().map(FleetVehicleDto::id).collect(Collectors.toSet()),
+                "el que ya no esta en la flota activa se sigue viendo");
+        assertEquals(23, picker.getListDataView().getItemCount(), "la flota activa y el del parte que ya no esta en ella");
+
+        // Mas de 20 no se mandan.
+        LocatorJ._setValue(picker, new java.util.LinkedHashSet<>(fleet.subList(0, 21)));
+        click(ReportVehiclesDialog.SAVE_ID);
+        assertTrue(picker.isInvalid());
+        assertEquals("Un parte lleva 20 vehiculos como mucho.", picker.getErrorMessage());
+        verify(dailyReportClient, never()).replaceVehicles(any(), anyList());
+
+        // Un rechazo del servicio (ya no es borrador), con el dialogo abierto.
+        when(dailyReportClient.replaceVehicles(eq(REPORT), anyList()))
+                .thenThrow(maintenanceError(409, "RPT-001", "Report PR-000042 is not a draft"))
+                .thenReturn(reportWithVehicles(ReportStatus.DRAFT, List.of()));
+        LocatorJ._setValue(picker, Set.of());
+        click(ReportVehiclesDialog.SAVE_ID);
+        assertFalse(LocatorJ._find(ReportVehiclesDialog.class).isEmpty(), "el dialogo sigue abierto");
+        click(ReportVehiclesDialog.SAVE_ID);
+        verify(dailyReportClient, times(2)).replaceVehicles(REPORT, List.of());
+        assertTrue(LocatorJ._find(ReportVehiclesDialog.class).isEmpty());
+        assertEquals("Este parte no tiene vehiculos.", spanText(DailyReportDetailView.VEHICLES_ID), "la ficha pinta lo que devuelve el servicio");
+        verify(productionCatalogClient, times(1)).vehicles(true);
+    }
+
+    /** Ante un servicio anterior (un parte sin {@code vehicles} y sin la ruta de la flota, 404) no hay vehiculos ni se ofrece cambiarlos; lo demas, como siempre. */
+    @Test
+    void anOlderProductionServiceShowsNoVehiclesAndDoesNotOfferToChangeThem() {
+        loginAs("produccion.encargado", PRODUCTION_FOREMAN);
+        stubProductionReferences();
+        when(dailyReportClient.findById(REPORT)).thenReturn(productionReport(ReportStatus.DRAFT));
+        when(productionCatalogClient.vehicles(any())).thenThrow(maintenanceError(404, "HTTP-404", "No static resource"));
+        int notifications = NotificationsKt.getNotifications().size();
+
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "/" + REPORT);
+        assertEquals("Este parte no tiene vehiculos.", spanText(DailyReportDetailView.VEHICLES_ID));
+        assertFalse(buttonIds().contains(DailyReportDetailView.CHANGE_VEHICLES_ID));
+        assertTrue(buttonIds().containsAll(List.of("report-edit", "report-submit", "report-change-people")));
+        assertEquals(notifications, NotificationsKt.getNotifications().size(), "no se avisa: es un servicio anterior");
     }
 }

@@ -4,6 +4,7 @@ import com.alejandro.mtobackoffice.client.dto.MergePatch;
 import com.alejandro.mtobackoffice.client.dto.resources.OrganizationUnitDto;
 import com.alejandro.mtobackoffice.client.dto.resources.OrganizationUnitKind;
 import com.alejandro.mtobackoffice.client.dto.resources.OrganizationUnitUpdateRequest;
+import com.alejandro.mtobackoffice.client.dto.resources.TeamVehicleDto;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.client.error.NotFoundApiException;
 import com.alejandro.mtobackoffice.configuration.security.ResourcesRoles;
@@ -32,6 +33,7 @@ import com.vaadin.flow.router.HasDynamicTitle;
 import com.vaadin.flow.router.QueryParameters;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.router.RouteParameters;
+import com.vaadin.flow.router.RouterLink;
 import com.vaadin.flow.spring.security.AuthenticationContext;
 import jakarta.annotation.security.RolesAllowed;
 
@@ -42,8 +44,8 @@ import java.util.function.Consumer;
 
 /**
  * La ficha de una unidad del organigrama: su cabecera, de quien depende, quien la dirige y sus EP;
- * en un equipo, ademas, sus linemen frente a la regla de 2 a 6, su supervisor y su jefe de
- * supervisores. Modificar y reactivar piden {@code resources-write}; desactivar,
+ * en un equipo, ademas, sus linemen frente a la regla de 2 a 6, su supervisor, su jefe de
+ * supervisores y sus vehiculos, con el principal marcado y cada uno enlazado a su ficha. Modificar y reactivar piden {@code resources-write}; desactivar,
  * {@code resources-delete}. Un equipo vuelve completo: reactivarlo pide sus linemen. La pestana
  * «Linemen» de un equipo y «Unidades» de las demas piden sus datos al abrirse.
  */
@@ -54,6 +56,8 @@ public class UnitDetailView extends VerticalLayout implements BeforeEnterObserve
     public static final String UNIT_ID_PARAMETER = "unitId";
     public static final String MEMBERS_TAB = "Linemen";
     public static final String CHILDREN_TAB = "Unidades";
+    public static final String VEHICLES_ID = "unit-vehicles-line";
+    static final String MAIN_VEHICLE = "Principal";
 
     private final ResourcesClients clients;
     private final ResourcesNames names;
@@ -184,12 +188,36 @@ public class UnitDetailView extends VerticalLayout implements BeforeEnterObserve
             Div team = new Div(String.join(" · ", "Linemen: " + ResourcesFormats.linemen(loaded.kind(), loaded.linemen()),
                     "Completo: " + Screens.yesNo(loaded.complete()),
                     "Supervisor: " + (loaded.supervisor() == null ? "-" : loaded.supervisor().label()),
-                    "Jefe de supervisores: " + (loaded.chiefSupervisor() == null ? "-" : loaded.chiefSupervisor().label()),
-                    "Vehiculo: " + (loaded.defaultVehicle() == null ? "-" : loaded.defaultVehicle().label())));
+                    "Jefe de supervisores: " + (loaded.chiefSupervisor() == null ? "-" : loaded.chiefSupervisor().label())));
             team.setId("unit-team-summary");
-            summary.add(team);
+            summary.add(team, vehicles(loaded));
         }
         paintButtons(loaded);
+    }
+
+    /** Los vehiculos del equipo, cada uno con el enlace a su ficha y el principal marcado; de un servicio anterior, el de por defecto. */
+    private static Div vehicles(OrganizationUnitDto loaded) {
+        Div line = new Div();
+        line.setId(VEHICLES_ID);
+        List<TeamVehicleDto> vehicles = loaded.teamVehicles();
+        line.add(new Span(vehicles.isEmpty() ? "Vehiculos: -" : "Vehiculos: "));
+        for (int index = 0; index < vehicles.size(); index++) {
+            TeamVehicleDto vehicle = vehicles.get(index);
+            if (index > 0) {
+                line.add(new Span(", "));
+            }
+            RouterLink link = new RouterLink(vehicle.label(), VehicleDetailView.class, VehicleDetailView.parametersOf(vehicle.id()));
+            link.setId("unit-vehicle-" + vehicle.id());
+            line.add(link);
+            if (vehicle.isMain()) {
+                Span main = new Span(MAIN_VEHICLE);
+                main.setId("unit-vehicle-main-" + vehicle.id());
+                main.getElement().getThemeList().add("badge");
+                main.getStyle().set("margin-left", "var(--lumo-space-xs)");
+                line.add(main);
+            }
+        }
+        return line;
     }
 
     private void paintButtons(OrganizationUnitDto loaded) {

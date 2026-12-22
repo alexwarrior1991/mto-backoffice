@@ -43,4 +43,9 @@ public record ShiftDto(UUID id, String code, LocalDate shiftDate, TeamSummaryDto
                 netWorkMinutes, blockingDisconnectors, earthingPoints, parkingPlace, executionPackageId, trackIds, startKp, endKp, personnel,
                 measurementEquipment, status, observations, audit, version, null, null, List.of(), List.of(), List.of());
     }
+
+    /** Tiene la dotacion con la que el servicio deja iniciarlo: su jefe y al menos 2 linemen (mas de 6 no caben; si no, 409 {@code SHF-001}). */
+    public boolean hasCrewToStart() {
+        return teamLeader != null && linemen.size() >= 2;
+    }
 }
