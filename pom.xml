@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.1</version>
+        <version>4.2.1</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.alejandro</groupId>
@@ -16,13 +16,14 @@
 
     <properties>
         <java.version>25</java.version>
-        <!-- Vaadin 25.2 se construye contra Spring Boot 4.1; 25.1 apuntaba a 4.0. La linea de Boot va
-             con la de Vaadin, no con la de mto-configuration (4.0.1): son procesos distintos que solo
-             se hablan por HTTP. -->
-        <vaadin.version>25.2.8</vaadin.version>
+        <!-- La linea de Vaadin va con la de Boot: 25.4 se construye contra Spring Boot 4.2 (25.2 y 25.3
+             contra 4.1, 25.1 contra 4.0). No es solo estetica: el BOM de Vaadin fija la version de JUnit
+             de su linea de Boot, y con Vaadin 25.2 sobre Boot 4.2 quedaban mezcladas JUnit 6.0 y 6.1 y
+             los tests no arrancaban. -->
+        <vaadin.version>25.4.1</vaadin.version>
         <!-- Pruebas de vistas en la JVM sin navegador. Apache 2.0; exige Vaadin 25+. TestBench (el
              equivalente de Vaadin) es de pago y no entra. -->
-        <karibu-testing.version>2.7.3</karibu-testing.version>
+        <karibu-testing.version>2.8.0</karibu-testing.version>
     </properties>
 
     <dependencies>

@@ -1,7 +1,7 @@
 # mto-backoffice
 
 Backoffice web del dominio `MTO` (gestión de infraestructura ferroviaria de catenaria). Es la
-primera línea de frontend del dominio: una aplicación **Spring Boot 4.1 / Java 25 + Vaadin Flow 25**
+primera línea de frontend del dominio: una aplicación **Spring Boot 4.2 / Java 25 + Vaadin Flow 25**
 para el trabajo de gestión (catálogos, maestros de infraestructura, importaciones, usuarios, almacén
 y mantenimiento), pensada para un equipo con perfil Java y solo con licencias libres (Vaadin core,
 Apache 2.0).

@@ -11244,9 +11244,33 @@ class ViewLayerTest {
     }
 
     /**
-     * El arbol entero y desplegado, con el jefe o «Vacante», los linemen de un equipo frente a la regla
-     * y los EP con su nombre; quien solo lee abre las fichas y nada mas; las inactivas se piden aparte.
+     * El nodo de una fila del arbol, sin pasar por la lectura de Karibu de la fila entera: Karibu 2.8.0
+     * busca, para leer la columna jerarquica, una clase interna de Flow que Vaadin 25.4 tiene en otro
+     * paquete, y falla. Las otras columnas y las tablas que no son un arbol se leen como siempre.
      */
+    private static OrganizationTreeNodeDto treeNode(TreeGrid<OrganizationTreeNodeDto> tree, int index) {
+        return GridKt._fetch(tree, index, 1).getFirst();
+    }
+
+    /** Una fila del arbol como texto: la columna jerarquica pinta el {@code label()} del nodo. */
+    private static List<String> treeRow(TreeGrid<OrganizationTreeNodeDto> tree, int index) {
+        OrganizationTreeNodeDto node = treeNode(tree, index);
+        List<String> row = new ArrayList<>();
+        row.add(node.label());
+        tree.getColumns().stream().skip(1)
+                .filter(column -> !OrganizationView.ACTIONS_COLUMN.equals(column.getKey()))
+                .forEach(column -> row.add(GridKt._getFormatted(column, node)));
+        return row;
+    }
+
+    /** Las acciones de una fila del arbol, tal como las crea su columna. */
+    @SuppressWarnings("unchecked")
+    private static Component treeActions(TreeGrid<OrganizationTreeNodeDto> tree, int index) {
+        com.vaadin.flow.data.renderer.ComponentRenderer<Component, OrganizationTreeNodeDto> renderer = (com.vaadin.flow.data.renderer.ComponentRenderer<Component, OrganizationTreeNodeDto>)
+                tree.getColumnByKey(OrganizationView.ACTIONS_COLUMN).getRenderer();
+        return renderer.createComponent(treeNode(tree, index));
+    }
+
     @Test
     void theOrganizationIsAnExpandedTreeWithItsHeadsLinemenAndPackagesAndARowOpensItsUnit() {
         loginAs("recursos.lector", RESOURCES_READER);
@@ -11262,20 +11286,20 @@ class ViewLayerTest {
         TreeGrid<OrganizationTreeNodeDto> tree = LocatorJ._get(TreeGrid.class, spec -> spec.withId("organization-tree"));
         assertEquals(4, GridKt._size(tree), "el arbol llega desplegado");
         assertEquals(List.of("A · Equipo A", "Equipo", "Mantenimiento", "PER-000003 · Yossi Cohen", "4 de 2 a 6", "EP 4, EP 5", "Activa"),
-                GridKt._getFormattedRow(tree, 3).subList(0, 7));
-        assertEquals("Vacante", GridKt._getFormattedRow(tree, 1).get(3));
-        assertEquals("", GridKt._getFormattedRow(tree, 1).get(4), "solo un equipo cuenta linemen");
+                treeRow(tree, 3).subList(0, 7));
+        assertEquals("Vacante", treeRow(tree, 1).get(3));
+        assertEquals("", treeRow(tree, 1).get(4), "solo un equipo cuenta linemen");
         LocatorJ._get(Span.class, spec -> spec.withText("4 unidades"));
         verify(organizationClient).tree(false);
 
         assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("unit-create")).isEmpty(), "sin resources-write no hay alta");
-        assertEquals(List.of("unit-open-" + SUPERVISION_UNIT), LocatorJ._find(GridKt._getCellComponent(tree, 2, OrganizationView.ACTIONS_COLUMN),
+        assertEquals(List.of("unit-open-" + SUPERVISION_UNIT), LocatorJ._find(treeActions(tree, 2),
                 Button.class).stream().map(button -> button.getId().orElse("")).toList());
 
         LocatorJ._setValue(LocatorJ._get(Checkbox.class, spec -> spec.withId("organization-include-inactive")), true);
         verify(organizationClient).tree(true);
 
-        LocatorJ._click(LocatorJ._get(GridKt._getCellComponent(tree, 3, OrganizationView.ACTIONS_COLUMN), Button.class,
+        LocatorJ._click(LocatorJ._get(treeActions(tree, 3), Button.class,
                 spec -> spec.withId("unit-open-" + TEAM_UNIT)));
         LocatorJ._get(UnitDetailView.class);
         LocatorJ._get(H2.class, spec -> spec.withText("A · Equipo A"));
@@ -11324,9 +11348,9 @@ class ViewLayerTest {
         UI.getCurrent().navigate(ResourcesRoutes.ORGANIZATION);
         @SuppressWarnings("unchecked")
         TreeGrid<OrganizationTreeNodeDto> tree = LocatorJ._get(TreeGrid.class, spec -> spec.withId("organization-tree"));
-        assertTrue(LocatorJ._find(GridKt._getCellComponent(tree, 3, OrganizationView.ACTIONS_COLUMN), Button.class,
+        assertTrue(LocatorJ._find(treeActions(tree, 3), Button.class,
                 spec -> spec.withId("unit-create-under-" + TEAM_UNIT)).isEmpty(), "de un equipo no cuelga nada");
-        LocatorJ._click(LocatorJ._get(GridKt._getCellComponent(tree, 2, OrganizationView.ACTIONS_COLUMN), Button.class,
+        LocatorJ._click(LocatorJ._get(treeActions(tree, 2), Button.class,
                 spec -> spec.withId("unit-create-under-" + SUPERVISION_UNIT)));
 
         LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("unit-code")), "B");

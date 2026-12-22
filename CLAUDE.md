@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Proyecto
 
 `mto-backoffice`: backoffice web del dominio `MTO` (infraestructura ferroviaria de catenaria).
-Aplicación **Spring Boot 4.1 / Java 25 + Vaadin Flow 25** que consume las APIs del dominio a través
+Aplicación **Spring Boot 4.2 / Java 25 + Vaadin Flow 25** que consume las APIs del dominio a través
 de `mto-gateway` con el token de la persona, servidor a servidor. Es un **cliente**: sin base de
 datos, sin broker, sin lógica de negocio. Lo que una pantalla necesita y la API no da bien se
 arregla en el servicio (`mto-configuration`, `mto-users`, `mto-stock`, `mto-maintenance`, `mto-notification`,
@@ -1399,6 +1399,12 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   mapa) nombran la misma letra con `ui/support/Brand.FONT_FAMILY`. Los valores son los de `src/ui/brand.js` y
   `src/styles/app.css` de mto-frontend y los del login de Keycloak, el tema `mto` de `mto-platform`
   (`keycloak/themes/mto/login/resources/css/mto.css`): un cambio aquí se lleva a los dos.
+- **La línea de Vaadin va con la de Spring Boot** (25.4 con Boot 4.2): el BOM de Vaadin fija la versión de JUnit
+  de su línea de Boot, y con otra los tests no arrancan. Karibu-Testing va con la de Vaadin (2.8.0 con 25.4); su
+  lectura de la columna jerárquica de un `TreeGrid` falla con Vaadin 25.4 (busca una clase interna de Flow en
+  otro paquete), así que el árbol del organigrama se lee en `ViewLayerTest` con `treeNode`, `treeRow` y
+  `treeActions`, sin `_getFormattedRow` ni `_getCellComponent`. Un método propio de una vista no se llama como
+  uno de `Component` (`whenAttached` lo trae Vaadin 25.4).
 - **Nada de componentes de pago.** `vaadin-spring-boot-starter` trae solo `vaadin-core-internal`.
 
 ### Tests
@@ -1464,7 +1470,7 @@ manejador que guarda el cliente y avisa; y los plazos de Keycloak: un Keycloak m
 «no se ha podido contactar» dentro del plazo y no una sesión caducada, el refresh con plazo sigue hablando
 OAuth2 (`invalid_grant` sí es volver a entrar, un 5xx no), el canje del código y el JWK Set del ID token y
 del access token cortados en su plazo, la fábrica del ID token que sigue verificando firma, claims y
-audiencia, y un plazo a cero que impide arrancar), `ViewLayerTest` (Karibu-Testing 2.7.3 sobre el contexto de Spring: el catálogo
+audiencia, y un plazo a cero que impide arrancar), `ViewLayerTest` (Karibu-Testing 2.8.0 sobre el contexto de Spring: el catálogo
 de la ruta y su filtro local, menú por roles, controles de escritura ocultos sin permiso, alta por
 diálogo, errores del servicio campo a campo, el gateway inalcanzable dicho por la pantalla y callado
 por la campana, el 504 del gateway dicho como «no se sabe si se hizo» y no como el 503, la llamada que salió y se quedó sin respuesta en su plazo dicha igual que ese 504 y no como el gateway caído, la modificación con la versión leída y la siguiente
