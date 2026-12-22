@@ -343,7 +343,7 @@ public class JobsView extends VerticalLayout {
         start.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         start.setEnabled(false);
         Upload upload = new Upload(UploadHandler.inMemory((metadata, data) ->
-                whenAttached(ui -> ui.access(() -> {
+                ifAttached(ui -> ui.access(() -> {
                     keep.accept(new UploadedFile(metadata.fileName(), metadata.contentType(), data));
                     start.setEnabled(true);
                 }))));
@@ -643,7 +643,7 @@ public class JobsView extends VerticalLayout {
         notification.addThemeVariants(ok ? NotificationVariant.LUMO_SUCCESS : NotificationVariant.LUMO_ERROR);
     }
 
-    private void whenAttached(Consumer<UI> action) {
+    private void ifAttached(Consumer<UI> action) {
         getUI().ifPresent(action);
     }
 
