@@ -138,6 +138,14 @@ export function createGeoMap(container, options = {}) {
             .setLatLng([pole.lat, pole.lng])
             .setContent(popupContent(pole, texts, callbacks, () => map.closePopup(popup)))
         popup.openOn(map)
+        state.popup = popup
+        state.openPoleId = pole.id
+        popup.on('remove', () => {
+            if (state.popup === popup) {
+                state.popup = null
+                state.openPoleId = null
+            }
+        })
         const close = popup.getElement()?.querySelector('.leaflet-popup-close-button')
         if (close) {
             close.setAttribute('aria-label', texts.close)
@@ -243,6 +251,10 @@ export function createGeoMap(container, options = {}) {
             if (state.destroyed) {
                 return
             }
+            // El popup abierto sobrevive a un repintado sin encuadre (un mapa de producción que llega mientras
+            // se lee el de un poste): se vuelve a abrir, con sus datos de ahora y el foco donde estaba.
+            const reopen = fitAll ? null : state.openPoleId ?? null
+            const focused = reopen != null && Boolean(state.popup?.getElement()?.contains(document.activeElement))
             state.model = model ?? null
             state.tracks = new Map()
             state.poles = new Map()
@@ -294,6 +306,9 @@ export function createGeoMap(container, options = {}) {
                 fit(model?.bounds ?? null)
             }
             syncZoom()
+            if (reopen != null && state.poles.has(reopen)) {
+                openPopup(state.poles.get(reopen), focused)
+            }
         },
 
         /** Quita o pone los accesos a vía. */

@@ -305,14 +305,16 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   servidor con una sola petición por página; `RowActions`, cómo se abre una fila: doble clic o su
   botón; `Numbers`, las comprobaciones de un número antes de llamar, con y sin `Binder`; `DateTimeFields`,
   el campo de fecha y hora con lo que dice cuando le falta el día o la hora; `LimitedExecutor`, un executor que
-  corre como mucho N tareas a la vez sobre otro: los mapas de producción del mapa cartográfico, de cuatro en cuatro).
+  corre como mucho N tareas a la vez sobre otro: los mapas de producción del mapa cartográfico, de cuatro en cuatro; una
+  tarea que el otro executor rechaza devuelve su turno y no se pierde: el rechazo le llega a quien llamó o, al pasar el
+  turno, lo que espera sigue en la cola).
 - `configuration/vaadin` — `BackofficeSystemMessages`, los mensajes de sistema de Vaadin en
   castellano y con el aviso de sesión caducada apagado (recarga → login → SSO); `UnexpectedErrorHandler`,
   el manejador de errores de cada sesión, que dice en la pantalla lo que nadie trató; `FrontendProperties`
   (`app.frontend.url`, la SPA: `linkTo(ruta)` da el enlace de «Abrir en mto-frontend», o nada si no
   es una dirección `http(s)`) y `FrontendConfiguration`, que la registra con `MapProperties` (`app.map.tiles-url` y
   `app.map.tiles-attribution`, las teselas de fondo del mapa cartográfico: `tiles()` las da solo si son una
-  plantilla `http(s)` de un solo host con `{z}`, `{x}` e `{y}`). El tema no vive
+  plantilla `http(s)` de un solo host con solo `{z}`, `{x}` e `{y}`, sin usuario en la URL). El tema no vive
   aquí sino en `MtoBackofficeApplication`, el `AppShellConfigurator`: `@StyleSheet(Lumo.STYLESHEET)`
   y `@StyleSheet(Lumo.UTILITY_STYLESHEET)`. En Vaadin 25 un shell sin ellos deja la aplicación con
   la letra y los colores del navegador, y las clases de `LumoUtility` sin efecto. Detrás va
@@ -1045,7 +1047,10 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
     del mapa de producción (el trazo de `ProductionMapDrawing.DONE`, `IN_PROGRESS` y `PENDING`). Mientras llega, la fila
     dice «Cargando…»; lo que no casa, y la vía cuyo mapa falla, «Sin datos de obra», en gris a trazos y el poste hueco,
     **sin aviso** (el fallo se apunta en el log); la que falló se vuelve a pedir la siguiente vez, la que llegó no.
-    Lo que llega de una lectura anterior, o con la pantalla ya cerrada, no se pinta.
+    Lo que llega de una lectura anterior, o con la pantalla ya cerrada, no se pinta. El avance de una vía que llega
+    solo cambia su fila (`updateRow`): las demás, sus botones y el foco que tengan siguen como estaban; la lista se
+    rehace entera solo al leer el mapa o al cambiar de color. Una vía cuyo mapa no se pudo ni pedir (el executor
+    rechaza la tarea) también queda «Sin datos de obra».
   - La lista de vías (`geo-map-track-list`) hace con el teclado lo que el ratón hace en el mapa: cada fila
     (`geo-map-fit-<id>`, un botón) encuadra su vía y, enfocada o con el ratón encima, la resalta; con
     `production-read` lleva además el enlace a su mapa de producción (`geo-map-production-<id>`); «Buscar un poste»
@@ -1058,7 +1063,10 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
     (`mto-geo-map.js`): en Vaadin los filtros terminan de pintarse después que el mapa.
   - **Las teselas de fondo son del entorno, y opcionales** (`MTO_MAP_TILES_URL` y `MTO_MAP_TILES_ATTRIBUTION`, las
     variables de mto-frontend; `MapProperties`): una URL XYZ `http(s)` de un solo host (con `{z}`, `{x}` e `{y}`, sin
-    `{s}`). Sin ella, o con una que no vale, el mapa se dibuja sobre un fondo liso y el navegador no pide nada fuera
+    `{s}`). La regla es la de mto-frontend (`isTilesUrl` y la comprobación de su nginx): solo `{z}`, `{x}` e `{y}`, los
+    tres y en la ruta (otro hueco, como `{apikey}`, hace fallar a Leaflet), sin usuario en la URL, un host de letras,
+    cifras, `.`, `-` y `_` (un servicio de compose, `tile_server`) con su puerto si lo lleva, y sin espacios, comillas,
+    barras invertidas ni caracteres de control. Sin ella, o con una que no vale, el mapa se dibuja sobre un fondo liso y el navegador no pide nada fuera
     de esta aplicación. Esta aplicación no manda cabecera CSP: si algún día la manda, su `img-src` admite el origen de
     esa URL y nada más.
 - **Un trabajo se lanza y se sigue; no se espera.** Lanzar responde 202 con el trabajo, o 429 con

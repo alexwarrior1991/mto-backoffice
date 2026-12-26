@@ -236,6 +236,7 @@ import com.alejandro.mtobackoffice.ui.support.DateTimeFields;
 import com.alejandro.mtobackoffice.ui.support.RevisionsDialog;
 import com.alejandro.mtobackoffice.ui.support.RowActions;
 import com.alejandro.mtobackoffice.ui.maintenance.CheckItemsDialog;
+import com.alejandro.mtobackoffice.ui.support.LimitedExecutor;
 import com.alejandro.mtobackoffice.ui.support.Numbers;
 import com.alejandro.mtobackoffice.ui.users.TakeOut;
 import com.github.mvysny.kaributesting.v10.RouterLinkKt;
@@ -560,6 +561,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.mock.env.MockEnvironment;
@@ -3960,7 +3962,7 @@ class ViewLayerTest {
         loginAs("config.lector", "ROLE_CONFIG_READ");
         stubProductionReferences();
         TracksMapDto nothingLocated = new TracksMapDto(2, 0, List.of(geoMapResponse().tracks().get(1)), List.of());
-        when(trackClient.map(any(), any())).thenReturn(nothingLocated, new TracksMapDto(null, null, null, null))
+        when(trackClient.map(any(), any())).thenReturn(nothingLocated, new TracksMapDto(null, null, null, null), null)
                 .thenThrow(configurationConflict("BUS-001", "No disponible")).thenReturn(geoMapResponse());
 
         UI.getCurrent().navigate(GeoMapView.ROUTE);
@@ -3978,6 +3980,13 @@ class ViewLayerTest {
         LocatorJ._click(refresh);
         assertEquals("0 vias · 0 de 0 postes situados", LocatorJ._get(Span.class, spec -> spec.withId("geo-map-summary")).getText());
         assertEquals(GeoMapView.NO_TRACKS, LocatorJ._get(Span.class, spec -> spec.withId("geo-map-no-tracks")).getText());
+
+        // Un 200 sin cuerpo es lo mismo: un mapa sin vias, no un fallo.
+        NotificationsKt.clearNotifications();
+        LocatorJ._click(refresh);
+        assertEquals("0 vias · 0 de 0 postes situados", LocatorJ._get(Span.class, spec -> spec.withId("geo-map-summary")).getText());
+        assertEquals(GeoMapView.NO_TRACKS, LocatorJ._get(Span.class, spec -> spec.withId("geo-map-no-tracks")).getText());
+        assertTrue(NotificationsKt.getNotifications().isEmpty());
 
         NotificationsKt.clearNotifications();
         LocatorJ._click(refresh);
@@ -4080,9 +4089,17 @@ class ViewLayerTest {
         assertEquals("Cargando…", geoMapRow(8).get("note"));
         assertEquals("#ced4da", geoMapSwatch(8));
         assertEquals("40 %", geoMapRow(7).get("progress"), "la que ya llego no espera a nadie");
+        // El avance de una via que llega solo toca su fila: los botones de la lista (y el foco que tengan) siguen siendo los mismos.
+        NativeButton firstRow = LocatorJ._get(NativeButton.class, spec -> spec.withId("geo-map-fit-7"));
+        NativeButton secondRow = LocatorJ._get(NativeButton.class, spec -> spec.withId("geo-map-fit-8"));
+        RouterLink secondLink = LocatorJ._get(RouterLink.class, spec -> spec.withId("geo-map-production-8"));
         answer.countDown();
         awaitGeoMapProgress(view, 2);
         assertEquals("Sin datos de obra", geoMapRow(8).get("note"));
+        assertEquals(Map.of("name", "VIA 2", "package", "EP 5", "count", "1 de 1.200 postes", "note", "Sin datos de obra"), geoMapRow(8));
+        assertSame(firstRow, LocatorJ._get(NativeButton.class, spec -> spec.withId("geo-map-fit-7")));
+        assertSame(secondRow, LocatorJ._get(NativeButton.class, spec -> spec.withId("geo-map-fit-8")));
+        assertSame(secondLink, LocatorJ._get(RouterLink.class, spec -> spec.withId("geo-map-production-8")));
         verify(progressClient, times(1)).map(7L);
         verify(progressClient, times(2)).map(8L);
         verify(trackClient, times(1)).map(any(), any());
@@ -4205,6 +4222,61 @@ class ViewLayerTest {
     }
 
     /**
+     * El turno de {@code LimitedExecutor} ante un executor que rechaza: en el hilo de quien llama, el rechazo le llega
+     * y su tarea no se queda en la cola; al pasar el turno desde una tarea que termina, no tapa a esa tarea, lo que
+     * espera sigue en la cola en su orden y corre cuando llega otro {@code execute}; y la cuenta de turnos no se pierde.
+     */
+    @Test
+    void theLimitedExecutorNeitherLosesARejectedTaskNorItsTurns() {
+        List<Runnable> submitted = new ArrayList<>();
+        AtomicBoolean rejecting = new AtomicBoolean();
+        java.util.concurrent.Executor delegate = task -> {
+            if (rejecting.get()) {
+                throw new java.util.concurrent.RejectedExecutionException("cerrado");
+            }
+            submitted.add(task);
+        };
+        List<String> ran = new ArrayList<>();
+
+        // En el hilo de quien llama: el rechazo le llega, y esa tarea no corre despues.
+        LimitedExecutor single = new LimitedExecutor(delegate, 1);
+        rejecting.set(true);
+        assertThrows(java.util.concurrent.RejectedExecutionException.class, () -> single.execute(() -> ran.add("rechazada")));
+        rejecting.set(false);
+        single.execute(() -> ran.add("a"));
+        assertEquals(1, submitted.size(), "el turno de la rechazada se devolvio");
+        single.execute(() -> ran.add("b"));
+        single.execute(() -> ran.add("c"));
+        assertEquals(1, submitted.size(), "de una en una");
+
+        // Al pasar el turno: «a» termina sin fallo aunque «b» se rechace, y «b» y «c» siguen esperando.
+        rejecting.set(true);
+        submitted.remove(0).run();
+        assertEquals(List.of("a"), ran);
+        assertTrue(submitted.isEmpty());
+        // Otro rechazo mas en el hilo de quien llama: solo su tarea sale de la cola.
+        assertThrows(java.util.concurrent.RejectedExecutionException.class, () -> single.execute(() -> ran.add("rechazada")));
+        rejecting.set(false);
+        single.execute(() -> ran.add("d"));
+        assertEquals(1, submitted.size(), "sigue habiendo un turno, y uno solo");
+        while (!submitted.isEmpty()) {
+            submitted.remove(0).run();
+        }
+        assertEquals(List.of("a", "b", "c", "d"), ran, "en su orden, y ninguna dos veces");
+
+        // Con dos turnos, la que falla devuelve el suyo y su fallo sale por su hilo.
+        LimitedExecutor pair = new LimitedExecutor(delegate, 2);
+        pair.execute(() -> {
+            throw new IllegalStateException("falla");
+        });
+        pair.execute(() -> ran.add("e"));
+        pair.execute(() -> ran.add("f"));
+        assertEquals(2, submitted.size());
+        assertThrows(IllegalStateException.class, submitted.remove(0)::run);
+        assertEquals(2, submitted.size(), "el turno de la que fallo paso a la siguiente");
+    }
+
+    /**
      * Lo que el servidor sabe del mapa sin el navegador: los colores de «Por via» son los del nucleo copiado de
      * mto-frontend (la muestra de cada fila es la linea de su via), el fondo solo es una plantilla http(s) con sus tres
      * marcas, y las rutas de Infraestructura son las de la SPA.
@@ -4224,8 +4296,23 @@ class ViewLayerTest {
         MapProperties osm = new MapProperties(" https://tile.openstreetmap.org/{z}/{x}/{y}.png ", " © OpenStreetMap ");
         assertEquals(Optional.of("https://tile.openstreetmap.org/{z}/{x}/{y}.png"), osm.tiles());
         assertEquals(Optional.of("© OpenStreetMap"), osm.attribution());
+        // Un host con guion bajo (un servicio de compose), su puerto y los huecos en la query valen, como en mto-frontend.
+        for (String url : List.of("http://tile_server:8080/{z}/{x}/{y}.png", "HTTPS://tiles.example/wmts?z={z}&x={x}&y={y}")) {
+            assertEquals(Optional.of(url), new MapProperties(url, "©").tiles(), url);
+        }
         for (String url : Arrays.asList(null, " ", "javascript:alert(1)//{z}/{x}/{y}", "ftp://tiles.example/{z}/{x}/{y}.png",
-                "https://tiles.example/{z}/{x}.png", "https://{s}.tiles.example/{z}/{x}/{y}.png", "tiles.example/{z}/{x}/{y}.png")) {
+                "https://tiles.example/{z}/{x}.png", "https://{s}.tiles.example/{z}/{x}/{y}.png", "tiles.example/{z}/{x}/{y}.png",
+                // Ningun otro hueco, ni una llave suelta: Leaflet falla con uno que no sabe rellenar.
+                "https://tiles.example/{z}/{x}/{y}.png?key={apikey}", "https://tiles.example/{s}/{z}/{x}/{y}.png",
+                "https://tiles.example/{z}/{x}/{y}}.png", "https://tiles.example/{z}/{x}/{y}/{z.png",
+                // Los huecos, en la ruta: nunca en el host ni en el puerto.
+                "https://{z}.tiles.example/{x}/{y}.png", "https://tiles.example:{z}/{x}/{y}.png", "https://{z}{x}{y}",
+                // Sin usuario, y con un host de verdad.
+                "https://user:secret@tiles.example/{z}/{x}/{y}.png", "https://user@tiles.example/{z}/{x}/{y}.png",
+                "https:///{z}/{x}/{y}.png", "https://tiles.example:port/{z}/{x}/{y}.png", "https://tiles.example?{z}{x}{y}",
+                // Ni espacios, ni comillas, ni barras invertidas, ni caracteres de control.
+                "https://tiles.example/{z}/{x}/{y}.png?a b", "https://tiles.example/{z}/{x}/{y}.png\"", "https://tiles.example/{z}/{x}/{y}'.png",
+                "https://tiles.example\\{z}/{x}/{y}.png", "https://tiles.example/{z}/{x}/{y}.png\nX: y", "https://tiles.example/{z}/{x}/{y}\u0000.png")) {
             assertEquals(Optional.empty(), new MapProperties(url, "©").tiles(), String.valueOf(url));
             assertEquals(Optional.empty(), new MapProperties(url, "©").attribution(), "sin fondo no hay a quien atribuirlo");
         }

@@ -63,6 +63,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.stream.Collectors;
 
 /**
@@ -150,6 +151,8 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
     private GeoMap map;
     /** Por id de via, su mapa de produccion: pidiendose, leido o fallido. */
     private final Map<Long, GeoMap.Progress> progress = new LinkedHashMap<>();
+    /** Por id de via, lo que cambia de su fila con el avance: se actualiza en su sitio, sin rehacer la lista. */
+    private final Map<Long, RowParts> rowParts = new LinkedHashMap<>();
     /** Cambia con cada lectura del mapa y al salir: lo que llega de una anterior no se pinta. */
     private volatile int generation;
 
@@ -318,7 +321,9 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
         content.removeAll();
         fit.setEnabled(false);
         try {
-            response = tracksClient.map(packageId, trackIds.isEmpty() ? null : trackIds);
+            TracksMapDto read = tracksClient.map(packageId, trackIds.isEmpty() ? null : trackIds);
+            // Un 200 sin cuerpo es un mapa sin nada: se dice «sin vias», no se rompe.
+            response = read != null ? read : new TracksMapDto(null, null, null, null);
         } catch (BackofficeApiException failure) {
             response = null;
             UiErrors.show(failure);
@@ -461,9 +466,13 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
         return track.name() == null ? "#" + track.id() : track.name();
     }
 
-    /** Una fila por via: las que no tienen ningun poste situado, al final y atenuadas. */
+    /**
+     * Una fila por via: las que no tienen ningun poste situado, al final y atenuadas. Rehace la lista entera: al
+     * leer el mapa y al cambiar de color; el avance de una via que llega solo toca su fila ({@link #updateRow}).
+     */
     private void renderRows() {
         rows.removeAll();
+        rowParts.clear();
         if (response == null) {
             return;
         }
@@ -488,13 +497,10 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
     private ListItem row(TracksMapDto.Track track, int index) {
         int located = locatedIn(track);
         boolean hasCoordinates = located > 0;
-        GeoMap.Progress state = byProgress && hasCoordinates ? progress.getOrDefault(track.id(), GeoMap.Progress.LOADING) : null;
-        BigDecimal ratio = state != null && state.map() != null ? state.map().ratio() : null;
 
         Span swatch = new Span();
         swatch.addClassName("mto-geomap-track-swatch");
         swatch.getElement().setAttribute("aria-hidden", "true");
-        swatch.getStyle().set("background", !hasCoordinates ? "transparent" : state == null ? trackColor(index) : progressColor(ratio));
         Span text = new Span();
         text.addClassName("mto-geomap-track-text");
         Span name = new Span(nameOf(track));
@@ -513,19 +519,8 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
         item.setId("geo-map-track-" + track.id());
         item.addClassName("mto-geomap-track");
         item.getElement().setAttribute("data-located", String.valueOf(hasCoordinates));
-        Span percent = null;
-        if (state != null) {
-            // El porcentaje va a la derecha; mientras llega, o si no hay datos de obra, se dice debajo.
-            if (ratio != null) {
-                percent = new Span(ProductionFormats.percent(ratio));
-                percent.addClassName("mto-geomap-track-progress");
-            } else {
-                Span note = new Span(GeoMap.PROGRESS_LOADING.equals(state.status()) ? LOADING : NO_PROGRESS);
-                note.addClassName("mto-geomap-track-note");
-                text.add(note);
-            }
-        }
         if (!hasCoordinates) {
+            swatch.getStyle().set("background", "transparent");
             item.add(swatch, text);
             return item;
         }
@@ -536,9 +531,9 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
         button.getElement().setAttribute("title", "Encuadrar esta via en el mapa");
         button.getElement().setAttribute("data-geomap-track", String.valueOf(track.id()));
         button.add(swatch, text);
-        if (percent != null) {
-            button.add(percent);
-        }
+        RowParts parts = new RowParts(index, swatch, text, button);
+        rowParts.put(track.id(), parts);
+        paintProgress(track.id(), parts);
         button.addClickListener(click -> {
             if (map != null) {
                 map.fitTrack(track.id());
@@ -556,6 +551,55 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
             item.add(production);
         }
         return item;
+    }
+
+    /** Lo que el avance cambia en la fila de una via con postes situados, y donde va. */
+    private static final class RowParts {
+        private final int index;
+        private final Span swatch;
+        private final Span text;
+        private final NativeButton button;
+        /** El porcentaje o la nota («Cargando…», «Sin datos de obra») que la fila ensena ahora, si ensena algo. */
+        private Span shown;
+
+        private RowParts(int index, Span swatch, Span text, NativeButton button) {
+            this.index = index;
+            this.swatch = swatch;
+            this.text = text;
+            this.button = button;
+        }
+    }
+
+    /** El avance de una via que llega: solo cambia su fila, y las demas (y el foco que tengan) se quedan como estan. */
+    private void updateRow(Long trackId) {
+        RowParts parts = rowParts.get(trackId);
+        if (parts != null) {
+            paintProgress(trackId, parts);
+        }
+    }
+
+    /** La muestra y el avance de una fila: por via, su color; por avance, su porcentaje o lo que se dice mientras no lo hay. */
+    private void paintProgress(Long trackId, RowParts parts) {
+        GeoMap.Progress state = byProgress ? progress.getOrDefault(trackId, GeoMap.Progress.LOADING) : null;
+        BigDecimal ratio = state != null && state.map() != null ? state.map().ratio() : null;
+        parts.swatch.getStyle().set("background", state == null ? trackColor(parts.index) : progressColor(ratio));
+        if (parts.shown != null) {
+            parts.shown.removeFromParent();
+            parts.shown = null;
+        }
+        if (state == null) {
+            return;
+        }
+        // El porcentaje va a la derecha; mientras llega, o si no hay datos de obra, se dice debajo.
+        if (ratio != null) {
+            parts.shown = new Span(ProductionFormats.percent(ratio));
+            parts.shown.addClassName("mto-geomap-track-progress");
+            parts.button.add(parts.shown);
+        } else {
+            parts.shown = new Span(GeoMap.PROGRESS_LOADING.equals(state.status()) ? LOADING : NO_PROGRESS);
+            parts.shown.addClassName("mto-geomap-track-note");
+            parts.text.add(parts.shown);
+        }
     }
 
     /** El color de una via por su puesto en la respuesta. */
@@ -612,24 +656,37 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
             if (map != null) {
                 map.setTrackProgress(trackId, GeoMap.Progress.LOADING);
             }
-            background.execute(() -> {
-                // Otra lectura del mapa, o la pantalla cerrada: lo que esperaba su turno ya no se pide.
-                if (requestedFor != generation) {
-                    return;
+            try {
+                background.execute(() -> fetchProgress(ui, principal, trackId, requestedFor));
+            } catch (RejectedExecutionException rejected) {
+                // No se ha podido ni pedir (el executor ya no admite tareas): la via se queda «Sin datos de obra»,
+                // y se vuelve a pedir la proxima vez, en vez de «Cargando…» para siempre.
+                LOG.debug("No se ha podido pedir el mapa de produccion de la via {}", trackId, rejected);
+                progress.put(trackId, GeoMap.Progress.ERROR);
+                if (map != null) {
+                    map.setTrackProgress(trackId, GeoMap.Progress.ERROR);
                 }
-                GeoMap.Progress read = readProgress(principal, trackId);
-                try {
-                    ui.access(() -> {
-                        if (requestedFor == generation) {
-                            showProgress(trackId, read);
-                        }
-                    });
-                } catch (UIDetachedException closed) {
-                    // La pantalla se cerro mientras se pedia: nada que pintar.
-                }
-            });
+            }
         }
         renderRows();
+    }
+
+    /** En su hilo de fondo: pide el mapa de produccion de una via y lo lleva a la pantalla, si sigue siendo la misma lectura. */
+    private void fetchProgress(UI ui, String principal, Long trackId, int requestedFor) {
+        // Otra lectura del mapa, o la pantalla cerrada: lo que esperaba su turno ya no se pide.
+        if (requestedFor != generation) {
+            return;
+        }
+        GeoMap.Progress read = readProgress(principal, trackId);
+        try {
+            ui.access(() -> {
+                if (requestedFor == generation) {
+                    showProgress(trackId, read);
+                }
+            });
+        } catch (UIDetachedException closed) {
+            // La pantalla se cerro mientras se pedia: nada que pintar.
+        }
     }
 
     /** El mapa de produccion de una via, en nombre de la persona; si falla, la via se queda sin datos y no se avisa. */
@@ -650,7 +707,7 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
         if (map != null) {
             map.setTrackProgress(trackId, read);
         }
-        renderRows();
+        updateRow(trackId);
     }
 
     /** Del mapa de produccion, lo que hace falta para colorear: el codigo, el KP y el estado de cada poste, y el de cada vano. */
