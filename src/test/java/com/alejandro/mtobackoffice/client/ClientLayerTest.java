@@ -371,6 +371,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto;
+import com.alejandro.mtobackoffice.client.dto.master.TracksMapDto;
 import com.alejandro.mtobackoffice.client.dto.resources.AbsenceKind;
 import com.alejandro.mtobackoffice.client.dto.resources.PersonAbsenceDto;
 import com.alejandro.mtobackoffice.client.dto.resources.PersonAbsenceRequest;
@@ -1282,6 +1283,95 @@ class ClientLayerTest {
         assertEquals("#8", new ProfileSheetDto.Neighbour(8L, null, null).label());
         NotFoundApiException missing = assertThrows(NotFoundApiException.class, () -> asUser(() -> profileClient.sheet(9L)));
         assertEquals("NOT-001", missing.getProblem().code());
+        server.verify();
+    }
+
+    /**
+     * El mapa cartografico es una llamada: GET /tracks/map con el paquete y cada via como {@code trackId} repetido
+     * (sin seleccion no viaja nada), y se lee con lo que traiga: los recuentos, cada via con sus postes en el orden
+     * del servicio (un poste sin coordenadas llega sin ellas), los accesos a via, y lo desconocido fuera. Un
+     * servicio que no manda las listas se lee como vacio.
+     */
+    @Test
+    void theCartographicMapIsOneCallWithItsTracksRepeatedAndIsReadTolerantly() {
+        server.expect(requestTo(GATEWAY + "/api/configuration/tracks/map?executionPackageId=4&trackId=7&trackId=8"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer token-for-" + PRINCIPAL))
+                .andExpect(header("X-Correlation-Id", matchesRegex(UUID_PATTERN)))
+                .andRespond(withSuccess("""
+                        {"profiles":3,"located":2,"layerOfTomorrow":{"deep":[1]},
+                         "tracks":[
+                           {"id":7,"name":"VIA 1","enabled":true,"executionPackageId":4,"executionPackageName":"EP4","profiles":3,"located":2,
+                            "poles":[
+                              {"id":71,"code":"P-01","kp":"17525.000","latitude":31.669342,"longitude":34.574119,"poleType":"HEB",
+                               "enabled":true,"index":0,"joinsPrevious":false,"colourOfTomorrow":"red"},
+                              {"id":72,"code":"P-02","kp":17580.5,"latitude":31.669800,"longitude":34.574600,"enabled":false,
+                               "index":1,"joinsPrevious":true},
+                              {"id":73,"code":"P-03","kp":"17640","latitude":null,"index":2}]},
+                           {"id":8,"name":"VIA 2","profiles":0,"located":0}],
+                         "accessPoints":[
+                           {"id":90,"name":"Paso LC-31","kind":"LEVEL_CROSSING","trackId":7,"trackName":"VIA 1","kp":"17550.000",
+                            "latitude":31.6695,"longitude":34.5744,"enabled":true},
+                           {"id":91,"name":"Otro","kind":"KIND_OF_TOMORROW","latitude":31.67,"longitude":34.58}]}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(GATEWAY + "/api/configuration/tracks/map"))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        TracksMapDto map = asUser(() -> trackClient.map(4L, List.of(7L, 8L)));
+        TracksMapDto whole = asUser(() -> trackClient.map(null, null));
+
+        assertEquals(3, map.profiles());
+        assertEquals(2, map.located());
+        assertEquals(List.of("VIA 1", "VIA 2"), map.tracks().stream().map(TracksMapDto.Track::name).toList());
+        TracksMapDto.Track first = map.tracks().getFirst();
+        assertEquals("EP4", first.executionPackageName());
+        assertEquals(new TracksMapDto.Pole(71L, "P-01", "17525.000", new BigDecimal("31.669342"), new BigDecimal("34.574119"), "HEB",
+                true, 0, false), first.poles().getFirst());
+        assertEquals("17580.5", first.poles().get(1).kp(), "un KP que llega como numero se lee igual");
+        assertTrue(first.poles().get(1).joinsPrevious());
+        assertEquals(List.of(true, true, false), first.poles().stream().map(TracksMapDto.Pole::hasCoordinates).toList());
+        assertTrue(map.tracks().getLast().poles().isEmpty(), "una via sin la lista de postes es una via sin postes");
+        assertEquals(List.of("LEVEL_CROSSING", "KIND_OF_TOMORROW"), map.accessPoints().stream().map(TracksMapDto.AccessPoint::kind).toList());
+        assertEquals("VIA 1", map.accessPoints().getFirst().trackName());
+        assertNull(whole.profiles());
+        assertTrue(whole.tracks().isEmpty() && whole.accessPoints().isEmpty());
+        server.verify();
+    }
+
+    /**
+     * Las coordenadas de un perfil son dos campos mas del maestro: se leen como numeros y vuelven en el PUT como se
+     * leyeron o como se cambiaron, y vaciadas viajan a {@code null} (el maestro se devuelve entero).
+     */
+    @Test
+    void theCoordinatesOfAProfileTravelBothWays() {
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/7"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("""
+                        {"id":7,"profileId":"P-007","kp":"12.345","trackId":3,"latitude":31.669342,"longitude":34.574119,"versionNumber":2}
+                        """, MediaType.APPLICATION_JSON));
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/7"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(jsonPath("$.latitude").value(31.669342))
+                .andExpect(jsonPath("$.longitude").value(34.58))
+                .andExpect(jsonPath("$.versionNumber").value(2))
+                .andRespond(withSuccess("{\"id\":7,\"latitude\":31.669342,\"longitude\":34.58,\"versionNumber\":3}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(GATEWAY + "/api/configuration/profiles/7"))
+                .andExpect(method(HttpMethod.PUT))
+                .andExpect(content().string(containsString("\"latitude\":null")))
+                .andExpect(content().string(containsString("\"longitude\":null")))
+                .andRespond(withSuccess("{\"id\":7,\"versionNumber\":4}", MediaType.APPLICATION_JSON));
+
+        ProfileDto profile = asUser(() -> profileClient.findById(7L));
+        assertEquals(new BigDecimal("31.669342"), profile.getLatitude());
+        assertEquals(new BigDecimal("34.574119"), profile.getLongitude());
+        assertFalse(profile.extras().containsKey("latitude"), "es un campo, no un extra que viaje dos veces");
+
+        profile.setLongitude(new BigDecimal("34.58"));
+        ProfileDto saved = asUser(() -> profileClient.update(7L, profile));
+        assertEquals(new BigDecimal("34.58"), saved.getLongitude());
+        saved.setLatitude(null);
+        saved.setLongitude(null);
+        assertNull(asUser(() -> profileClient.update(7L, saved)).getLatitude());
         server.verify();
     }
 

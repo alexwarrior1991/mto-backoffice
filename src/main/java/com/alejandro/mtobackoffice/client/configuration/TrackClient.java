@@ -3,13 +3,17 @@ package com.alejandro.mtobackoffice.client.configuration;
 import com.alejandro.mtobackoffice.client.dto.master.TrackDto;
 import org.springframework.web.service.annotation.HttpExchange;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto;
+import com.alejandro.mtobackoffice.client.dto.master.TracksMapDto;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.service.annotation.DeleteExchange;
 import org.springframework.web.service.annotation.GetExchange;
 
+import java.util.List;
+
 /**
- * Las vias: los endpoints de {@link MasterClient} y, ademas, el esquema de una via y su borrado
- * entero.
+ * Las vias: los endpoints de {@link MasterClient} y, ademas, el esquema de una via, el mapa
+ * cartografico de la catenaria y su borrado entero.
  */
 @HttpExchange("/api/configuration/tracks")
 public interface TrackClient extends MasterClient<TrackDto> {
@@ -20,6 +24,19 @@ public interface TrackClient extends MasterClient<TrackDto> {
      */
     @GetExchange("/{id}/schematic")
     TrackSchematicDto schematic(@PathVariable("id") Long id);
+
+    /**
+     * El mapa cartografico de la catenaria en una llamada ({@code GET /tracks/map}, con {@code config-read} y
+     * cacheado como el esquema): las vias del filtro con algun perfil y, de cada una, sus postes con coordenadas
+     * en el orden fisico, y los puntos de acceso a via que las tienen. Sin paquete ni vias, toda la obra; lo que
+     * no se dice no viaja, y las vias viajan como {@code trackId} repetido ({@code ?trackId=7&trackId=8}).
+     *
+     * @param executionPackageId el paquete, o {@code null}
+     * @param trackIds           las vias; {@code null} (o vacia) son todas las del filtro
+     */
+    @GetExchange("/map")
+    TracksMapDto map(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId,
+                     @RequestParam(value = "trackId", required = false) List<Long> trackIds);
 
     /**
      * Borra la via entera ({@code cascade=true}, con {@code config-delete} como el borrado normal): la

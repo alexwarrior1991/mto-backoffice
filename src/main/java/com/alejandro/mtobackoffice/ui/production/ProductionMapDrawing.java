@@ -45,9 +45,9 @@ public final class ProductionMapDrawing {
     public record Colors(String fill, String stroke) {
     }
 
-    static final Colors DONE = new Colors("#51cf66", "#2b8a3e");
-    static final Colors IN_PROGRESS = new Colors("#fcc419", "#e67700");
-    static final Colors PENDING = new Colors("#e9ecef", "#adb5bd");
+    public static final Colors DONE = new Colors("#51cf66", "#2b8a3e");
+    public static final Colors IN_PROGRESS = new Colors("#fcc419", "#e67700");
+    public static final Colors PENDING = new Colors("#e9ecef", "#adb5bd");
     public static final Colors NONE = new Colors("none", "#ced4da");
 
     private static final String FONT = "font-family=\"" + Brand.FONT_FAMILY + "\"";

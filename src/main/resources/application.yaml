@@ -92,6 +92,13 @@ app:
     # La SPA (mto-frontend), tal como la ve el navegador: 'Abrir en mto-frontend', en la barra, lleva
     # a la misma pantalla alli. Vacia, la barra no lo ofrece.
     url: ${MTO_FRONTEND_URL:}
+  map:
+    # Las teselas de fondo del mapa cartografico (Infraestructura > Mapa), las mismas variables que
+    # mto-frontend: una URL XYZ http(s)://host[:puerto]/...{z}/{x}/{y}..., de un solo host (sin {s}), y la
+    # atribucion que exige su proveedor, como texto. Vacia, o si no es asi, el mapa se dibuja sobre un fondo
+    # liso y el navegador no pide nada fuera de esta aplicacion.
+    tiles-url: ${MTO_MAP_TILES_URL:}
+    tiles-attribution: ${MTO_MAP_TILES_ATTRIBUTION:}
   display:
     # Las fechas se pintan y se escriben en la zona del navegador de cada persona, como en
     # mto-frontend (el contenedor corre en UTC). Esta es la que vale si el navegador no la dice: la

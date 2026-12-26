@@ -32,6 +32,7 @@ import com.vaadin.flow.component.orderedlayout.FlexLayout;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
 
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -326,7 +327,17 @@ public class ProfileSheetDialog extends Dialog {
                 new Fact("Seccionamientos", entries(profile.getSectionings())),
                 new Fact("Anclajes", entries(profile.getAnchorages())),
                 new Fact("Aparatos de seccionamiento y alimentacion", entries(profile.getSectioningFeedings())),
-                new Fact("Seccionadores en el poste", disconnectors.isEmpty() ? "Ninguno" : String.join(", ", disconnectors)));
+                new Fact("Seccionadores en el poste", disconnectors.isEmpty() ? "Ninguno" : String.join(", ", disconnectors)),
+                new Fact("Coordenadas", coordinates(profile)));
+    }
+
+    /** «41.160812, -8.628512»: la latitud y la longitud del poste con seis decimales; sin las dos, la raya. */
+    public static String coordinates(ProfileDto profile) {
+        if (profile.getLatitude() == null || profile.getLongitude() == null) {
+            return NONE;
+        }
+        return profile.getLatitude().setScale(6, RoundingMode.HALF_UP).toPlainString() + ", "
+                + profile.getLongitude().setScale(6, RoundingMode.HALF_UP).toPlainString();
     }
 
     /** Las medidas del perfil, con sus unidades. */

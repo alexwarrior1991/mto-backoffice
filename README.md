@@ -359,6 +359,24 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   lo dice `mto-maintenance` (409 `SHF-001`), no esta pantalla. Esas fichas son también los enlaces de
   los avisos de caducidad de `mto-notification`.
 
+- **Mapa cartográfico de la catenaria**, a la par con mto-frontend (`infraestructura/mapa`, «Mapa», en
+  Infraestructura detrás de «Accesos a via», con `config-read`). Dibuja las vías de un paquete (o de toda
+  la obra, o las que se elijan) por las **coordenadas de sus postes**, que se ponen en el editor de cada
+  perfil («Latitud» y «Longitud», en grados decimales, con las comprobaciones de un punto de acceso: su
+  rango, seis decimales y las dos o ninguna) o al importar el maestro, y que su ficha dice en
+  «Coordenadas»: la línea de cada vía, sus postes y los accesos a vía, con un color por vía o, con
+  `production-read`, con el estado de la obra de cada poste y de cada vano («Avance», que pide a
+  `mto-production` el mapa de cada vía, cuatro a la vez, y pinta cada una cuando llega; la que falla se
+  queda «Sin datos de obra», sin aviso). La lista de la derecha dice cuántos postes de cada vía están
+  situados, encuadra y resalta cada una, enlaza su mapa de producción y busca un poste; el popup de un
+  poste abre su ficha y su mapa de producción. La selección viaja en la URL
+  (`?executionPackageId=4&trackId=7,8&color=progress`), como en la SPA, así que «Abrir en mto-frontend»
+  lleva al mismo mapa. Lo dibuja en el navegador el mismo núcleo que en la SPA (`src/main/frontend/geomap`,
+  copiado de allí, sobre Leaflet 1.9.4, BSD-2), dentro de un elemento propio, `<mto-geo-map>`: no es
+  Vaadin Maps. Necesita `mto-configuration` con `GET /tracks/map`. El fondo (unas teselas) es opcional y de
+  cada entorno: `MTO_MAP_TILES_URL` y `MTO_MAP_TILES_ATTRIBUTION`; sin ellas, un fondo liso. Esta aplicación
+  no manda ninguna cabecera CSP, así que las teselas no necesitan nada más.
+
 - **Puntos de acceso a la vía**, a la par con mto-frontend: por dónde un vehículo bivial sale de la
   carretera y se encarrila. Son un **maestro más de Infraestructura** (`infraestructura/accesos`,
   «Accesos a via», el maestro `V28` de `mto-configuration`): la lista paginada en el servidor con el
@@ -656,6 +674,8 @@ Con `dev` el secreto del cliente ya viene puesto (`mto-backoffice-secret`, el qu
 | `KEYCLOAK_JWK_SET_CONNECT_TIMEOUT` / `KEYCLOAK_JWK_SET_READ_TIMEOUT` | Plazos de la descarga del JWK Set con el que se verifican el ID token y el access token (antes, 30 s + 30 s) | `2s` / `3s` |
 | `MTO_GATEWAY_URL` | El gateway | `http://localhost:8090` |
 | `MTO_FRONTEND_URL` | La SPA `mto-frontend`, para «Abrir en mto-frontend» (vacío: la barra no lo ofrece) | vacío (`dev`: `http://localhost:4200`) |
+| `MTO_MAP_TILES_URL` | Las teselas de fondo del mapa cartográfico (Infraestructura > Mapa): una URL XYZ `http(s)://host[:puerto]/…{z}/{x}/{y}…`, de **un solo host** (sin `{s}`), la misma variable que en mto-frontend. Opcional: vacía, o si no es así, el mapa se dibuja sobre un fondo liso y el navegador no pide nada fuera de esta aplicación | vacío |
+| `MTO_MAP_TILES_ATTRIBUTION` | La atribución que exige el proveedor de esas teselas, como texto («© OpenStreetMap contributors»); se enseña en una esquina del mapa. Opcional, y solo con `MTO_MAP_TILES_URL` | vacío |
 | `MTO_GATEWAY_CONNECT_TIMEOUT` / `MTO_GATEWAY_READ_TIMEOUT` | Timeouts del cliente HTTP hacia el gateway. El de lectura va por encima de los 15 s que el gateway da a los servicios, para que su 503 (con `Retry-After`) o su 504 (sin él: no se sabe si la operación se hizo) llegue antes que el corte de aquí | `2s` / `20s` |
 | `SERVER_SESSION_TIMEOUT` | Inactividad tras la que caduca la sesión de servidor (`server.servlet.session.timeout`); la misma que el idle de la sesión SSO del realm. El latido de Vaadin no cuenta como actividad (`vaadin.close-idle-sessions`) | `30m` |
 | `SPRING_THREADS_VIRTUAL_ENABLED` | Hilos virtuales: Tomcat, las tareas de Vaadin y cada pasada del sondeo compartido | `true` |
