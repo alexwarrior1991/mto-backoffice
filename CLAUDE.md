@@ -83,7 +83,7 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
 - `client` — las interfaces `@HttpExchange` por servicio: `client/configuration/LovClient` (los
   ocho endpoints de `AbstractLovController` parametrizados por recurso; `LovResource`, los 17
   catálogos con su ruta y su título), `MasterClient<D>` (lo que comparten los maestros de
-  `CRUDController`: `POST /filter` paginado, `GET/POST/PUT/DELETE`) con siete subinterfaces vacías (salvo `TrackClient`, que añade `schematic`: el esquema de la vía en una llamada)
+  `CRUDController`: `POST /filter` paginado, `GET/POST/PUT/DELETE`) con siete subinterfaces vacías (salvo `TrackClient`, que añade `schematic`: el esquema de la vía en una llamada, y `map`: el mapa cartográfico de una selección, `GET /tracks/map` con cada vía como `trackId` repetido, `TracksMapDto`, un record tolerante)
   que solo ponen la ruta y el tipo (`StationClient`, `TrackClient`, `TrackAccessPointClient`...; Spring
   resuelve el genérico contra la subinterfaz; y `revisions`, el historial de una fila, como el de `LovClient` para una entrada), `BusinessEntityClient` (solo lectura), `MasterFilters` (cuerpo y orden
   del `/filter`) y `JobsClient` (los trabajos en segundo plano: importaciones multipart con
@@ -192,7 +192,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `SchematicDrawing`, el SVG que la dibuja en Java puro; `ProfileSheetDialog`, la ficha de un perfil con sus flechas a
   los vecinos de su vía, y `ProfileDrawing`, el SVG de su sección a escala con sus cotas, en Java puro;
   `MasterView.addRowActions` y `rowButton`, el gancho de acciones de fila con el que `TracksView` pone el botón
-  «Esquema» y `ProfilesView`, «Ficha»), `ui/jobs` (`JobsView` en `trabajos`: los lanzadores y la lista del servicio,
+  «Esquema» y `ProfilesView`, «Ficha»; `GeoMapView` en `infraestructura/mapa`, el mapa cartográfico de la catenaria,
+  con `GeoMap`, el componente del elemento `<mto-geo-map>`, que dibuja en el navegador con el núcleo copiado de
+  mto-frontend, `src/main/frontend/geomap`), `ui/jobs` (`JobsView` en `trabajos`: los lanzadores y la lista del servicio,
   paginada y filtrada; `JobLog`, lo que solo sabe la sesión de sus trabajos —la etiqueta y el
   último estado— en la `VaadinSession`; `JobErrorsDialog`; `ExportFormatPopover`, lo que contiene el
   formato elegido), `ui/users` (`UsersView` en `usuarios`:
@@ -302,12 +304,17 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   `Required`, lo obligatorio que no admite solo espacios; `LazyPages`, la lista paginada en el
   servidor con una sola petición por página; `RowActions`, cómo se abre una fila: doble clic o su
   botón; `Numbers`, las comprobaciones de un número antes de llamar, con y sin `Binder`; `DateTimeFields`,
-  el campo de fecha y hora con lo que dice cuando le falta el día o la hora).
+  el campo de fecha y hora con lo que dice cuando le falta el día o la hora; `LimitedExecutor`, un executor que
+  corre como mucho N tareas a la vez sobre otro: los mapas de producción del mapa cartográfico, de cuatro en cuatro; una
+  tarea que el otro executor rechaza devuelve su turno y no se pierde: el rechazo le llega a quien llamó o, al pasar el
+  turno, lo que espera sigue en la cola).
 - `configuration/vaadin` — `BackofficeSystemMessages`, los mensajes de sistema de Vaadin en
   castellano y con el aviso de sesión caducada apagado (recarga → login → SSO); `UnexpectedErrorHandler`,
   el manejador de errores de cada sesión, que dice en la pantalla lo que nadie trató; `FrontendProperties`
   (`app.frontend.url`, la SPA: `linkTo(ruta)` da el enlace de «Abrir en mto-frontend», o nada si no
-  es una dirección `http(s)`) y `FrontendConfiguration`, que la registra. El tema no vive
+  es una dirección `http(s)`) y `FrontendConfiguration`, que la registra con `MapProperties` (`app.map.tiles-url` y
+  `app.map.tiles-attribution`, las teselas de fondo del mapa cartográfico: `tiles()` las da solo si son una
+  plantilla `http(s)` de un solo host con solo `{z}`, `{x}` e `{y}`, sin usuario en la URL). El tema no vive
   aquí sino en `MtoBackofficeApplication`, el `AppShellConfigurator`: `@StyleSheet(Lumo.STYLESHEET)`
   y `@StyleSheet(Lumo.UTILITY_STYLESHEET)`. En Vaadin 25 un shell sin ellos deja la aplicación con
   la letra y los colores del navegador, y las clases de `LumoUtility` sin efecto. Detrás va
@@ -997,6 +1004,71 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   cada hilo y su descentramiento. Lo que no es un poste y no trae medidas se dibuja con las tipicas de lo suyo, y la
   leyenda de la ficha es la de su estructura (`ProfileDrawing.legend`). Un codigo nuevo de soporte se anade a
   `structureOfCode`, aqui, en mto-frontend y en `mto-mobile`.
+- **Un perfil dice dónde está su poste** (`ProfileDto.latitude` y `longitude`, opcionales, en grados decimales WGS 84),
+  como en mto-frontend: en su editor, «Latitud» y «Longitud» (`profile-latitude`, `profile-longitude`), con las
+  comprobaciones y los mensajes del punto de acceso (`Numbers.coordinate(90)` y `coordinate(180)`: su rango y seis
+  decimales; las dos o ninguna, y el error en la que falta, `TrackAccessPointEditor.LATITUDE_MISSING` y
+  `LONGITUDE_MISSING`); viajan como números, vaciadas a `null` y, sin tocar, como se leyeron. Su ficha las dice en
+  «Coordenadas» («41.160812, -8.628512», `ProfileSheetDialog.coordinates`), o una raya.
+- **El mapa cartográfico dibuja lo que da el servicio, y lo dibuja el núcleo de mto-frontend** (`GeoMapView` en
+  `infraestructura/mapa`, «Mapa» en Infraestructura detrás de «Accesos a via», con `config-read`).
+  - **El núcleo del dibujo es una copia, no un port.** `src/main/frontend/geomap/geoMapModel.js`, `geoMapLeaflet.js` y
+    `geoMap.css` son los de `src/features/infrastructure/geoMap/` de mto-frontend, tal cual (solo llevan delante la
+    nota que lo dice): **no se editan aquí; un cambio se hace en los dos repositorios, con el mismo contenido**. Lo de
+    aquí es `mto-geo-map.js`, el elemento `<mto-geo-map>` que los envuelve (sin shadow DOM, para que apliquen la hoja
+    de Leaflet y `geoMap.css`), y `GeoMap`, su componente de Flow (`@JsModule`, `@NpmPackage` de Leaflet 1.9.4, BSD-2,
+    y `@CssImport` de las dos hojas: todo va en el bundle, nada se pide a una ruta estática nueva). No es Vaadin Maps,
+    que es de pago. Los postes son `circleMarker`: ninguna imagen de marcador.
+  - **El modelo se construye en el navegador.** `GeoMap` le pasa al elemento, como propiedades, la respuesta del
+    servicio tal cual (`response`), si se ven los accesos (`showAccessPoints`) y sus opciones (`options`: el color, la
+    clave de encuadre, las teselas, los textos **sin tildes**, los colores y nombres de los estados, cada KP de la
+    respuesta ya en km+m, `kpTexts`, con el `KpFormat` de siempre, el nombre de cada tipo de acceso, `kindLabels`, y
+    la ruta del mapa de producción si se ofrece); y con una llamada por vía (`trackProgress`), el mapa de producción de
+    cada una cuando llega, para no mandarlas todas cada vez. El elemento monta el modelo con `buildGeoMapModel` y lo
+    pinta con `createGeoMap`. El servidor le dice `fitAll`, `fitTrack` y `openPole` (`callJsFunction`), y el elemento
+    le dice al servidor, con eventos del DOM, «Ficha» (`OpenSheetEvent`, que abre la `ProfileSheetDialog` de siempre
+    por su id) y «Mapa de produccion» (`OpenProductionMapEvent`, que navega a `produccion/mapa` con su paquete y su
+    vía, solo con `production-read`). Resaltar la vía de una fila al pasar por ella o enfocarla no va al servidor: lo
+    hace el elemento, por delegación, con el `data-geomap-track` de la fila dentro de su `[data-geomap-scope]`.
+  - `GET /tracks/map` (`TrackClient.map`) da, de la selección, cada vía con sus postes en su orden físico, sus totales
+    y los accesos a vía con coordenadas. La selección viaja en la query (`?executionPackageId=4&trackId=7,8&color=progress`,
+    `GeoMapView.query`; `color` solo si es el avance), como en la SPA, para que «Abrir en mto-frontend» lleve al mismo
+    mapa, y en la llamada; sin paquete es toda la obra, sin vías son todas, y cambiar de paquete olvida las vías.
+    Cambiar solo el color no vuelve a pedir el mapa. «Actualizar» lo vuelve a pedir, sin sondeo; si no llega, se avisa
+    y se dice en su sitio con «Reintentar». **Nada se calcula aquí**: dónde se corta la línea de una vía
+    (`joinsPrevious`) y los recuentos («118 de 120 postes», «12 vias · 873 de 2.400 postes situados», los miles con
+    punto) son del servicio.
+  - «Por via», un color por vía en el orden de la respuesta (`GeoMapView.TRACK_PALETTE`, los de `TRACK_PALETTE` del
+    núcleo, con los que se pinta la muestra de cada fila; una prueba los compara). «Avance» (`geo-map-color`) existe
+    solo con `production-read` (sin él, `color=progress` no hace nada): pide el mapa de producción de cada vía con
+    algún poste situado (`ProgressClient.map`), en hilos de fondo y cuatro a la vez como mucho (`LimitedExecutor` sobre
+    el executor de tareas de Spring, con `CurrentPrincipal.callAs` y `UI.access()`, por `@Push`), y cada vía se pinta
+    cuando llega el suyo: su porcentaje en la lista (el `ratio` del servicio) y sus estados en el mapa, con los colores
+    del mapa de producción (el trazo de `ProductionMapDrawing.DONE`, `IN_PROGRESS` y `PENDING`). Mientras llega, la fila
+    dice «Cargando…»; lo que no casa, y la vía cuyo mapa falla, «Sin datos de obra», en gris a trazos y el poste hueco,
+    **sin aviso** (el fallo se apunta en el log); la que falló se vuelve a pedir la siguiente vez, la que llegó no.
+    Lo que llega de una lectura anterior, o con la pantalla ya cerrada, no se pinta. El avance de una vía que llega
+    solo cambia su fila (`updateRow`): las demás, sus botones y el foco que tengan siguen como estaban; la lista se
+    rehace entera solo al leer el mapa o al cambiar de color. Una vía cuyo mapa no se pudo ni pedir (el executor
+    rechaza la tarea) también queda «Sin datos de obra».
+  - La lista de vías (`geo-map-track-list`) hace con el teclado lo que el ratón hace en el mapa: cada fila
+    (`geo-map-fit-<id>`, un botón) encuadra su vía y, enfocada o con el ratón encima, la resalta; con
+    `production-read` lleva además el enlace a su mapa de producción (`geo-map-production-<id>`); «Buscar un poste»
+    (`geo-map-search`) abre el popup de uno; «Ajustar» encuadra todo. Las vías sin ningún poste situado van al final,
+    atenuadas, con «Sin coordenadas». El nombre y el recuento de cada fila van cada uno en su elemento (el e2e de
+    mto-frontend los busca por su texto exacto). El mapa es una `region`, «Mapa de la catenaria». Sin ningún poste
+    situado no hay mapa sino un aviso que dice dónde se ponen las coordenadas (`GeoMapView.NO_COORDINATES_NOTICE`).
+  - El mapa llena lo que queda de pantalla bajo los filtros, y en una pantalla estrecha la lista va debajo
+    (`styles.css`, `.mto-geomap-*`). Mientras nadie haya movido la vista, un cambio de tamaño la vuelve a encuadrar
+    (`mto-geo-map.js`): en Vaadin los filtros terminan de pintarse después que el mapa.
+  - **Las teselas de fondo son del entorno, y opcionales** (`MTO_MAP_TILES_URL` y `MTO_MAP_TILES_ATTRIBUTION`, las
+    variables de mto-frontend; `MapProperties`): una URL XYZ `http(s)` de un solo host (con `{z}`, `{x}` e `{y}`, sin
+    `{s}`). La regla es la de mto-frontend (`isTilesUrl` y la comprobación de su nginx): solo `{z}`, `{x}` e `{y}`, los
+    tres y en la ruta (otro hueco, como `{apikey}`, hace fallar a Leaflet), sin usuario en la URL, un host de letras,
+    cifras, `.`, `-` y `_` (un servicio de compose, `tile_server`) con su puerto si lo lleva, y sin espacios, comillas,
+    barras invertidas ni caracteres de control. Sin ella, o con una que no vale, el mapa se dibuja sobre un fondo liso y el navegador no pide nada fuera
+    de esta aplicación. Esta aplicación no manda cabecera CSP: si algún día la manda, su `img-src` admite el origen de
+    esa URL y nada más.
 - **Un trabajo se lanza y se sigue; no se espera.** Lanzar responde 202 con el trabajo, o 429 con
   el trabajo ya rechazado y un `Retry-After` (`TooManyRequestsApiException` trae ese cuerpo, y
   `JobsView` lo apunta como rechazado en vez de tratarlo como un fallo). El progreso lo trae
@@ -1689,4 +1761,4 @@ propias (sin desactivar, borrar ni «sacar a la persona», perfiles y roles leí
 como siempre; activarse sí, estando desactivado), el alta con el prefijo reservado rechazada en su campo
 sin llamar, y un `USR-SVC-403` que aun así llega, dicho con su mensaje y el diálogo abierto. Las plantillas de inspección también: en `ClientLayerTest`, la lista con `lockVersion` y `audit` (una versión de un servicio anterior sin ellas, y un tipo de activo nuevo, que no se escriben), el `POST` con la lista entera sin `version` ni lo vacío y `replacesVersion` solo si había activa, el `PATCH` con `lockVersion` y nunca `version`, y `CON-001`, `TPL-404` y los errores por campo con la ruta de su fila; en `ViewLayerTest`, los cuatro tipos con su activa y las versiones con quién las creó, las acciones solo con supervise y write (ni con uno solo, ni ante un servicio anterior, ni en un tipo desconocido), la versión nueva desde la activa (lo que se comprueba antes de llamar, quitar y bajar puntos, la lista entera con la versión que sustituye, la lista releída con la nueva elegida), desde una anterior y desde nada (los errores del servicio en su campo, en su fila o bajo la lista, el `VAL-001` y el `CON-001` con el diálogo abierto), y renombrar, activar y desactivar con su `lockVersion`, sus confirmaciones y la lista releída, también cuando el servicio dice que no. Todo corre en la JVM sin Docker. En un navegador, contra la plataforma entera, lo prueba el job `e2e` del
 CI: `mto-platform/scripts/e2e.sh` construye la imagen de este commit, usa la publicada de cada
-hermano y corre el e2e de Playwright de mto-frontend, que recorre las dos aplicaciones. La producción también: en `ClientLayerTest`, el avance por paquete, por vía y por equipo (con lo nuevo como `UNKNOWN`), los partes (la lista con sus filtros y su desempate, el alta, el merge-patch, sus personas, sus líneas y cada transición), sus tres rechazos tipados (`RPT-001`, `PRG-001`, `SCP-403`) y los cantones, las actividades, los objetivos, los equipos y los elementos; en `SecurityLayerTest`, `ProductionRoles` frente al realm y un rol de realm que no abre el módulo; en `ViewLayerTest`, el menú y sus mensajes, el panel con sus cifras y su filtro, la tira de una vía con su texto escapado, la lista de partes, el alta con el paquete de su equipo, lo que ofrece un borrador y a quién, registrar avance sobre elementos y sobre un cantón (lo evidente antes de llamar, el aviso de orden, el rechazo con el diálogo abierto), aprobar y rechazar solo con los dos permisos, quién trabajó, los cantones con su propuesta, un objetivo, una actividad, «Avance» desde una vía y las rutas iguales a las de la SPA. El material de un parte: en `ClientLayerTest`, apuntarlo, quitarlo y sincronizarlo, un estado nuevo como `UNKNOWN` y el parte sin la clave; en `ViewLayerTest`, apuntarlo solo con `stock-read` y con lo evidente comprobado, el almacén por su nombre o por su id, y la línea rechazada que dice por qué y se vuelve a pedir. Los sistemas de tendido (catenaria rígida, tranviaria, feeder y retorno): en `ClientLayerTest`, el sistema de un cantón en su alta y en su parche, uno nuevo como `UNKNOWN` y las actividades con sus sistemas; en `ViewLayerTest`, el editor y la lista de cantones, los tramos que ofrece «Registrar avance», «Aplica a» del catálogo y el dibujo de la rígida y la tranviaria. El mapa de producción: en `ClientLayerTest`, el mapa leído como lo calcula el servicio (una fase y un estado nuevos, el vano sin cantón, las posiciones y el carril); en `ViewLayerTest`, el mapa de la primera vía con cada poste por partes, cada vano y cada cantón (todo escapado), el paquete y la vía de la URL, el fallo dicho en su sitio con «Reintentar», y los enlaces desde la tira y desde el avance por vía. Los equipos con sus vehículos y sus usuarios: en `ClientLayerTest`, el usuario de una persona con sus dos claves y sin ellas, el `PER-001`, un equipo con `vehicles` y sin la clave, el alta con `vehicleIds`, `withoutActiveUser`, los equipos de mantenimiento con sus vehículos y cuál se asigna, el `VAL-001` de `assignedUser`, y los vehículos de un parte, la flota y su 404; en `ViewLayerTest`, el usuario elegido entre los de Keycloak con su `PER-001` en el campo, el estado del usuario y sus enlaces en los dos sentidos, los vehículos de un equipo en su ficha y en su editor, la quinta sección del informe, los equipos de solo lectura, los que ofrece una orden nueva, la persona de una orden elegida o escrita con su rechazo en el campo, el turno sin dotación que no se inicia, y los vehículos de un parte (también ante un servicio anterior).
+hermano y corre el e2e de Playwright de mto-frontend, que recorre las dos aplicaciones. La producción también: en `ClientLayerTest`, el avance por paquete, por vía y por equipo (con lo nuevo como `UNKNOWN`), los partes (la lista con sus filtros y su desempate, el alta, el merge-patch, sus personas, sus líneas y cada transición), sus tres rechazos tipados (`RPT-001`, `PRG-001`, `SCP-403`) y los cantones, las actividades, los objetivos, los equipos y los elementos; en `SecurityLayerTest`, `ProductionRoles` frente al realm y un rol de realm que no abre el módulo; en `ViewLayerTest`, el menú y sus mensajes, el panel con sus cifras y su filtro, la tira de una vía con su texto escapado, la lista de partes, el alta con el paquete de su equipo, lo que ofrece un borrador y a quién, registrar avance sobre elementos y sobre un cantón (lo evidente antes de llamar, el aviso de orden, el rechazo con el diálogo abierto), aprobar y rechazar solo con los dos permisos, quién trabajó, los cantones con su propuesta, un objetivo, una actividad, «Avance» desde una vía y las rutas iguales a las de la SPA. El material de un parte: en `ClientLayerTest`, apuntarlo, quitarlo y sincronizarlo, un estado nuevo como `UNKNOWN` y el parte sin la clave; en `ViewLayerTest`, apuntarlo solo con `stock-read` y con lo evidente comprobado, el almacén por su nombre o por su id, y la línea rechazada que dice por qué y se vuelve a pedir. Los sistemas de tendido (catenaria rígida, tranviaria, feeder y retorno): en `ClientLayerTest`, el sistema de un cantón en su alta y en su parche, uno nuevo como `UNKNOWN` y las actividades con sus sistemas; en `ViewLayerTest`, el editor y la lista de cantones, los tramos que ofrece «Registrar avance», «Aplica a» del catálogo y el dibujo de la rígida y la tranviaria. El mapa de producción: en `ClientLayerTest`, el mapa leído como lo calcula el servicio (una fase y un estado nuevos, el vano sin cantón, las posiciones y el carril); en `ViewLayerTest`, el mapa de la primera vía con cada poste por partes, cada vano y cada cantón (todo escapado), el paquete y la vía de la URL, el fallo dicho en su sitio con «Reintentar», y los enlaces desde la tira y desde el avance por vía. Los equipos con sus vehículos y sus usuarios: en `ClientLayerTest`, el usuario de una persona con sus dos claves y sin ellas, el `PER-001`, un equipo con `vehicles` y sin la clave, el alta con `vehicleIds`, `withoutActiveUser`, los equipos de mantenimiento con sus vehículos y cuál se asigna, el `VAL-001` de `assignedUser`, y los vehículos de un parte, la flota y su 404; en `ViewLayerTest`, el usuario elegido entre los de Keycloak con su `PER-001` en el campo, el estado del usuario y sus enlaces en los dos sentidos, los vehículos de un equipo en su ficha y en su editor, la quinta sección del informe, los equipos de solo lectura, los que ofrece una orden nueva, la persona de una orden elegida o escrita con su rechazo en el campo, el turno sin dotación que no se inicia, y los vehículos de un parte (también ante un servicio anterior). El mapa cartográfico y las coordenadas de un perfil: en `ClientLayerTest`, `GET /tracks/map` con el paquete y cada vía repetida (y sin nada), leído con lo que traiga, y las coordenadas de un perfil de ida y vuelta, vaciadas a `null`; en `ViewLayerTest` (Karibu no ejecuta JavaScript: se comprueba lo que el servidor le pasa al elemento y lo que hace con sus eventos), el menú y el permiso, la selección de la URL en la llamada y en los controles, la respuesta y las opciones que recibe el elemento (los textos sin tildes, cada KP en km+m, sin teselas), la lista con sus recuentos y las vías sin coordenadas al final, las llamadas `fitTrack`, `fitAll` y `openPole`, el aviso sin ningún poste situado, sin vías y el fallo con «Reintentar», «Avance» solo con `production-read` con sus peticiones a producción (una que falla, sin aviso, y vuelta a pedir; «Cargando…» mientras tarda), la ficha y el mapa de producción desde los eventos de un poste, el editor del perfil con sus comprobaciones y su ficha, la paleta igual a la del núcleo copiado, `MapProperties` y las rutas de Infraestructura iguales a las de la SPA; en `MtoBackofficeApplicationTests`, `app.map.*` vacío por defecto. En un navegador lo recorre el e2e de mto-frontend (`infrastructure.spec.js`: una vía con tres perfiles con coordenadas, «3 de 3 postes» en la lista de las dos aplicaciones).

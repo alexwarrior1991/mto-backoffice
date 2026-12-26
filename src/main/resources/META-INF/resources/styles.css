@@ -494,3 +494,216 @@ vaadin-popover.mto-format-popover::part(overlay) {
     width: 14px;
     height: 14px;
 }
+
+/*
+ * infraestructura/mapa (GeoMapView): el mapa y, a su derecha, la lista de vias; en una pantalla estrecha, una sola
+ * columna con el mapa encima. El mapa ocupa lo que queda de pantalla bajo los filtros, con un minimo. Lo de dentro del mapa es de
+ * frontend/geomap/geoMap.css, copiado de mto-frontend; esto es lo de su src/styles/app.css, con las propiedades de Lumo.
+ */
+.mto-geomap-layout {
+    --mto-geomap-min-height: 420px;
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    /* Una sola fila, de lo que queda de pantalla: el mapa la llena y la lista no la pasa (se desplaza por dentro). */
+    grid-template-rows: minmax(var(--mto-geomap-min-height), 1fr);
+    gap: var(--lumo-space-m);
+    width: 100%;
+    min-height: var(--mto-geomap-min-height);
+}
+
+/* El elemento <mto-geo-map>: el marco del mapa. Los planos de Leaflet (hasta z-index 1000) no salen de aqui. */
+.mto-geomap-frame {
+    display: block;
+    box-sizing: border-box;
+    min-height: 0;
+    border: 1px solid var(--mto-line);
+    border-radius: var(--lumo-border-radius-m);
+    overflow: hidden;
+    background: #f4f7f5;
+    box-shadow: var(--lumo-box-shadow-xs);
+    isolation: isolate;
+}
+
+.mto-geomap-frame > div {
+    width: 100%;
+    height: 100%;
+}
+
+.mto-geomap-empty {
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: var(--lumo-space-m);
+    border-radius: var(--lumo-border-radius-m);
+    background: var(--lumo-contrast-5pct);
+    font-size: var(--lumo-font-size-s);
+    line-height: 1.5;
+}
+
+.mto-geomap-empty-title {
+    font-weight: 700;
+}
+
+.mto-geomap-aside {
+    align-self: start;
+    display: flex;
+    flex-direction: column;
+    gap: var(--lumo-space-s);
+    box-sizing: border-box;
+    max-height: 100%;
+    padding: var(--lumo-space-s);
+    border: 1px solid var(--mto-line);
+    border-radius: var(--lumo-border-radius-m);
+    background: #fff;
+    overflow: hidden;
+}
+
+.mto-geomap-summary {
+    font-size: var(--lumo-font-size-s);
+    font-weight: 600;
+}
+
+.mto-geomap-note {
+    font-size: var(--lumo-font-size-s);
+    color: var(--lumo-secondary-text-color);
+}
+
+.mto-geomap-aside vaadin-combo-box {
+    padding: 0;
+}
+
+.mto-geomap-tracks {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.mto-geomap-track {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: var(--lumo-border-radius-s);
+}
+
+.mto-geomap-track[data-located='false'] {
+    gap: 10px;
+    padding: 6px 8px;
+    opacity: 0.6;
+}
+
+.mto-geomap-track-button {
+    appearance: none;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    padding: 6px 8px;
+    border: none;
+    border-radius: var(--lumo-border-radius-s);
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.mto-geomap-track-button:hover,
+.mto-geomap-track-button:focus-visible {
+    background: var(--mto-green-0);
+}
+
+.mto-geomap-track-button:focus-visible {
+    outline: 2px solid var(--mto-green-6);
+    outline-offset: -2px;
+}
+
+.mto-geomap-track-swatch {
+    flex: none;
+    width: 6px;
+    align-self: stretch;
+    min-height: 34px;
+    border-radius: 3px;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 8%);
+}
+
+.mto-geomap-track-text {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+}
+
+.mto-geomap-track-name {
+    font-size: var(--lumo-font-size-s);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mto-geomap-track-package,
+.mto-geomap-track-note {
+    font-size: var(--lumo-font-size-xs);
+    color: var(--lumo-secondary-text-color);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mto-geomap-track-count {
+    font-size: var(--lumo-font-size-xs);
+}
+
+.mto-geomap-track[data-located='false'] .mto-geomap-track-count {
+    color: var(--lumo-secondary-text-color);
+}
+
+.mto-geomap-track-progress {
+    flex: none;
+    font-size: var(--lumo-font-size-s);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.mto-geomap-track-link {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--lumo-border-radius-s);
+    color: var(--mto-green-7);
+}
+
+.mto-geomap-track-link:hover,
+.mto-geomap-track-link:focus-visible {
+    background: var(--mto-green-0);
+}
+
+.mto-geomap-track-link vaadin-icon {
+    width: 16px;
+    height: 16px;
+}
+
+@media (max-width: 62em) {
+    .mto-geomap-layout {
+        flex: none;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: max(var(--mto-geomap-min-height), 62dvh) auto;
+    }
+
+    .mto-geomap-aside {
+        max-height: none;
+    }
+}

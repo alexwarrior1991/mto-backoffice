@@ -34,6 +34,10 @@ import java.util.function.Function;
  * entera. Los seccionadores no se cambian desde aqui: el vinculo es de cada uno ({@code profileId}) y
  * se cambia en su editor, y el servicio ignora los que llegan dentro del perfil
  * (mto-configuration#31). Viajan como se leyeron, en la copia de la fila.</p>
+ *
+ * <p>Las coordenadas del poste (latitud y longitud, WGS 84) son opcionales, las dos o ninguna, con las mismas
+ * comprobaciones y los mismos mensajes que las de un punto de acceso a la via ({@link TrackAccessPointEditor}):
+ * con ellas el poste sale en el mapa ({@code infraestructura/mapa}).</p>
  */
 public class ProfileEditor extends MasterEditorDialog<ProfileDto> {
 
@@ -90,6 +94,12 @@ public class ProfileEditor extends MasterEditorDialog<ProfileDto> {
         BigDecimalField heightCantileverSupport = new BigDecimalField("Altura del soporte de mensula (mm)");
         BigDecimalField poleGaugeLocation = new BigDecimalField("Distancia del eje de la via al poste (mm)");
         BigDecimalField railPoleDistance = new BigDecimalField("Desnivel del carril a la base del soporte (mm, con signo)");
+        BigDecimalField latitude = new BigDecimalField("Latitud");
+        latitude.setId("profile-latitude");
+        latitude.setHelperText("Grados decimales (WGS 84)");
+        BigDecimalField longitude = new BigDecimalField("Longitud");
+        longitude.setId("profile-longitude");
+        longitude.setHelperText("Grados decimales (WGS 84)");
 
         binder.forField(profileId).asRequired("El identificador es obligatorio").bind("profileId");
         // Recortado antes de comprobarlo y de enviarlo, como en mto-frontend.
@@ -117,6 +127,11 @@ public class ProfileEditor extends MasterEditorDialog<ProfileDto> {
         binder.forField(heightCantileverSupport).withValidator(Numbers.whole(false)).bind("heightCantileverSupport");
         binder.forField(poleGaugeLocation).withValidator(Numbers.whole(false)).bind("poleGaugeLocation");
         binder.forField(railPoleDistance).withValidator(Numbers.whole(true)).bind("railPoleDistance");
+        // Las dos o ninguna: la que falta es la que se marca, como el 400 del servicio.
+        binder.forField(latitude).withValidator(Numbers.coordinate(90))
+                .withValidator(value -> value != null || longitude.getValue() == null, TrackAccessPointEditor.LATITUDE_MISSING).bind("latitude");
+        binder.forField(longitude).withValidator(Numbers.coordinate(180))
+                .withValidator(value -> value != null || latitude.getValue() == null, TrackAccessPointEditor.LONGITUDE_MISSING).bind("longitude");
 
         // Los seccionadores se ensenan, pero no pasan por el Binder ni se cambian aqui: ver la clase.
         TextField disconnectors = new TextField("Seccionadores");
@@ -136,7 +151,7 @@ public class ProfileEditor extends MasterEditorDialog<ProfileDto> {
 
         form.add(profileId, kp, track, orderInTrack, profileStatus, poleType, foundation, anchorageFoundation,
                 portal, returnSupport, supportType, assemblyConfiguration, sectionings, anchorages, sectioningFeedings,
-                span, heightCantileverSupport, poleGaugeLocation, railPoleDistance, disconnectors, cantilevers);
+                span, heightCantileverSupport, poleGaugeLocation, railPoleDistance, latitude, longitude, disconnectors, cantilevers);
         wide(sectionings);
         wide(anchorages);
         wide(sectioningFeedings);

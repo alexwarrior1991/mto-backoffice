@@ -3,6 +3,9 @@
 # La etapa de build no es Alpine a proposito: el plugin de Vaadin descarga un Node.js enlazado
 # contra glibc para construir el frontend de produccion, y en musl no arranca.
 FROM maven:3.9-eclipse-temurin-25 AS build
+# El Node que descarga el plugin de Vaadin enlaza con libatomic, que esta imagen no trae: sin ella
+# 'node --version' sale con 127 y el build del frontend no arranca.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 
 COPY pom.xml .

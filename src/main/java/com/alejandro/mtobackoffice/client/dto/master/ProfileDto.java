@@ -13,7 +13,10 @@ import java.util.List;
  * que el servicio sigue mandando para quien lea uno solo. Los dos son solo de salida: el servicio
  * los ignora al escribir un perfil (mto-configuration#31), el vinculo se cambia desde el editor del
  * seccionador y aqui vuelven tal cual llegaron. Las mensulas no se editan aqui: van a {@code null}
- * al guardar. {@code kp} es texto en el servicio ({@code \d+(\.\d+)?}).
+ * al guardar. {@code kp} es texto en el servicio ({@code \d+(\.\d+)?}). {@code latitude} y
+ * {@code longitude} son donde esta el poste (WGS 84, grados decimales, {@code numeric(9,6)}, las dos o
+ * ninguna): viajan como numeros JSON, como las de un punto de acceso a la via, y con ellas el poste sale
+ * en el mapa ({@code infraestructura/mapa}).
  */
 public class ProfileDto extends MasterDto {
 
@@ -25,6 +28,8 @@ public class ProfileDto extends MasterDto {
     private BigDecimal poleGaugeLocation;
     private BigDecimal railPoleDistance;
     private Long trackId;
+    private BigDecimal latitude;
+    private BigDecimal longitude;
     private DisconnectorDto disconnector;
     private List<DisconnectorDto> disconnectors;
     private List<CantileverDto> cantilevers;
@@ -94,6 +99,22 @@ public class ProfileDto extends MasterDto {
 
     public void setRailPoleDistance(BigDecimal railPoleDistance) {
         this.railPoleDistance = railPoleDistance;
+    }
+
+    public BigDecimal getLatitude() {
+        return latitude;
+    }
+
+    public void setLatitude(BigDecimal latitude) {
+        this.latitude = latitude;
+    }
+
+    public BigDecimal getLongitude() {
+        return longitude;
+    }
+
+    public void setLongitude(BigDecimal longitude) {
+        this.longitude = longitude;
     }
 
     public Long getTrackId() {

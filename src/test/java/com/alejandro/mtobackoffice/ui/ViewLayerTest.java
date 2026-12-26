@@ -1,5 +1,13 @@
 package com.alejandro.mtobackoffice.ui;
 
+import com.alejandro.mtobackoffice.client.dto.master.TracksMapDto;
+import com.alejandro.mtobackoffice.configuration.vaadin.MapProperties;
+import com.alejandro.mtobackoffice.ui.master.GeoMap;
+import com.alejandro.mtobackoffice.ui.master.GeoMapView;
+import com.alejandro.mtobackoffice.ui.master.MasterView;
+import com.vaadin.flow.component.html.NativeButton;
+import com.vaadin.flow.component.html.UnorderedList;
+import java.util.regex.MatchResult;
 import com.alejandro.mtobackoffice.ui.production.DailyReportDetailView;
 import com.alejandro.mtobackoffice.ui.production.ReportVehiclesDialog;
 import com.alejandro.mtobackoffice.client.dto.production.FleetVehicleDto;
@@ -228,6 +236,7 @@ import com.alejandro.mtobackoffice.ui.support.DateTimeFields;
 import com.alejandro.mtobackoffice.ui.support.RevisionsDialog;
 import com.alejandro.mtobackoffice.ui.support.RowActions;
 import com.alejandro.mtobackoffice.ui.maintenance.CheckItemsDialog;
+import com.alejandro.mtobackoffice.ui.support.LimitedExecutor;
 import com.alejandro.mtobackoffice.ui.support.Numbers;
 import com.alejandro.mtobackoffice.ui.users.TakeOut;
 import com.github.mvysny.kaributesting.v10.RouterLinkKt;
@@ -552,6 +561,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.mock.env.MockEnvironment;
@@ -3416,7 +3426,8 @@ class ViewLayerTest {
         assertEquals("—", facts.get("Portico"));
         assertEquals("A/S", facts.get("Seccionamientos"));
         assertEquals("SEC-1, SEC-2", facts.get("Seccionadores en el poste"));
-        assertEquals(16, facts.size());
+        assertEquals("—", facts.get("Coordenadas"), "sin situar todavia");
+        assertEquals(17, facts.size());
         assertEquals(Map.of("Vano hasta el siguiente", "47.97 m", "Distancia del eje de la via al poste", "2500 mm",
                 "Desnivel del carril a la base del soporte", "550 mm", "Altura del soporte de la mensula", "6000 mm"),
                 factsOf(dialog, ProfileSheetDialog.MEASURES_ID));
@@ -3778,6 +3789,544 @@ class ViewLayerTest {
                 && Integer.valueOf(12).equals(dto.getSwitches().get(1).getTurnoutDenominator())
                 && Long.valueOf(4L).equals(dto.getSwitches().get(1).getTrackId())
                 && Boolean.TRUE.equals(dto.getSwitches().get(1).getEnabled())));
+    }
+
+    // --- El mapa cartografico de la catenaria (infraestructura/mapa) ------------------------------
+
+    /**
+     * Lo que responde GET /tracks/map: la VIA 1 con dos de sus tres postes situados, la VIA 3 sin ninguno (y delante de
+     * la VIA 2 en la respuesta), la VIA 2, de otro paquete, con uno de 1.200, y dos accesos a via, uno de un tipo nuevo.
+     */
+    private static TracksMapDto geoMapResponse() {
+        return new TracksMapDto(1205, 3, List.of(
+                new TracksMapDto.Track(7L, "VIA 1", true, 4L, "EP 4", 3, 2, List.of(
+                        new TracksMapDto.Pole(71L, "P-01", "17525.000", new BigDecimal("31.669342"), new BigDecimal("34.574119"), "HEB", true, 0, false),
+                        new TracksMapDto.Pole(72L, "P-02", "17580.5", new BigDecimal("31.669800"), new BigDecimal("34.574600"), null, false, 1, true),
+                        new TracksMapDto.Pole(73L, "P-03", "17640", null, null, null, true, 2, false))),
+                new TracksMapDto.Track(9L, "VIA 3", true, 4L, "EP 4", 2, 0, List.of(
+                        new TracksMapDto.Pole(91L, "Q-01", "100", null, null, null, true, 0, false))),
+                new TracksMapDto.Track(8L, "VIA 2", true, 5L, "EP 5", 1200, 1, List.of(
+                        new TracksMapDto.Pole(81L, "R-01", "-77.96", new BigDecimal("31.7"), new BigDecimal("34.6"), null, true, 0, false)))),
+                List.of(new TracksMapDto.AccessPoint(90L, "Paso LC-31", "LEVEL_CROSSING", 7L, "VIA 1", "17550.000",
+                                new BigDecimal("31.6695"), new BigDecimal("34.5744"), true),
+                        new TracksMapDto.AccessPoint(91L, "Rampa", "FERRY_RAMP", null, null, null, new BigDecimal("31.67"), new BigDecimal("34.58"), true)));
+    }
+
+    private static GeoMap geoMap() {
+        return LocatorJ._get(GeoMap.class, spec -> spec.withId("geo-map"));
+    }
+
+    private static List<String> geoMapRowIds() {
+        return LocatorJ._get(UnorderedList.class, spec -> spec.withId("geo-map-track-list")).getChildren()
+                .map(row -> row.getId().orElseThrow()).toList();
+    }
+
+    /** Los textos de una fila de la lista de vias, cada uno en su elemento: «clase → texto». */
+    private static Map<String, String> geoMapRow(long trackId) {
+        ListItem row = LocatorJ._get(ListItem.class, spec -> spec.withId("geo-map-track-" + trackId));
+        Map<String, String> texts = new LinkedHashMap<>();
+        LocatorJ._find(row, Span.class).stream().filter(span -> span.getClassName() != null && span.getClassName().startsWith("mto-geomap-track-")
+                        && !span.getClassName().endsWith("-swatch") && !span.getClassName().endsWith("-text"))
+                .forEach(span -> texts.put(span.getClassName().substring("mto-geomap-track-".length()), span.getText()));
+        return texts;
+    }
+
+    private static String geoMapSwatch(long trackId) {
+        ListItem row = LocatorJ._get(ListItem.class, spec -> spec.withId("geo-map-track-" + trackId));
+        return LocatorJ._get(row, Span.class, spec -> spec.withClasses("mto-geomap-track-swatch")).getStyle().get("background");
+    }
+
+    /** Lo que el servidor le ha dicho al elemento del mapa con una llamada desde la ultima vez que se miro: «fitTrack(7)». */
+    private static List<String> geoMapCalls() {
+        UI.getCurrent().getInternals().getStateTree().runExecutionsBeforeClientResponse();
+        List<String> calls = new ArrayList<>();
+        for (var pending : UI.getCurrent().getInternals().dumpPendingJavaScriptInvocations()) {
+            // Una llamada a una funcion del elemento: su nombre, sus argumentos y, detras, el elemento.
+            List<Object> parameters = pending.getInvocation().getParameters();
+            if (pending.getInvocation().getExpression().contains("target[name](") && parameters.size() >= 2
+                    && parameters.getLast() instanceof com.vaadin.flow.dom.Element element && "mto-geo-map".equals(element.getTag())) {
+                calls.add(parameters.getFirst() + "(" + parameters.subList(1, parameters.size() - 1).stream().map(String::valueOf)
+                        .collect(Collectors.joining(", ")) + ")");
+            }
+        }
+        return calls;
+    }
+
+    private static Map<String, List<String>> currentQuery() {
+        return UI.getCurrent().getActiveViewLocation().getQueryParameters().getParameters();
+    }
+
+    /**
+     * El mapa cartografico es una pantalla mas de Infraestructura, detras de «Accesos a via», con config-read. Pide el
+     * mapa con la seleccion de la URL (el paquete y cada via), y le pasa al elemento la respuesta tal cual y sus
+     * opciones: el color, los textos sin tildes, cada KP en km+m y el nombre de cada tipo de acceso. A su derecha, una
+     * fila por via con lo que tiene situado (los miles con punto), y las que no tienen ningun poste situado, al final.
+     * Sin production-read no hay «Avance», aunque lo pida la URL, ni enlaces al mapa de produccion.
+     */
+    @Test
+    void theCartographicMapIsAskedWithTheSelectionOfTheUrlAndHandsTheResponseToItsElement() {
+        loginAs("config.lector", "ROLE_CONFIG_READ", "ROLE_REALM_PRODUCTION_READ");
+        stubProductionReferences();
+        when(trackClient.map(any(), any())).thenReturn(geoMapResponse());
+
+        UI.getCurrent().navigate(HomeView.class);
+        List<String> menu = menuLabels();
+        assertEquals(menu.indexOf("Accesos a via") + 1, menu.indexOf("Mapa"), menu.toString());
+        UI.getCurrent().navigate(GeoMapView.class, GeoMapView.query(4L, List.of(7L, 9L), true));
+
+        LocatorJ._get(H2.class, spec -> spec.withText("Mapa"));
+        verify(trackClient).map(4L, List.of(7L, 9L));
+        assertEquals(Map.of("executionPackageId", List.of("4"), "trackId", List.of("7,9"), "color", List.of("progress")), currentQuery());
+        assertEquals(4L, ViewLayerTest.<RefItem>comboWithId("geo-map-package").getValue().id());
+        @SuppressWarnings("unchecked")
+        MultiSelectComboBox<RefItem> tracks = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("geo-map-tracks"));
+        assertEquals(Set.of(7L, 9L), tracks.getValue().stream().map(RefItem::id).collect(Collectors.toSet()));
+        assertTrue(LocatorJ._find(RadioButtonGroup.class, spec -> spec.withId("geo-map-color")).isEmpty(), "«Avance» es de produccion");
+        verifyNoInteractions(progressClient);
+
+        GeoMap map = geoMap();
+        assertEquals("region", map.getElement().getAttribute("role"));
+        assertEquals("Mapa de la catenaria", map.getElement().getAttribute("aria-label"));
+        assertEquals(geoMapResponse(), map.response());
+        assertTrue(map.responseJson().contains("\"joinsPrevious\":true") && map.responseJson().contains("\"kp\":\"17525.000\""), map.responseJson());
+        assertFalse(map.responseJson().contains("hasCoordinates"), "el elemento recibe lo que respondio el servicio, sin nada calculado aqui");
+        GeoMap.Options options = map.options();
+        assertEquals(GeoMap.COLOR_BY_TRACK, options.colorBy());
+        assertEquals("4|7,9", options.fitKey());
+        assertEquals(new GeoMap.Tiles(null, null), options.tiles(), "sin MTO_MAP_TILES_URL no hay fondo");
+        assertNull(options.productionMapPath());
+        assertEquals("Ficha", options.texts().get("sheet"));
+        assertEquals("Sin datos de obra", options.texts().get("noProgress"));
+        assertTrue(options.texts().values().stream().allMatch(text -> text.replace("…", "").chars().allMatch(c -> c < 128)),
+                "aqui los textos van sin tildes: " + options.texts());
+        assertEquals(Map.of("17525.000", "17+525", "17580.5", "17+580.5", "17640", "17+640", "100", "0+100", "-77.96", "-0+077.96",
+                "17550.000", "17+550"), options.kpTexts());
+        assertEquals(Map.of("LEVEL_CROSSING", "Paso a nivel", "FERRY_RAMP", "FERRY_RAMP"), options.kindLabels());
+        assertTrue(map.showsAccessPoints());
+
+        assertEquals("3 vias · 3 de 1.205 postes situados", LocatorJ._get(Span.class, spec -> spec.withId("geo-map-summary")).getText());
+        assertEquals(List.of("geo-map-track-7", "geo-map-track-8", "geo-map-track-9"), geoMapRowIds(), "la que no tiene ningun poste situado, al final");
+        assertEquals(Map.of("name", "VIA 1", "package", "EP 4", "count", "2 de 3 postes"), geoMapRow(7));
+        assertEquals(Map.of("name", "VIA 2", "package", "EP 5", "count", "1 de 1.200 postes"), geoMapRow(8));
+        assertEquals(Map.of("name", "VIA 3", "package", "EP 4", "count", "Sin coordenadas"), geoMapRow(9));
+        // El color de cada via es su puesto en la respuesta, tambien con una sin postes situados por delante.
+        assertEquals(GeoMapView.TRACK_PALETTE.get(0), geoMapSwatch(7));
+        assertEquals(GeoMapView.TRACK_PALETTE.get(2), geoMapSwatch(8));
+        assertTrue(LocatorJ._find(NativeButton.class, spec -> spec.withId("geo-map-fit-9")).isEmpty(), "sin postes situados no hay nada que encuadrar");
+        assertTrue(LocatorJ._find(RouterLink.class, spec -> spec.withId("geo-map-production-7")).isEmpty());
+
+        // Lo que el servidor hace sobre el mapa: encuadrar una via, encuadrarlo todo, ir a un poste.
+        geoMapCalls();
+        NativeButton fitTrack = LocatorJ._get(NativeButton.class, spec -> spec.withId("geo-map-fit-8"));
+        assertEquals("8", fitTrack.getElement().getAttribute("data-geomap-track"), "por ahi resalta el elemento la via al pasar");
+        LocatorJ._click(fitTrack);
+        assertEquals(List.of("fitTrack(8)"), geoMapCalls());
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("geo-map-fit")));
+        assertEquals(List.of("fitAll()"), geoMapCalls());
+        ComboBox<GeoMapView.PoleItem> search = comboWithId("geo-map-search");
+        assertEquals("Buscar un poste", search.getAriaLabel().orElseThrow());
+        assertEquals(List.of("P-01 · 17+525 · VIA 1", "P-02 · 17+580.5 · VIA 1", "R-01 · -0+077.96 · VIA 2"),
+                search.getListDataView().getItems().map(GeoMapView.PoleItem::label).toList(), "solo los postes situados");
+        LocatorJ._setValue(search, search.getListDataView().getItems().toList().get(1));
+        assertNull(search.getValue(), "se vacia para buscar otro");
+        assertEquals(List.of("openPole(72)"), geoMapCalls());
+        LocatorJ._setValue(LocatorJ._get(Checkbox.class, spec -> spec.withId("geo-map-access-points")), false);
+        assertFalse(map.showsAccessPoints());
+        verify(trackClient, times(1)).map(any(), any());
+
+        // Otro paquete olvida las vias, y «toda la obra» no manda nada.
+        ComboBox<RefItem> executionPackage = comboWithId("geo-map-package");
+        LocatorJ._setValue(executionPackage, executionPackage.getListDataView().getItems().filter(item -> item.id() == 5L).findFirst().orElseThrow());
+        verify(trackClient).map(5L, null);
+        assertEquals(Map.of("executionPackageId", List.of("5")), currentQuery());
+        assertEquals("5|", geoMap().options().fitKey());
+        assertFalse(geoMap().showsAccessPoints(), "el mapa nuevo nace como dice la casilla");
+        LocatorJ._setValue(executionPackage, null);
+        verify(trackClient).map(null, null);
+        assertTrue(currentQuery().isEmpty());
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("geo-map-refresh")));
+        verify(trackClient, times(2)).map(null, null);
+
+        // Sin config-read la pantalla no existe.
+        loginAs("almacen.lector", "ROLE_STOCK_READ", "ROLE_REALM_CONFIG_READ");
+        UI.getCurrent().navigate(HomeView.class);
+        assertFalse(menuLabels().contains("Mapa"), menuLabels().toString());
+    }
+
+    /**
+     * Sin ningun poste situado no hay mapa: lo dice un aviso, que explica donde se ponen las coordenadas, y la lista
+     * sigue diciendo las vias. Sin vias, se dice. Y un mapa que no llega se avisa y se dice en su sitio, con «Reintentar».
+     */
+    @Test
+    void theCartographicMapSaysWhenNoPoleIsLocatedAndWhenItCannotBeRead() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        stubProductionReferences();
+        TracksMapDto nothingLocated = new TracksMapDto(2, 0, List.of(geoMapResponse().tracks().get(1)), List.of());
+        when(trackClient.map(any(), any())).thenReturn(nothingLocated, new TracksMapDto(null, null, null, null), null)
+                .thenThrow(configurationConflict("BUS-001", "No disponible")).thenReturn(geoMapResponse());
+
+        UI.getCurrent().navigate(GeoMapView.ROUTE);
+        verify(trackClient).map(null, null);
+        Div notice = LocatorJ._get(Div.class, spec -> spec.withId("geo-map-empty"));
+        assertEquals("Sin coordenadas" + GeoMapView.NO_COORDINATES_NOTICE, notice.getElement().getTextRecursively());
+        assertTrue(GeoMapView.NO_COORDINATES_NOTICE.contains("Perfiles"), GeoMapView.NO_COORDINATES_NOTICE);
+        assertTrue(LocatorJ._find(GeoMap.class).isEmpty());
+        assertTrue(LocatorJ._find(ComboBox.class, spec -> spec.withId("geo-map-search")).isEmpty());
+        assertFalse(LocatorJ._get(Button.class, spec -> spec.withId("geo-map-fit")).isEnabled());
+        assertEquals("1 via · 0 de 2 postes situados", LocatorJ._get(Span.class, spec -> spec.withId("geo-map-summary")).getText());
+        assertEquals(List.of("geo-map-track-9"), geoMapRowIds());
+
+        Button refresh = LocatorJ._get(Button.class, spec -> spec.withId("geo-map-refresh"));
+        LocatorJ._click(refresh);
+        assertEquals("0 vias · 0 de 0 postes situados", LocatorJ._get(Span.class, spec -> spec.withId("geo-map-summary")).getText());
+        assertEquals(GeoMapView.NO_TRACKS, LocatorJ._get(Span.class, spec -> spec.withId("geo-map-no-tracks")).getText());
+
+        // Un 200 sin cuerpo es lo mismo: un mapa sin vias, no un fallo.
+        NotificationsKt.clearNotifications();
+        LocatorJ._click(refresh);
+        assertEquals("0 vias · 0 de 0 postes situados", LocatorJ._get(Span.class, spec -> spec.withId("geo-map-summary")).getText());
+        assertEquals(GeoMapView.NO_TRACKS, LocatorJ._get(Span.class, spec -> spec.withId("geo-map-no-tracks")).getText());
+        assertTrue(NotificationsKt.getNotifications().isEmpty());
+
+        NotificationsKt.clearNotifications();
+        LocatorJ._click(refresh);
+        assertEquals(1, NotificationsKt.getNotifications().size(), "el fallo se avisa");
+        assertTrue(LocatorJ._get(Span.class, spec -> spec.withId("geo-map-failure")).getText().startsWith("No se ha podido leer el mapa: "));
+        assertTrue(LocatorJ._find(GeoMap.class).isEmpty());
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("geo-map-retry")));
+        assertEquals(geoMapResponse(), geoMap().response());
+        assertTrue(LocatorJ._get(Button.class, spec -> spec.withId("geo-map-fit")).isEnabled());
+    }
+
+    /** Espera a que el mapa de produccion de cada via pedida haya llegado (o fallado) y se haya pintado. */
+    private static void awaitGeoMapProgress(GeoMapView view, int tracks) {
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
+        while (true) {
+            MockVaadin.clientRoundtrip();
+            Map<Long, GeoMap.Progress> progress = view.progress();
+            if (progress.size() == tracks && progress.values().stream().noneMatch(entry -> GeoMap.PROGRESS_LOADING.equals(entry.status()))) {
+                return;
+            }
+            assertTrue(System.nanoTime() < deadline, "los mapas de produccion no han llegado: " + progress);
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
+        }
+    }
+
+    /**
+     * «Avance» existe solo con production-read. Elegirlo no vuelve a pedir el mapa: pide a mto-production el mapa de cada
+     * via con algun poste situado, en segundo plano, y cada via se pinta cuando llega el suyo: su porcentaje en la lista
+     * y sus estados en el mapa, con los colores del mapa de produccion. Una que falla se queda «Sin datos de obra», sin
+     * aviso, y se vuelve a pedir la siguiente vez; la que llego, no.
+     */
+    @Test
+    void theProgressColourOfTheCartographicMapAsksProductionForEachLocatedTrackAndAFailedOneStaysWithoutData() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(trackClient.map(any(), any())).thenReturn(geoMapResponse());
+        when(progressClient.map(7L)).thenReturn(productionMap());
+        // La VIA 2 falla; la segunda vez que se pide, ademas, tarda: hasta que se le deja contestar esta «Cargando…».
+        java.util.concurrent.CountDownLatch answer = new java.util.concurrent.CountDownLatch(1);
+        when(progressClient.map(8L)).thenThrow(configurationConflict("BUS-001", "No disponible")).thenAnswer(call -> {
+            answer.await(10, java.util.concurrent.TimeUnit.SECONDS);
+            throw configurationConflict("BUS-001", "No disponible");
+        });
+
+        UI.getCurrent().navigate(GeoMapView.class, GeoMapView.query(4L, List.of(), false));
+        GeoMapView view = LocatorJ._get(GeoMapView.class);
+        @SuppressWarnings("unchecked")
+        RadioButtonGroup<String> color = LocatorJ._get(RadioButtonGroup.class, spec -> spec.withId("geo-map-color"));
+        assertEquals(List.of("Por via", "Avance"), color.getListDataView().getItems().map(color.getItemLabelGenerator()::apply).toList());
+        assertEquals(GeoMap.COLOR_BY_TRACK, color.getValue());
+        assertEquals("produccion/mapa", geoMap().options().productionMapPath());
+        RouterLink production = LocatorJ._get(RouterLink.class, spec -> spec.withId("geo-map-production-7"));
+        assertEquals("produccion/mapa?executionPackageId=4&trackId=7", production.getHref());
+        assertEquals("Mapa de produccion de VIA 1", production.getElement().getAttribute("aria-label"));
+        verifyNoInteractions(progressClient);
+
+        NotificationsKt.clearNotifications();
+        LocatorJ._setValue(color, GeoMap.COLOR_BY_PROGRESS);
+        assertEquals(Map.of("executionPackageId", List.of("4"), "color", List.of("progress")), currentQuery());
+        verify(trackClient, times(1)).map(any(), any());
+        assertSame(view, LocatorJ._get(GeoMapView.class));
+        awaitGeoMapProgress(view, 2);
+
+        verify(progressClient).map(7L);
+        verify(progressClient).map(8L);
+        verify(progressClient, never()).map(9L);
+        GeoMap map = geoMap();
+        GeoMap.Options options = map.options();
+        assertEquals(GeoMap.COLOR_BY_PROGRESS, options.colorBy());
+        assertEquals(new GeoMap.State("Hecho", "#2b8a3e", null), options.states().get("DONE"));
+        assertEquals("#e67700", options.states().get("IN_PROGRESS").color());
+        assertEquals("#adb5bd", options.states().get("PENDING").color());
+        assertEquals(new GeoMap.State("Sin datos de obra", "#ced4da", "#868e96"), options.noState());
+        GeoMap.Progress first = view.progress().get(7L);
+        assertEquals(GeoMap.PROGRESS_READY, first.status());
+        assertEquals(new BigDecimal("0.4000"), first.map().ratio());
+        assertEquals(List.of(new GeoMap.ProductionPole("68-2.05 <b>", new BigDecimal("2050.000"), "IN_PROGRESS"),
+                new GeoMap.ProductionPole("68-2.10", new BigDecimal("2100"), "PENDING"),
+                new GeoMap.ProductionPole("68-2.15", new BigDecimal("2150"), "DONE")), first.map().poles());
+        assertEquals(productionMap().spans().size(), first.map().spans().size());
+        assertEquals(GeoMap.Progress.ERROR, view.progress().get(8L));
+        assertEquals(view.progress(), map.progress(), "el elemento tiene el de cada via");
+        assertEquals(Map.of("name", "VIA 1", "package", "EP 4", "count", "2 de 3 postes", "progress", "40 %"), geoMapRow(7));
+        assertEquals(Map.of("name", "VIA 2", "package", "EP 5", "count", "1 de 1.200 postes", "note", "Sin datos de obra"), geoMapRow(8));
+        assertEquals(Map.of("name", "VIA 3", "package", "EP 4", "count", "Sin coordenadas"), geoMapRow(9));
+        assertEquals("#e67700", geoMapSwatch(7));
+        assertEquals("#ced4da", geoMapSwatch(8));
+        assertTrue(NotificationsKt.getNotifications().isEmpty(), "una via sin datos de obra no es un aviso");
+
+        // De vuelta a «Por via» y otra vez al avance: solo se pide lo que fallo.
+        LocatorJ._setValue(color, GeoMap.COLOR_BY_TRACK);
+        assertEquals(Map.of("executionPackageId", List.of("4")), currentQuery());
+        assertEquals(Map.of("name", "VIA 1", "package", "EP 4", "count", "2 de 3 postes"), geoMapRow(7));
+        LocatorJ._setValue(color, GeoMap.COLOR_BY_PROGRESS);
+        assertEquals("Cargando…", geoMapRow(8).get("note"));
+        assertEquals("#ced4da", geoMapSwatch(8));
+        assertEquals("40 %", geoMapRow(7).get("progress"), "la que ya llego no espera a nadie");
+        // El avance de una via que llega solo toca su fila: los botones de la lista (y el foco que tengan) siguen siendo los mismos.
+        NativeButton firstRow = LocatorJ._get(NativeButton.class, spec -> spec.withId("geo-map-fit-7"));
+        NativeButton secondRow = LocatorJ._get(NativeButton.class, spec -> spec.withId("geo-map-fit-8"));
+        RouterLink secondLink = LocatorJ._get(RouterLink.class, spec -> spec.withId("geo-map-production-8"));
+        answer.countDown();
+        awaitGeoMapProgress(view, 2);
+        assertEquals("Sin datos de obra", geoMapRow(8).get("note"));
+        assertEquals(Map.of("name", "VIA 2", "package", "EP 5", "count", "1 de 1.200 postes", "note", "Sin datos de obra"), geoMapRow(8));
+        assertSame(firstRow, LocatorJ._get(NativeButton.class, spec -> spec.withId("geo-map-fit-7")));
+        assertSame(secondRow, LocatorJ._get(NativeButton.class, spec -> spec.withId("geo-map-fit-8")));
+        assertSame(secondLink, LocatorJ._get(RouterLink.class, spec -> spec.withId("geo-map-production-8")));
+        verify(progressClient, times(1)).map(7L);
+        verify(progressClient, times(2)).map(8L);
+        verify(trackClient, times(1)).map(any(), any());
+    }
+
+    /**
+     * Lo que dice el mapa al servidor: «Ficha» en el popup de un poste abre la ficha de ese perfil, la misma que en
+     * Perfiles, y «Mapa de produccion», el mapa de su via, solo a quien tiene production-read.
+     */
+    @Test
+    void aPoleOfTheCartographicMapOpensItsSheetAndTheProductionMapOfItsTrack() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        stubProductionReferences();
+        when(trackClient.map(any(), any())).thenReturn(geoMapResponse());
+        List<Long> asked = new ArrayList<>();
+        stubSheets(List.of(sheetProfile(71L, "P-01", "17525.000"), sheetProfile(72L, "P-02", "17580.500")), asked);
+
+        UI.getCurrent().navigate(GeoMapView.ROUTE);
+        GeoMap map = geoMap();
+        ComponentUtil.fireEvent(map, new GeoMap.OpenSheetEvent(map, true, "lo que sea"));
+        assertTrue(LocatorJ._find(ProfileSheetDialog.class).isEmpty() && asked.isEmpty(), "lo que no es un id no abre nada");
+        ComponentUtil.fireEvent(map, new GeoMap.OpenSheetEvent(map, true, "72"));
+        assertEquals(List.of(72L), asked);
+        ProfileSheetDialog dialog = LocatorJ._get(ProfileSheetDialog.class);
+        assertEquals("Perfil P-02 · KP 17+580.5", dialog.getHeaderTitle());
+        dialog.close();
+        ComponentUtil.fireEvent(map, new GeoMap.OpenProductionMapEvent(map, true, "7", "4"));
+        assertEquals(GeoMapView.ROUTE, UI.getCurrent().getActiveViewLocation().getPath(), "sin production-read no lleva a ningun sitio");
+
+        loginAs("produccion.lector", PRODUCTION_READER);
+        when(progressClient.byTrack(any())).thenReturn(List.of(new TrackProgressSummaryDto(7L, 4L, new BigDecimal("0.5000"))));
+        when(progressClient.map(7L)).thenReturn(productionMap());
+        // La vista abierta sigue como se construyo: los permisos nuevos se ven al volver a entrar.
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(GeoMapView.ROUTE);
+        map = geoMap();
+        ComponentUtil.fireEvent(map, new GeoMap.OpenProductionMapEvent(map, true, "7", "4"));
+        assertEquals("produccion/mapa", UI.getCurrent().getActiveViewLocation().getPath());
+        assertEquals(Map.of("executionPackageId", List.of("4"), "trackId", List.of("7")), currentQuery());
+    }
+
+    /**
+     * Las coordenadas de un perfil se escriben en su editor, en grados decimales, con las reglas de un acceso a via:
+     * cada una en su rango y con seis decimales como mucho, y las dos o ninguna (se marca la que falta). Vaciadas las
+     * dos, viajan a null. Y su ficha las dice, con una raya si no las tiene.
+     */
+    @Test
+    void theCoordinatesOfAProfileAreCheckedInItsEditorAndSaidInItsSheet() {
+        loginAs("config.responsable", "ROLE_CONFIG_READ", "ROLE_CONFIG_WRITE");
+        when(lovClient.findAll(anyString())).thenReturn(List.of(new LovDto(5L, "PT1", "Poste tipo 1", true, null, null, null)));
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(track(3L, "TRACK 1", true, 100L, List.of())), 0, 50));
+        ProfileDto profile = profileWithOneCantilever();
+        when(profileClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(profile), 0, 50));
+        when(profileClient.update(eq(7L), any())).thenAnswer(call -> {
+            ProfileDto sent = call.getArgument(1);
+            profile.setLatitude(sent.getLatitude());
+            profile.setLongitude(sent.getLongitude());
+            return sent;
+        });
+
+        UI.getCurrent().navigate(PROFILES_ROUTE);
+        @SuppressWarnings("unchecked")
+        Grid<ProfileDto> profiles = LocatorJ._get(Grid.class);
+        LocatorJ._click(LocatorJ._get(GridKt._getCellComponent(profiles, 0, "actions"), Button.class, spec -> spec.withId("edit-7")));
+        Dialog dialog = LocatorJ._get(Dialog.class);
+        BigDecimalField latitude = LocatorJ._get(dialog, BigDecimalField.class, spec -> spec.withId("profile-latitude"));
+        BigDecimalField longitude = LocatorJ._get(dialog, BigDecimalField.class, spec -> spec.withId("profile-longitude"));
+        assertEquals("Latitud", latitude.getLabel());
+        assertEquals("Longitud", longitude.getLabel());
+        assertNull(latitude.getValue());
+        Button save = LocatorJ._get(dialog, Button.class, spec -> spec.withText("Guardar"));
+        LocatorJ._setValue(latitude, new BigDecimal("91"));
+        LocatorJ._setValue(longitude, new BigDecimal("34.574119"));
+        LocatorJ._click(save);
+        assertTrue(latitude.isInvalid(), "entre -90 y 90");
+        LocatorJ._setValue(latitude, new BigDecimal("31.669342"));
+        LocatorJ._setValue(longitude, null);
+        LocatorJ._click(save);
+        assertTrue(longitude.isInvalid(), "las coordenadas van juntas: se marca la que falta");
+        assertEquals("Con la latitud va tambien la longitud", longitude.getErrorMessage());
+        LocatorJ._setValue(latitude, null);
+        LocatorJ._setValue(longitude, new BigDecimal("34.5741195"));
+        LocatorJ._click(save);
+        assertTrue(latitude.isInvalid(), "y al reves");
+        assertEquals("Con la longitud va tambien la latitud", latitude.getErrorMessage());
+        assertTrue(longitude.isInvalid(), "seis decimales como mucho");
+        LocatorJ._setValue(longitude, new BigDecimal("181"));
+        LocatorJ._setValue(latitude, new BigDecimal("-31.5"));
+        LocatorJ._click(save);
+        assertTrue(longitude.isInvalid(), "entre -180 y 180");
+        verify(profileClient, never()).update(any(), any());
+        LocatorJ._setValue(longitude, new BigDecimal("-34.574119"));
+        LocatorJ._click(save);
+        verify(profileClient).update(eq(7L), argThat(dto -> new BigDecimal("-31.5").equals(dto.getLatitude())
+                && new BigDecimal("-34.574119").equals(dto.getLongitude()) && Integer.valueOf(2).equals(dto.getVersionNumber())));
+        assertTrue(LocatorJ._find(Dialog.class).isEmpty(), "el dialogo se cierra al guardar");
+
+        // Las leidas se ven en el editor, y vaciadas las dos viajan a null.
+        @SuppressWarnings("unchecked")
+        Grid<ProfileDto> reread = LocatorJ._get(Grid.class);
+        LocatorJ._click(LocatorJ._get(GridKt._getCellComponent(reread, 0, "actions"), Button.class, spec -> spec.withId("edit-7")));
+        Dialog again = LocatorJ._get(Dialog.class);
+        BigDecimalField readLatitude = LocatorJ._get(again, BigDecimalField.class, spec -> spec.withId("profile-latitude"));
+        assertEquals(new BigDecimal("-31.5"), readLatitude.getValue());
+        LocatorJ._setValue(readLatitude, null);
+        LocatorJ._setValue(LocatorJ._get(again, BigDecimalField.class, spec -> spec.withId("profile-longitude")), null);
+        LocatorJ._click(LocatorJ._get(again, Button.class, spec -> spec.withText("Guardar")));
+        verify(profileClient, times(2)).update(eq(7L), any());
+        assertNull(profile.getLatitude());
+        assertNull(profile.getLongitude());
+
+        ProfileDto located = sheetProfile(7L, "17-1.20", "17525.000");
+        located.setLatitude(new BigDecimal("31.669342"));
+        located.setLongitude(new BigDecimal("34.5741"));
+        assertEquals("31.669342, 34.574100", ProfileSheetDialog.coordinates(located));
+        assertEquals("—", ProfileSheetDialog.coordinates(sheetProfile(8L, "17-1.21", "17580.000")));
+        located.setLongitude(null);
+        assertEquals("—", ProfileSheetDialog.coordinates(located), "una sola no es un sitio");
+    }
+
+    /**
+     * El turno de {@code LimitedExecutor} ante un executor que rechaza: en el hilo de quien llama, el rechazo le llega
+     * y su tarea no se queda en la cola; al pasar el turno desde una tarea que termina, no tapa a esa tarea, lo que
+     * espera sigue en la cola en su orden y corre cuando llega otro {@code execute}; y la cuenta de turnos no se pierde.
+     */
+    @Test
+    void theLimitedExecutorNeitherLosesARejectedTaskNorItsTurns() {
+        List<Runnable> submitted = new ArrayList<>();
+        AtomicBoolean rejecting = new AtomicBoolean();
+        java.util.concurrent.Executor delegate = task -> {
+            if (rejecting.get()) {
+                throw new java.util.concurrent.RejectedExecutionException("cerrado");
+            }
+            submitted.add(task);
+        };
+        List<String> ran = new ArrayList<>();
+
+        // En el hilo de quien llama: el rechazo le llega, y esa tarea no corre despues.
+        LimitedExecutor single = new LimitedExecutor(delegate, 1);
+        rejecting.set(true);
+        assertThrows(java.util.concurrent.RejectedExecutionException.class, () -> single.execute(() -> ran.add("rechazada")));
+        rejecting.set(false);
+        single.execute(() -> ran.add("a"));
+        assertEquals(1, submitted.size(), "el turno de la rechazada se devolvio");
+        single.execute(() -> ran.add("b"));
+        single.execute(() -> ran.add("c"));
+        assertEquals(1, submitted.size(), "de una en una");
+
+        // Al pasar el turno: «a» termina sin fallo aunque «b» se rechace, y «b» y «c» siguen esperando.
+        rejecting.set(true);
+        submitted.remove(0).run();
+        assertEquals(List.of("a"), ran);
+        assertTrue(submitted.isEmpty());
+        // Otro rechazo mas en el hilo de quien llama: solo su tarea sale de la cola.
+        assertThrows(java.util.concurrent.RejectedExecutionException.class, () -> single.execute(() -> ran.add("rechazada")));
+        rejecting.set(false);
+        single.execute(() -> ran.add("d"));
+        assertEquals(1, submitted.size(), "sigue habiendo un turno, y uno solo");
+        while (!submitted.isEmpty()) {
+            submitted.remove(0).run();
+        }
+        assertEquals(List.of("a", "b", "c", "d"), ran, "en su orden, y ninguna dos veces");
+
+        // Con dos turnos, la que falla devuelve el suyo y su fallo sale por su hilo.
+        LimitedExecutor pair = new LimitedExecutor(delegate, 2);
+        pair.execute(() -> {
+            throw new IllegalStateException("falla");
+        });
+        pair.execute(() -> ran.add("e"));
+        pair.execute(() -> ran.add("f"));
+        assertEquals(2, submitted.size());
+        assertThrows(IllegalStateException.class, submitted.remove(0)::run);
+        assertEquals(2, submitted.size(), "el turno de la que fallo paso a la siguiente");
+    }
+
+    /**
+     * Lo que el servidor sabe del mapa sin el navegador: los colores de «Por via» son los del nucleo copiado de
+     * mto-frontend (la muestra de cada fila es la linea de su via), el fondo solo es una plantilla http(s) con sus tres
+     * marcas, y las rutas de Infraestructura son las de la SPA.
+     */
+    @Test
+    void theCartographicMapKeepsThePaletteOfItsCoreAndTheInfrastructureRoutesAreTheOnesOfTheSpa() throws java.io.IOException {
+        String core = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/frontend/geomap/geoMapModel.js"));
+        Matcher palette = Pattern.compile("TRACK_PALETTE = Object\\.freeze\\(\\[([^\\]]+)]").matcher(core);
+        assertTrue(palette.find());
+        assertEquals(GeoMapView.TRACK_PALETTE, Pattern.compile("#[0-9a-f]{6}").matcher(palette.group(1)).results().map(MatchResult::group).toList());
+        assertEquals(GeoMapView.TRACK_PALETTE.get(1), GeoMapView.trackColor(11), "en ciclo");
+        for (String copied : List.of("geoMapModel.js", "geoMapLeaflet.js", "geoMap.css")) {
+            assertTrue(java.nio.file.Files.readString(java.nio.file.Path.of("src/main/frontend/geomap", copied)).contains("COPIA de mto-frontend"),
+                    copied + " dice de donde viene");
+        }
+
+        MapProperties osm = new MapProperties(" https://tile.openstreetmap.org/{z}/{x}/{y}.png ", " © OpenStreetMap ");
+        assertEquals(Optional.of("https://tile.openstreetmap.org/{z}/{x}/{y}.png"), osm.tiles());
+        assertEquals(Optional.of("© OpenStreetMap"), osm.attribution());
+        // Un host con guion bajo (un servicio de compose), su puerto y los huecos en la query valen, como en mto-frontend.
+        for (String url : List.of("http://tile_server:8080/{z}/{x}/{y}.png", "HTTPS://tiles.example/wmts?z={z}&x={x}&y={y}")) {
+            assertEquals(Optional.of(url), new MapProperties(url, "©").tiles(), url);
+        }
+        for (String url : Arrays.asList(null, " ", "javascript:alert(1)//{z}/{x}/{y}", "ftp://tiles.example/{z}/{x}/{y}.png",
+                "https://tiles.example/{z}/{x}.png", "https://{s}.tiles.example/{z}/{x}/{y}.png", "tiles.example/{z}/{x}/{y}.png",
+                // Ningun otro hueco, ni una llave suelta: Leaflet falla con uno que no sabe rellenar.
+                "https://tiles.example/{z}/{x}/{y}.png?key={apikey}", "https://tiles.example/{s}/{z}/{x}/{y}.png",
+                "https://tiles.example/{z}/{x}/{y}}.png", "https://tiles.example/{z}/{x}/{y}/{z.png",
+                // Los huecos, en la ruta: nunca en el host ni en el puerto.
+                "https://{z}.tiles.example/{x}/{y}.png", "https://tiles.example:{z}/{x}/{y}.png", "https://{z}{x}{y}",
+                // Sin usuario, y con un host de verdad.
+                "https://user:secret@tiles.example/{z}/{x}/{y}.png", "https://user@tiles.example/{z}/{x}/{y}.png",
+                "https:///{z}/{x}/{y}.png", "https://tiles.example:port/{z}/{x}/{y}.png", "https://tiles.example?{z}{x}{y}",
+                // Ni espacios, ni comillas, ni barras invertidas, ni caracteres de control.
+                "https://tiles.example/{z}/{x}/{y}.png?a b", "https://tiles.example/{z}/{x}/{y}.png\"", "https://tiles.example/{z}/{x}/{y}'.png",
+                "https://tiles.example\\{z}/{x}/{y}.png", "https://tiles.example/{z}/{x}/{y}.png\nX: y", "https://tiles.example/{z}/{x}/{y}\u0000.png")) {
+            assertEquals(Optional.empty(), new MapProperties(url, "©").tiles(), String.valueOf(url));
+            assertEquals(Optional.empty(), new MapProperties(url, "©").attribution(), "sin fondo no hay a quien atribuirlo");
+        }
+        assertEquals(Optional.empty(), osm.tiles().map(url -> new MapProperties(url, " ")).orElseThrow().attribution());
+
+        List<String> routes = ROUTES.getRoutes().stream()
+                .map(view -> view.getAnnotation(Route.class))
+                .filter(Objects::nonNull)
+                .map(Route::value)
+                .filter(route -> route.startsWith(MasterView.ROUTE_PREFIX + "/"))
+                .sorted()
+                .toList();
+        assertEquals(List.of("infraestructura/accesos", "infraestructura/aisladores", "infraestructura/estaciones", "infraestructura/mapa",
+                "infraestructura/paquetes", "infraestructura/perfiles", "infraestructura/seccionadores", "infraestructura/vias"), routes);
     }
 
     // --- Accesos a via (mto-configuration V28) -----------------------------------------------------

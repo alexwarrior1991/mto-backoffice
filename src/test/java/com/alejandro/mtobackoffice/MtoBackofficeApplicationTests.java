@@ -126,6 +126,9 @@ class MtoBackofficeApplicationTests {
     void contextLoadsWithoutKeycloakListening() {
         assertNotNull(context.getBean(LovClient.class));
         assertNotNull(context.getBean(TrackAccessPointClient.class));
+        // Las teselas del mapa cartografico son opcionales: sin MTO_MAP_TILES_URL no hay fondo ni atribucion.
+        assertTrue(context.getBean(com.alejandro.mtobackoffice.configuration.vaadin.MapProperties.class).tiles().isEmpty());
+        assertTrue(context.getBean(com.alejandro.mtobackoffice.configuration.vaadin.MapProperties.class).attribution().isEmpty());
         assertNotNull(context.getBean(UsersClient.class));
         for (Class<?> stockClient : List.of(MaterialClient.class, WarehouseClient.class, SupplierClient.class, ProjectClient.class,
                 AssemblyClient.class, MovementClient.class, ReservationClient.class)) {
