@@ -157,7 +157,7 @@ public class ProfileSheetDialog extends Dialog {
         Div frame = new Div(drawing);
         frame.getStyle().set("overflow", "auto").set("border", "1px solid var(--lumo-contrast-20pct)")
                 .set("border-radius", "var(--lumo-border-radius-m)").set("padding", "var(--lumo-space-xs)").set("background", "#fff");
-        Span legend = new Span(ProfileDrawing.LEGEND);
+        Span legend = new Span(ProfileDrawing.legend(profile));
         legend.setId(LEGEND_ID);
         legend.getStyle().set("font-size", "var(--lumo-font-size-xs)").set("color", "var(--lumo-secondary-text-color)");
         Div left = column(frame, legend);

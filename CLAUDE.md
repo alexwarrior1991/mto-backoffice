@@ -986,6 +986,17 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   dice a qué lado está el poste: se dibuja a la izquierda. Los editores dicen las mismas unidades (`ProfileEditor`,
   `CantileverDialog`): el descentramiento en cm, con signo, y la altura del hilo, la del sistema, la elevación y el
   viento en m.
+- **Que sujeta la catenaria decide que se dibuja en la seccion** (`ProfileDrawing.structure`, `Structure`), con las mismas
+  reglas que `supportStructure` de mto-frontend: lo dice el tipo de soporte (`supportType.code`) y, si no, el de poste. Un
+  poste (`MAST`) con su macizo; un pendolon de portico (`PORTAL`: `S1`, `S2`, `S3` y sus variantes, `C-272`…`C-275`,
+  `SF-2PR`, `Beam Support`, `S-1T-B1`, `CANOPY`), un tubo colgado del dintel, una celosia; un pendolon de tunel (`TUNNEL`:
+  `S1T`, `S2T`, `S3T`), el mismo tubo colgado de la boveda (`vaultY`); un soporte de muro (`WALL`: `S-1T-W/H/R/L`,
+  `S-2T-…`, o sin codigo y con la base por encima del carril). La catenaria rigida (`RIGID`: `OCR SUPPORT`, o todas sus
+  mensulas de tipo `OCR`) no lleva poste, mensula ni sustentador: de la boveda cuelgan dos varillas, el travesano, el
+  aislador y el carril conductor con el hilo en su boca (`Arm.rigid`, `rigidSupport`), y sus cotas son solo la altura de
+  cada hilo y su descentramiento. Lo que no es un poste y no trae medidas se dibuja con las tipicas de lo suyo, y la
+  leyenda de la ficha es la de su estructura (`ProfileDrawing.legend`). Un codigo nuevo de soporte se anade a
+  `structureOfCode`, aqui, en mto-frontend y en `mto-mobile`.
 - **Un trabajo se lanza y se sigue; no se espera.** Lanzar responde 202 con el trabajo, o 429 con
   el trabajo ya rechazado y un `Retry-After` (`TooManyRequestsApiException` trae ese cuerpo, y
   `JobsView` lo apunta como rechazado en vez de tratarlo como un fallo). El progreso lo trae

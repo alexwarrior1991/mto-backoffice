@@ -3532,7 +3532,29 @@ class ViewLayerTest {
         ProfileDto wild = profile.apply(new Object[]{"W", "99999", "9125", "1", List.of(wildArm)});
         ProfileDto none = profile.apply(new Object[]{"sin mensulas", null, null, null, null});
 
-        for (ProfileDto each : List.of(mast, tunnel, empty, wild, none)) {
+        // Lo que no es un poste: un pendolon de portico, uno de tunel y la catenaria rigida.
+        ProfileDto portal = profile.apply(new Object[]{"P", "1782", "-5327", "200", List.of(arm.apply("EMT-1P", "-20"), arm.apply("EMT-2P", "20"))});
+        portal.setSupportType(new LovRef(null, "S2", null));
+        portal.setPoleType(new LovRef(null, "HEB-300", null));
+        CantileverDto dropArm = arm.apply("EMT-1T", "-25");
+        dropArm.setCwHeight(new BigDecimal("5.100"));
+        dropArm.setCatenaryHeight(new BigDecimal("0.900"));
+        ProfileDto drop = profile.apply(new Object[]{"D", "1499", "-5114", "200", List.of(dropArm)});
+        drop.setPoleType(new LovRef(null, "S1T", null));
+        BiFunction<String, String, CantileverDto> rail = (height, stagger) -> {
+            CantileverDto cantilever = new CantileverDto();
+            cantilever.setCantileverType(new LovRef(null, "OCR", null));
+            cantilever.setCwHeight(height == null ? null : new BigDecimal(height));
+            cantilever.setStagger(stagger == null ? null : new BigDecimal(stagger));
+            return cantilever;
+        };
+        ProfileDto rigid = profile.apply(new Object[]{"R", null, null, null, List.of(rail.apply("4.600", "-20"), rail.apply("4.650", "25"))});
+        rigid.setSupportType(new LovRef(null, "OCR SUPPORT", null));
+        rigid.setPoleType(new LovRef(null, "Parafil", null));
+        ProfileDto bareRigid = profile.apply(new Object[]{"R0", null, null, null, List.of(rail.apply(null, null))});
+        bareRigid.setSupportType(new LovRef(null, "OCR SUPPORT", null));
+
+        for (ProfileDto each : List.of(mast, tunnel, empty, wild, none, portal, drop, rigid, bareRigid)) {
             ProfileDrawing.Layout layout = ProfileDrawing.layout(each);
             List<ProfileDrawing.Box> boxes = layout.texts().stream().map(ProfileDrawing::box).toList();
             List<String> overlaps = new ArrayList<>();
@@ -3573,6 +3595,91 @@ class ViewLayerTest {
         assertEquals(4960, inTunnel.baseY(), 0.001);
         assertEquals("-4960 mm", dimensionText(inTunnel, "railToBase"));
         assertTrue(ProfileDrawing.svg(tunnel).contains("data-support=\"tunnel\""));
+
+        // Que sujeta la catenaria lo dice el tipo de soporte y, si no, el tipo de poste (donde a veces se apunta).
+        BiFunction<String, String, ProfileDrawing.Structure> structureOf = (supportType, poleType) -> {
+            ProfileDto dto = new ProfileDto();
+            dto.setSupportType(supportType == null ? null : new LovRef(null, supportType, null));
+            dto.setPoleType(poleType == null ? null : new LovRef(null, poleType, null));
+            return ProfileDrawing.structure(dto);
+        };
+        assertEquals(ProfileDrawing.Structure.MAST, structureOf.apply(null, "HEB-240"));
+        assertEquals(ProfileDrawing.Structure.MAST, structureOf.apply("FLEXIBLE", "HEB-240"));
+        assertEquals(ProfileDrawing.Structure.MAST, structureOf.apply("S2-PS", "HEB-240"));
+        assertEquals(ProfileDrawing.Structure.MAST, structureOf.apply(null, null));
+        for (String code : List.of("S1", "S2", "S3", "S1/B7", "S1(Diag)", "s1-clamp", "C-272", "C-273b", "SF-2PR", "Beam Support", "S-1T-B1")) {
+            assertEquals(ProfileDrawing.Structure.PORTAL, structureOf.apply(code, "HEB-300"), code);
+        }
+        for (String code : List.of("S1T", "S2T", "S3T")) {
+            assertEquals(ProfileDrawing.Structure.TUNNEL, structureOf.apply(null, code), code);
+        }
+        for (String code : List.of("S-1T-W", "S-1T-H", "S-2T-R", "S-1T-L", "SUPL-5 + S-1T-W")) {
+            assertEquals(ProfileDrawing.Structure.WALL, structureOf.apply(null, code), code);
+        }
+        assertEquals(ProfileDrawing.Structure.RIGID, structureOf.apply(" ocr  support ", "Parafil"));
+        // Sin soporte que lo diga: rigida si todas sus mensulas lo son; de muro si la base esta por encima del carril.
+        assertEquals(ProfileDrawing.Structure.RIGID,
+                ProfileDrawing.structure(profile.apply(new Object[]{"r", null, null, null, List.of(rail.apply(null, null))})));
+        assertEquals(ProfileDrawing.Structure.WALL, ProfileDrawing.structure(tunnel));
+
+        // Un pendolon: el tubo baja del dintel (o de la boveda) hasta su base, por encima del carril, sin macizo.
+        ProfileDrawing.Layout hung = ProfileDrawing.layout(portal);
+        assertEquals(ProfileDrawing.Structure.PORTAL, hung.structure());
+        assertTrue(hung.tunnel());
+        assertEquals(5327, hung.baseY(), 0.001);
+        assertEquals(5327, hung.tube().from(), 0.001);
+        assertEquals(hung.structureY(), hung.tube().to(), 0.001);
+        assertTrue(hung.arms().stream().allMatch(each -> each.upperHinge().y() < hung.tube().to()));
+        assertEquals(hung.groundY(), hung.foundationBottom(), 0.001);
+        assertEquals("1782 mm", dimensionText(hung, "gauge"));
+        assertEquals("-5327 mm", dimensionText(hung, "railToBase"));
+        String portalSvg = ProfileDrawing.svg(portal);
+        assertTrue(portalSvg.contains("data-support=\"portal-drop\"") && portalSvg.contains("data-kind=\"beam\""));
+        assertFalse(portalSvg.contains("data-support=\"mast\"") || portalSvg.contains("class=\"foundation\""));
+        ProfileDrawing.Layout underVault = ProfileDrawing.layout(drop);
+        assertEquals(ProfileDrawing.Structure.TUNNEL, underVault.structure());
+        // Bajo la boveda, que en los bordes es mas baja que en su clave.
+        assertTrue(underVault.tube().to() < underVault.structureY());
+        assertEquals(underVault.vaultY(-1499 - 80), underVault.tube().to(), 0.001);
+        String dropSvg = ProfileDrawing.svg(drop);
+        assertTrue(dropSvg.contains("data-support=\"tunnel-drop\"") && dropSvg.contains("data-kind=\"vault\""));
+        // Sin medidas, un pendolon se dibuja con las tipicas de un pendolon, no con las de un poste.
+        ProfileDto bareDropDto = profile.apply(new Object[]{"D0", null, null, null, List.of(arm.apply("EMT-1P", "-20"))});
+        bareDropDto.setSupportType(new LovRef(null, "S1", null));
+        ProfileDrawing.Layout bareDrop = ProfileDrawing.layout(bareDropDto);
+        assertEquals(List.of(5200.0, 1800.0, 5400.0), List.of(bareDrop.baseY(), bareDrop.gauge().drawn(), bareDrop.hingeY()));
+        assertEquals(List.of("cwHeight-0", "systemHeight-0", "stagger-0"), bareDrop.dimensions().stream().map(ProfileDrawing.Dimension::key).toList());
+
+        // La catenaria rigida: ni poste, ni mensula, ni sustentador. El hilo en la boca del carril conductor, colgado de
+        // la boveda por su aislador, su travesano y sus dos varillas.
+        ProfileDrawing.Layout onRail = ProfileDrawing.layout(rigid);
+        assertEquals(ProfileDrawing.Structure.RIGID, onRail.structure());
+        assertNull(onRail.tube());
+        ProfileDrawing.Arm first = onRail.arms().getFirst();
+        assertTrue(first.isRigid());
+        assertNull(first.messenger());
+        assertEquals(new ProfileDrawing.Point(-200, 4600), first.contact());
+        assertEquals(4600 + ProfileDrawing.RIGID_RAIL_HEIGHT, first.rigid().railTop(), 0.001);
+        assertEquals(first.rigid().railTop() + ProfileDrawing.RIGID_INSULATOR, first.rigid().barY(), 0.001);
+        for (ProfileDrawing.Rod rod : first.rigid().rods()) {
+            assertEquals(first.rigid().barY(), rod.from(), 0.001);
+            assertEquals(onRail.vaultY(rod.x()), rod.to(), 0.001);
+            assertTrue(rod.to() > rod.from());
+        }
+        assertEquals(new ProfileDrawing.Point(250, 4650), onRail.arms().get(1).contact());
+        // Sus cotas: la altura de cada hilo y su descentramiento; nada del poste ni del sistema.
+        assertEquals(List.of("cwHeight-0", "cwHeight-1", "stagger-0", "stagger-1"),
+                onRail.dimensions().stream().map(ProfileDrawing.Dimension::key).toList());
+        assertEquals(List.of(), ProfileDrawing.layout(bareRigid).dimensions());
+        String rigidSvg = ProfileDrawing.svg(rigid);
+        assertTrue(rigidSvg.contains("data-support=\"rigid\"") && rigidSvg.contains("data-kind=\"conductor-rail\"")
+                && rigidSvg.contains("data-kind=\"rigid-support\""));
+        assertFalse(rigidSvg.contains("data-kind=\"cantilever\"") || rigidSvg.contains("data-kind=\"messenger\"")
+                || rigidSvg.contains("data-support=\"mast\""));
+        assertTrue(ProfileDrawing.legend(rigid).contains("carril conductor"));
+        assertTrue(ProfileDrawing.legend(portal).contains("pendolon"));
+        assertEquals(ProfileDrawing.LEGEND, ProfileDrawing.legend(mast));
+        assertTrue(ProfileDrawing.svg(mast).contains("data-support=\"mast\""));
 
         // Lo que falta se supone, a trazos, y no lleva cota.
         ProfileDrawing.Layout missing = ProfileDrawing.layout(empty);
