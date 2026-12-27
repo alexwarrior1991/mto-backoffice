@@ -1068,7 +1068,9 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
     cifras, `.`, `-` y `_` (un servicio de compose, `tile_server`) con su puerto si lo lleva, y sin espacios, comillas,
     barras invertidas ni caracteres de control. Sin ella, o con una que no vale, el mapa se dibuja sobre un fondo liso y el navegador no pide nada fuera
     de esta aplicación. Esta aplicación no manda cabecera CSP: si algún día la manda, su `img-src` admite el origen de
-    esa URL y nada más.
+    esa URL y nada más. Cada tesela se pide con `referrerPolicy: 'strict-origin-when-cross-origin'` (solo el origen, sin
+    ruta ni query: lo pone el núcleo copiado), porque OpenStreetMap, o un proveedor con la clave restringida por
+    dominio, contesta 403 a quien no dice de dónde viene.
 - **Un trabajo se lanza y se sigue; no se espera.** Lanzar responde 202 con el trabajo, o 429 con
   el trabajo ya rechazado y un `Retry-After` (`TooManyRequestsApiException` trae ese cuerpo, y
   `JobsView` lo apunta como rechazado en vez de tratarlo como un fallo). El progreso lo trae
