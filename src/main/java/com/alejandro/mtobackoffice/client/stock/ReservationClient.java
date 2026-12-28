@@ -44,11 +44,13 @@ public interface ReservationClient {
     @GetExchange("/{id}")
     ReservationDto findById(@PathVariable("id") UUID id);
 
+    /** {@code originCode}: el codigo del origen (MO-000012), entero y exacto; lo compara el servicio. */
     @GetExchange
     PageResponse<ReservationDto> search(@RequestParam(value = "warehouseId", required = false) UUID warehouseId,
                                         @RequestParam(value = "status", required = false) ReservationStatus status,
                                         @RequestParam(value = "projectId", required = false) UUID projectId,
                                         @RequestParam(value = "materialId", required = false) UUID materialId,
+                                        @RequestParam(value = "originCode", required = false) String originCode,
                                         @RequestParam("page") int page, @RequestParam("size") int size,
                                         @RequestParam("sort") List<String> sort);
 

@@ -41,6 +41,7 @@ public interface MovementClient {
     @GetExchange("/{id}")
     MovementDto findById(@PathVariable("id") UUID id);
 
+    /** {@code user} y {@code originCode} se comparan enteros y exactos en el servicio. */
     @GetExchange
     PageResponse<MovementDto> search(@RequestParam(value = "movementType", required = false) MovementType movementType,
                                      @RequestParam(value = "warehouseId", required = false) UUID warehouseId,
@@ -49,6 +50,7 @@ public interface MovementClient {
                                      @RequestParam(value = "dateFrom", required = false) Instant dateFrom,
                                      @RequestParam(value = "dateTo", required = false) Instant dateTo,
                                      @RequestParam(value = "user", required = false) String user,
+                                     @RequestParam(value = "originCode", required = false) String originCode,
                                      @RequestParam("page") int page, @RequestParam("size") int size,
                                      @RequestParam("sort") List<String> sort);
 }

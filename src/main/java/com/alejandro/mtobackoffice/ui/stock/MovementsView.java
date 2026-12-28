@@ -45,7 +45,8 @@ import java.util.UUID;
  * <p>«Registrado por» es el nombre de usuario entero y exacto, con sus mayusculas, como sale en la
  * columna del usuario de cada apunte ({@code audit.createdBy}): mto-stock lo compara tal cual, y un
  * trozo o con otras mayusculas no encuentra nada. Aqui no se comprueba contra nada: viaja recortado
- * tras la pausa al escribir, como los tipos y los origenes del registro de actividad.</p>
+ * tras la pausa al escribir, como los tipos y los origenes del registro de actividad. «Origen» es igual:
+ * el codigo entero y exacto de la orden o del parte del que viene el apunte ({@code originCode}).</p>
  */
 @Route(value = StockRoutes.MOVEMENTS, layout = MainLayout.class)
 @PageTitle("Movimientos")
@@ -65,13 +66,15 @@ public class MovementsView extends VerticalLayout {
     private final DatePicker from = new DatePicker("Desde");
     private final DatePicker to = new DatePicker("Hasta");
     private final TextField user = new TextField("Registrado por");
+    private final TextField origin = new TextField(StockOrigins.HEADER);
     private final Span count = new Span();
-    private final MovementGrid grid = new MovementGrid(true);
+    private final MovementGrid grid;
     private LazyPages<MovementDto> pages;
 
     public MovementsView(MaterialClient materials, WarehouseClient warehouses, SupplierClient suppliers, ProjectClient projects,
                          MovementClient movements, ReservationClient reservations, AssemblyClient assemblies, AuthenticationContext authentication) {
         this.clients = new StockClients(materials, warehouses, suppliers, projects, movements, reservations, assemblies);
+        this.grid = new MovementGrid(true, authentication);
         setSizeFull();
         type.setId("movements-type");
         type.setItems(MovementType.selectable());
@@ -90,12 +93,19 @@ public class MovementsView extends VerticalLayout {
         user.setPlaceholder("almacen.operario");
         user.setHelperText(USER_HELP);
         user.setValueChangeMode(ValueChangeMode.LAZY);
-        for (Component filter : List.of(type, warehouse, material, project, from, to, user)) {
+        origin.setId("movements-origin");
+        origin.setClearButtonVisible(true);
+        origin.setPlaceholder(StockOrigins.FILTER_PLACEHOLDER);
+        origin.setHelperText(StockOrigins.FILTER_HELP);
+        origin.setValueChangeMode(ValueChangeMode.LAZY);
+        for (Component filter : List.of(type, warehouse, material, project, from, to, user, origin)) {
             ((com.vaadin.flow.component.HasValue<?, ?>) filter).addValueChangeListener(change -> refresh());
         }
-        HorizontalLayout filters = new HorizontalLayout(type, warehouse, material, project, from, to, user);
+        HorizontalLayout filters = new HorizontalLayout(type, warehouse, material, project, from, to, user, origin);
         filters.setAlignItems(FlexComponent.Alignment.BASELINE);
         filters.setWidthFull();
+        // Ocho filtros no caben en una linea: se parten, para que ninguno quede fuera de la pantalla.
+        filters.setWrap(true);
         HorizontalLayout actions = new HorizontalLayout(count, StockOperations.buttons(authentication, clients, this::prefill, movement -> refresh()));
         actions.setAlignItems(FlexComponent.Alignment.BASELINE);
         actions.setWidthFull();
@@ -124,7 +134,7 @@ public class MovementsView extends VerticalLayout {
         String who = user.getValue() == null || user.getValue().isBlank() ? null : user.getValue().trim();
         return clients.movements().search(type.getValue(), id(warehouse.getValue()), project.getValue() == null ? null : project.getValue().id(),
                 material.getValue() == null ? null : material.getValue().id(), StockFormats.startOfDay(from.getValue()),
-                StockFormats.endOfDay(to.getValue()), who, page, size, sort);
+                StockFormats.endOfDay(to.getValue()), who, StockOrigins.filter(origin.getValue()), page, size, sort);
     }
 
     private static UUID id(WarehouseSummaryDto warehouse) {

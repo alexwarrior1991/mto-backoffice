@@ -102,7 +102,7 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   bajo mínimo y libro por material) y `AssemblyClient` (además disponibilidad) resolviendo el
   genérico contra la subinterfaz; `MovementClient` (entradas, salidas, ajustes, transferencias y
   el libro) y `ReservationClient` (alta, modificación, cancelar con un `DELETE` que devuelve
-  cuerpo, liberar, consumir); DTO como records en `client/dto/stock`, con enumerados con etiqueta
+  cuerpo, liberar, consumir; los dos se filtran ademas por `originCode`, el codigo del origen); DTO como records en `client/dto/stock` (tambien `OriginDto` y `OriginType`, de que orden o de que parte viene una reserva o un movimiento), con enumerados con etiqueta
   y tolerantes —ver las reglas—;
   el historial usa `RevisionDto<T>`, `RevisionMetadataDto`, `RevisionOperation` y `AuditDto`, que
   viven en `client/dto` porque mantenimiento los comparte); `client/maintenance` (la API de
@@ -222,7 +222,7 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   entrada, salida, transferencia, ajuste) con `Binder` sobre `MovementForm`, cuyas propiedades se
   llaman como los campos de la petición aunque guarden el resumen elegido; `StockOperations`, los
   botones por permiso; `StockPickers`, los desplegables que buscan en el servidor; `MovementGrid`,
-  las columnas del libro; `ReservationsView` en `almacen/reservas`, la lista paginada con sus
+  las columnas del libro; `StockOrigins`, la celda «Origen» de una reserva o de un movimiento, con su enlace por permiso; `ReservationsView` en `almacen/reservas`, la lista paginada con sus
   filtros y, en cada fila activa, modificar, salida con la reserva, consumir, liberar y cancelar;
   `ReservationDialog` con `Binder` sobre `ReservationForm`; `AssembliesView` en
   `almacen/conjuntos`, un catálogo más cuyo editor (`AssemblyEditorDialog`) lleva la lista de
@@ -500,6 +500,38 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   se registra y el servicio decide: sin disponible es 409 `STK-001`, un material o almacén
   retirado es 400/422, y la notificación lo dice. Lo único que el diálogo exige es lo evidente
   (material, almacén, cantidad positiva, destino distinto del origen).
+- **Un proyecto y un proveedor se nombran con su codigo y su nombre, tambien en Reservas y en el libro**, como en
+  mto-frontend y con el formato de todo el almacen (`StockLabels.codeAndName`, «EP-8 - EP6»; `StockFormats.reference`):
+  el codigo de un proyecto sincronizado es el id interno de su paquete (EP-8 es el paquete «EP6»), y solo confunde. Sin
+  nombre, el codigo; sin proyecto, nada. Lo llevan la columna «Proyecto» de Reservas, «Proveedor / proyecto» del libro
+  (`MovementGrid.counterpart`: el proveedor si lo hay, y si no el proyecto) y lo que nombra una reserva
+  (`ReservationsView.label`, «la reserva de MAT-001 para EP-8 - EP6»: el titulo de su historial y de su editor, el
+  tooltip de cada boton de su fila y el principio de cada confirmacion; `describe`, su linea en el historial; y el aviso
+  al guardarla). El codigo no cambia: `mto-maintenance` busca el proyecto por el. Hay nombres largos («EP RUBI Casa da
+  Musica - Santo Ovidio»): esas dos columnas no llevan ancho automatico (`StockFormats.REFERENCE_WIDTH`, crecen con el
+  sitio que sobra y cortan el texto, que el tooltip de la celda dice entero), y la columna de acciones de Reservas va
+  fija a la derecha (`setFrozenToEnd`), para que ningun boton quede fuera en una pantalla estrecha.
+- **El origen de una reserva y de un movimiento es de `mto-stock`, y aqui solo se ensena y se enlaza**, como en
+  mto-frontend. `origin {type, id, code}` (`OriginDto`, en la reserva, tambien en su historial, y en el movimiento) dice
+  de que orden de mantenimiento (MO-000012) o de que parte de produccion (PR-000003) viene; la salida que consume una
+  reserva hereda el suyo, y eso lo hace el servicio. Es tolerante: el tipo es un enumerado con `UNKNOWN` (`OriginType`),
+  el `id` se guarda como la cadena leida (el de un tipo nuevo puede no ser un UUID, y no debe romper la pagina), y sin
+  la clave (un `mto-stock` anterior) o con `null` no hay origen; nada se inventa para lo de antes, que sigue con su
+  `externalReference`.
+  - La columna «Origen» (`StockOrigins`) esta en Reservas, en Movimientos y en el libro de un material (`MovementGrid`).
+    Con un tipo conocido y el permiso de leer su ficha es un enlace a ella con su codigo: `MAINTENANCE_ORDER` →
+    `mantenimiento/ordenes/{id}` con `maintenance-read`, `PRODUCTION_REPORT` → `produccion/partes/{id}` con
+    `production-read` (los mismos `@RolesAllowed` de esas fichas). Sin ese permiso, el codigo como texto: la ficha no se
+    abriria. Sin origen, la celda vacia. Un tipo desconocido, o un id que no sirve, el codigo como texto, sin enlace,
+    y la lista entera se pinta.
+  - El filtro «Origen» (`reservations-origin`, `movements-origin`; el libro de un material no lo ofrece) es el parametro
+    `originCode` de `mto-stock`: el codigo entero y exacto, que compara el servicio distinguiendo mayusculas. Viaja
+    recortado (en blanco no viaja) tras la pausa al escribir (`ValueChangeMode.LAZY`), como «Registrado por», y su ayuda
+    lo dice (`StockOrigins.FILTER_HELP`). Un trozo da una pagina vacia, no un error.
+    Los filtros de las dos pantallas se parten en varias lineas (`setWrap`): con uno mas no caben en una, y el filtro
+    nuevo, o «Nueva reserva», quedaba fuera de la pantalla a 1280 px.
+  - La linea de una reserva en su historial lleva su codigo detras («… · Consumida · Origen MO-000012»).
+  - Aqui no se manda ningun origen: lo ponen `mto-maintenance` y `mto-production` al reservar y al sacar el material.
 - **El usuario del libro se escribe entero y exacto, y se compara en el servicio.** «Registrado por»
   (`MovementsView`; el libro de un material en `StockView` no lo ofrece) es el parámetro `user` de
   `mto-stock`: el nombre de usuario de `audit.createdBy` (`almacen.operario`,
@@ -621,7 +653,7 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   decide el servicio). Una reserva en duda sí se quita: el servicio la confirma para liberarla, así
   que la confirmación avisa de que pasa por el almacén aunque la línea no tenga reserva todavía.
 - **Los enumerados que se leen de un servicio toleran lo desconocido.** Son los de
-  mantenimiento, los de almacén (`MovementType`, `ReservationStatus`), el del historial
+  mantenimiento, los de almacén (`MovementType`, `ReservationStatus`, `OriginType`), el del historial
   (`RevisionOperation`), los de los trabajos (`JobStatus`, `JobType`), los de notificaciones
   (`ActivityCategory`, `ActivitySeverity`, `ActorKind`, `AccessOutcome`) y los de recursos (también
   `QualificationKind`, `VehicleDocumentKind`, `InstrumentKind` y `AccessPointKind`, la clase de un punto de
@@ -1556,7 +1588,7 @@ material, los cuatro movimientos en sus rutas y la transferencia con dos apuntes
 cancelada con un `DELETE` con cuerpo y liberada o consumida con `POST` sin cuerpo, el conjunto con
 su BOM y su disponibilidad, el historial tipado, el JSON de error de `mto-stock` por alias, y un
 tipo de apunte, un estado de reserva y una operación del historial desconocidos leídos como
-`UNKNOWN`; el
+`UNKNOWN`, y el origen de una reserva y de un movimiento (los dos tipos, uno nuevo como `UNKNOWN`, `null` y sin la clave) con `originCode` en las dos búsquedas; el
 mantenimiento: la lista de órdenes con sus filtros (enumerado por nombre, fecha ISO, `sort`
 repetido) y un valor desconocido leído como `UNKNOWN`, la petición en duda de una línea (reserva,
 salida o desconocida, y cuál se puede quitar), su JSON de error por alias, el merge-patch
@@ -1655,7 +1687,7 @@ la lista filtrada y ordenada en el servicio con las acciones solo en
 las filas activas y cancelar solo con `stock-delete`, lectura sin acciones, el alta con su proyecto
 obligatorio, la modificación sin tocar el material, liberar, cancelar y consumir confirmados y el
 422 `RES-001` notificado, la salida desde una reserva con material, almacén y cantidad fijos y su
-`reservationId`, y una reserva en un estado desconocido con solo el historial; los conjuntos: la lista con sus líneas y la disponibilidad ofrecida a quien solo
+`reservationId`, y una reserva en un estado desconocido con solo el historial, el proyecto de una reserva y el proveedor o el proyecto de un movimiento con su codigo y su nombre (con nombre, largo; sin nombre; sin proyecto), en la columna, en los tooltips, en la confirmacion, en el editor y en el historial, y el origen de una reserva y de un movimiento en las tres tablas (con permiso, el enlace a la orden o al parte; sin el, solo el codigo, y cada tipo con el suyo; sin origen, nada; un tipo desconocido o un id que no sirve, el codigo sin enlace y la lista entera), su filtro que viaja como `originCode` y su codigo en el historial de la reserva; los conjuntos: la lista con sus líneas y la disponibilidad ofrecida a quien solo
 lee, la disponibilidad por almacén con el componente que limita, el alta con sus líneas (la lista
 vacía rechazada antes de llamar, la línea sin material ni cantidad, el material repetido
 sustituido) y la modificación con la lista entera y `active`; el historial: paginado y la más

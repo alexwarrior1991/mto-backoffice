@@ -38,7 +38,7 @@ public class ReservationDialog extends Dialog {
     public ReservationDialog(ReservationDto existing, StockClients clients, Runnable saved) {
         boolean creating = existing == null;
         this.form = ReservationForm.of(existing);
-        setHeaderTitle(creating ? "Nueva reserva" : "Modificar reserva de " + existing.material().code());
+        setHeaderTitle(creating ? "Nueva reserva" : "Modificar " + ReservationsView.label(existing));
         setCloseOnOutsideClick(false);
         setWidth("min(44rem, 96vw)");
 
@@ -90,7 +90,7 @@ public class ReservationDialog extends Dialog {
                     : clients.reservations().update(existing.id(), form.toUpdateRequest());
             close();
             Notification.show((existing == null ? "Reserva registrada: " : "Reserva modificada: ") + StockFormats.quantity(reservation.quantity())
-                            + " " + unit(reservation.material()) + " de " + reservation.material().code() + " para " + reservation.project().code(),
+                            + " " + unit(reservation.material()) + " de " + reservation.material().code() + ReservationsView.forProject(reservation),
                     4000, Notification.Position.BOTTOM_START).addThemeVariants(NotificationVariant.LUMO_SUCCESS);
             saved.run();
         } catch (ValidationApiException validation) {
