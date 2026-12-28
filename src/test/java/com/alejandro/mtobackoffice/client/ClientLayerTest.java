@@ -431,6 +431,7 @@ class ClientLayerTest {
     private InstrumentClient instrumentClient;
     private ResourcesReportClient resourcesReportClient;
     private com.alejandro.mtobackoffice.client.production.ProgressClient progressClient;
+    private com.alejandro.mtobackoffice.client.production.ProgressMarkingClient progressMarkingClient;
     private com.alejandro.mtobackoffice.client.production.DailyReportClient dailyReportClient;
     private com.alejandro.mtobackoffice.client.production.WireRunClient wireRunClient;
     private com.alejandro.mtobackoffice.client.production.ProductionCatalogClient productionCatalogClient;
@@ -480,6 +481,8 @@ class ClientLayerTest {
         resourcesReportClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(ResourcesReportClient.class);
         progressClient = GatewayClientConfiguration.proxyFactory(restClient)
                 .createClient(com.alejandro.mtobackoffice.client.production.ProgressClient.class);
+        progressMarkingClient = GatewayClientConfiguration.proxyFactory(restClient)
+                .createClient(com.alejandro.mtobackoffice.client.production.ProgressMarkingClient.class);
         dailyReportClient = GatewayClientConfiguration.proxyFactory(restClient)
                 .createClient(com.alejandro.mtobackoffice.client.production.DailyReportClient.class);
         wireRunClient = GatewayClientConfiguration.proxyFactory(restClient)
@@ -6034,6 +6037,86 @@ class ClientLayerTest {
         assertEquals("C-01 · Montaje 1", teams.getFirst().label());
         assertEquals("PER-000003 · Yossi Cohen", teams.getFirst().crew().getFirst().label());
         assertEquals("68-2.05 (kp 2050)", elements.getFirst().label());
+        server.verify();
+    }
+
+    /**
+     * El avance puesto a mano: como esta cada actividad en unas vias (cada una repetida, o ninguna: todo el paquete), marcar
+     * y desmarcar sin lo vacio, lo marcado, deshacerlo, y los cantones propuestos dados de alta de una vez. La tira dice que
+     * celdas y que metros se pusieron a mano; de un servicio anterior, sin esas claves, ninguno.
+     */
+    @Test
+    void theProgressMarkedByHandWithItsStatusItsRequestsAndItsHistory() {
+        org.springframework.test.json.JsonCompareMode strict = org.springframework.test.json.JsonCompareMode.STRICT;
+        String markings = PRODUCTION + "/progress/markings";
+        String element = "8192a3b4-0000-4000-8000-000000000001";
+        server.expect(requestTo(markings + "/status?executionPackageId=4&trackId=7&trackId=8")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"executionPackageId\":4,\"trackIds\":[7,8],\"activities\":[{\"code\":\"POLE_ERECTION\",\"name\":\"Izado de poste\","
+                        + "\"stage\":\"POLE\",\"scope\":\"PROFILE\",\"unit\":\"UNIT\",\"total\":120,\"done\":48,\"draft\":0,\"manual\":40,\"pending\":72,"
+                        + "\"ratio\":0.4},{\"code\":\"NEW\",\"stage\":\"TESTING\",\"scope\":\"TUNNEL\",\"unit\":\"KM\",\"pending\":0}],"
+                        + "\"tracksWithoutWireRuns\":[8]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(markings + "/status?executionPackageId=4")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(markings)).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"executionPackageId\":4,\"activityCodes\":[\"POLE_ERECTION\"]}", strict))
+                .andRespond(withSuccess("{\"markingId\":\"" + REPORT_ID + "\",\"lines\":[{\"activityCode\":\"POLE_ERECTION\",\"activityName\":\"Izado de poste\","
+                        + "\"unit\":\"UNIT\",\"changed\":72,\"alreadyDone\":48,\"draft\":0}]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(markings)).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"executionPackageId\":4,\"trackIds\":[7],\"activityCodes\":[\"DROPPERS\"],\"fromKp\":17525.5,\"toKp\":18200,"
+                        + "\"notes\":\"Antes de 2026\"}", strict))
+                .andRespond(withSuccess("{\"markingId\":null,\"lines\":[]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(markings + "/clear")).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"executionPackageId\":4,\"trackIds\":[7],\"activityCodes\":[\"POLE_ERECTION\"],\"elementIds\":[\"" + element + "\"]}", strict))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+        String marking = "{\"id\":\"" + REPORT_ID + "\",\"executionPackageId\":4,\"trackIds\":[7],\"activities\":[{\"code\":\"POLE_ERECTION\","
+                + "\"name\":\"Izado de poste\"}],\"elements\":72,\"metres\":0,\"remainingElements\":70,\"remainingMetres\":0,"
+                + "\"markedAt\":\"2026-12-20T10:00:00Z\",\"markedBy\":\"produccion.responsable\"";
+        server.expect(requestTo(markings + "?executionPackageId=4&page=1&size=20")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(stockPage(marking + "}", 1, 20, 21), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(markings + "/" + REPORT_ID + "/undo")).andExpect(method(HttpMethod.POST)).andExpect(content().string(""))
+                .andRespond(withSuccess(marking + ",\"undoneAt\":\"2026-12-21T10:00:00Z\",\"undoneBy\":\"produccion.responsable\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/wire-runs/proposals")).andExpect(method(HttpMethod.POST))
+                .andExpect(content().json("{\"trackIds\":[7,8]}", strict))
+                .andRespond(withSuccess("{\"created\":[{\"code\":\"C-01\"}],\"toReview\":[{\"code\":\"C-02\",\"trackId\":7,\"warning\":\"1600 m\"}],\"skipped\":[8]}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/tracks/7/progress")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"trackId\":7,\"elements\":[{\"id\":\"" + element + "\",\"type\":\"CANTILEVER\",\"code\":\"C1\",\"parentSourceId\":31,"
+                        + "\"sourceEntityId\":52,\"cells\":{\"CANTILEVER_ASSEMBLY\":{\"state\":\"DONE\",\"markingId\":\"" + REPORT_ID + "\"},"
+                        + "\"CANTILEVER_ADJUSTMENT\":{\"state\":\"PENDING\"}}}],\"wireRuns\":[{\"code\":\"C-01\",\"system\":\"TRAMWAY\","
+                        + "\"metres\":{\"DROPPERS\":{\"done\":80,\"draft\":0,\"manual\":30},\"OLD\":{\"done\":80,\"draft\":0}}}]}", MediaType.APPLICATION_JSON));
+
+        var status = asUser(() -> progressMarkingClient.status(4L, List.of(7L, 8L)));
+        var whole = asUser(() -> progressMarkingClient.status(4L, List.of()));
+        var marked = asUser(() -> progressMarkingClient.mark(
+                com.alejandro.mtobackoffice.client.dto.production.MarkingRequest.everything(4L, List.of(), List.of("POLE_ERECTION"), " ")));
+        var nothing = asUser(() -> progressMarkingClient.mark(com.alejandro.mtobackoffice.client.dto.production.MarkingRequest.onWireRuns(4L, 7L,
+                List.of("DROPPERS"), List.of(), new BigDecimal("17525.5"), new BigDecimal("18200"), " Antes de 2026 ")));
+        var cleared = asUser(() -> progressMarkingClient.clear(com.alejandro.mtobackoffice.client.dto.production.MarkingRequest.onElements(4L, 7L,
+                List.of("POLE_ERECTION"), List.of(UUID.fromString(element)), null)));
+        var history = asUser(() -> progressMarkingClient.search(4L, 1, 20));
+        var undone = asUser(() -> progressMarkingClient.undo(UUID.fromString(REPORT_ID)));
+        var created = asUser(() -> wireRunClient.createFromProposals(
+                new com.alejandro.mtobackoffice.client.dto.production.WireRunsFromProposalsRequest(List.of(7L, 8L))));
+        var strip = asUser(() -> progressClient.track(7L));
+
+        assertTrue(status.activities().getFirst().isPending());
+        assertEquals(com.alejandro.mtobackoffice.client.dto.production.WorkStage.UNKNOWN, status.activities().get(1).stage(), "una fase nueva, desconocida");
+        assertFalse(status.activities().get(1).isPending());
+        assertEquals(List.of(8L), status.tracksWithoutWireRuns());
+        assertTrue(whole.activities().isEmpty());
+        assertEquals(new BigDecimal("72"), marked.lines().getFirst().changed());
+        assertNull(nothing.markingId());
+        assertTrue(cleared.lines().isEmpty());
+        assertFalse(history.content().getFirst().isUndone());
+        assertTrue(undone.isUndone());
+        assertEquals(List.of("C-01", "C-02", "8"), List.of(created.created().getFirst().code(), created.toReview().getFirst().code(),
+                String.valueOf(created.skipped().getFirst())));
+        var cantilever = strip.elements().getFirst();
+        assertEquals(31L, cantilever.parentSourceId());
+        assertEquals(UUID.fromString(REPORT_ID), cantilever.cells().get("CANTILEVER_ASSEMBLY").markingId());
+        assertNull(cantilever.cells().get("CANTILEVER_ADJUSTMENT").markingId());
+        assertEquals(new BigDecimal("30"), strip.wireRuns().getFirst().metres().get("DROPPERS").manual());
+        assertNull(strip.wireRuns().getFirst().metres().get("OLD").manual());
         server.verify();
     }
 

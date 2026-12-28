@@ -7,6 +7,7 @@ import com.alejandro.mtobackoffice.client.configuration.TrackClient;
 import com.alejandro.mtobackoffice.client.production.DailyReportClient;
 import com.alejandro.mtobackoffice.client.production.ProductionCatalogClient;
 import com.alejandro.mtobackoffice.client.production.ProgressClient;
+import com.alejandro.mtobackoffice.client.production.ProgressMarkingClient;
 import com.alejandro.mtobackoffice.client.production.WireRunClient;
 import com.alejandro.mtobackoffice.client.stock.MaterialClient;
 import com.alejandro.mtobackoffice.client.stock.WarehouseClient;
@@ -18,7 +19,7 @@ import org.springframework.stereotype.Component;
  * los dos de mto-stock, para elegir el material y el almacen de una linea de material y nombrar su almacen.
  */
 @Component
-public record ProductionClients(ProgressClient progress, DailyReportClient reports, WireRunClient wireRuns, ProductionCatalogClient catalog,
+public record ProductionClients(ProgressClient progress, ProgressMarkingClient markings, DailyReportClient reports, WireRunClient wireRuns, ProductionCatalogClient catalog,
                                 MaterialClient materials, WarehouseClient warehouses,
                                 ExecutionPackageClient packages, StationClient stations, TrackClient tracks, BusinessEntityClient companies) {
 }

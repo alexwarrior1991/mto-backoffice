@@ -8,6 +8,16 @@ import com.alejandro.mtobackoffice.ui.master.MasterView;
 import com.vaadin.flow.component.html.NativeButton;
 import com.vaadin.flow.component.html.UnorderedList;
 import java.util.regex.MatchResult;
+import com.alejandro.mtobackoffice.ui.production.MarkProgressView;
+import com.alejandro.mtobackoffice.ui.production.Marks;
+import com.alejandro.mtobackoffice.client.dto.production.MarkingDto;
+import com.alejandro.mtobackoffice.client.dto.production.MarkingRequest;
+import com.alejandro.mtobackoffice.client.dto.production.MarkingResultDto;
+import com.alejandro.mtobackoffice.client.dto.production.MarkingStatusDto;
+import com.alejandro.mtobackoffice.client.dto.production.WireRunsFromProposalsDto;
+import com.alejandro.mtobackoffice.client.dto.production.WireRunsFromProposalsRequest;
+import com.vaadin.flow.component.tabs.Tab;
+import com.vaadin.flow.component.tabs.Tabs;
 import com.alejandro.mtobackoffice.ui.production.DailyReportDetailView;
 import com.alejandro.mtobackoffice.ui.production.ReportVehiclesDialog;
 import com.alejandro.mtobackoffice.client.dto.production.FleetVehicleDto;
@@ -760,6 +770,8 @@ class ViewLayerTest {
     private ResourcesReportClient resourcesReportClient;
     @MockitoBean
     private com.alejandro.mtobackoffice.client.production.ProgressClient progressClient;
+    @MockitoBean
+    private com.alejandro.mtobackoffice.client.production.ProgressMarkingClient progressMarkingClient;
     @MockitoBean
     private com.alejandro.mtobackoffice.client.production.DailyReportClient dailyReportClient;
     @MockitoBean
@@ -16481,10 +16493,303 @@ class ViewLayerTest {
     /** Las rutas de produccion son las de mto-frontend. */
     @Test
     void theProductionRoutesAreTheOnesOfTheSpa() {
-        assertEquals(List.of("produccion", "produccion/mapa", "produccion/vias", "produccion/partes", "produccion/cantones", "produccion/planificacion",
+        assertEquals(List.of("produccion", "produccion/mapa", "produccion/marcar", "produccion/vias", "produccion/partes", "produccion/cantones", "produccion/planificacion",
                         "produccion/rendimientos", "produccion/actividades"),
-                List.of(ProductionRoutes.PREFIX, ProductionRoutes.MAP, ProductionRoutes.TRACKS, ProductionRoutes.REPORTS, ProductionRoutes.WIRE_RUNS, ProductionRoutes.TARGETS,
+                List.of(ProductionRoutes.PREFIX, ProductionRoutes.MAP, ProductionRoutes.MARK, ProductionRoutes.TRACKS, ProductionRoutes.REPORTS, ProductionRoutes.WIRE_RUNS, ProductionRoutes.TARGETS,
                         ProductionRoutes.PERFORMANCE, ProductionRoutes.ACTIVITIES));
+    }
+
+    // --- Marcar avance a mano, sin parte diario ---------------------------------------------------------
+
+    private static final UUID MARKING = UUID.fromString("91a2b3c4-0000-4000-8000-000000000001");
+    private static final UUID ELEMENT3 = UUID.fromString("8192a3b4-0000-4000-8000-000000000003");
+    private static final UUID CANTILEVER1 = UUID.fromString("8192a3b4-0000-4000-8000-000000000009");
+    private static final UUID WIRE_RUN2 = UUID.fromString("708192a3-0000-4000-8000-000000000004");
+    private static final TrackProgressDto.Cell PENDING_CELL = new TrackProgressDto.Cell(CellState.PENDING, null, null, null);
+    private static final TrackProgressDto.Cell REPORT_CELL = new TrackProgressDto.Cell(CellState.DONE, REPORT, "PR-000042", LocalDate.of(2026, 12, 3));
+    private static final TrackProgressDto.Cell MANUAL_CELL = new TrackProgressDto.Cell(CellState.DONE, null, null, null, MARKING);
+
+    private static TrackProgressDto.Element pole(UUID id, String code, String kp, long source, TrackProgressDto.Cell cell) {
+        return new TrackProgressDto.Element(id, WorkElementType.PROFILE, code, new BigDecimal(kp), 1, null, source, true, Map.of("FOUNDATION_CONCRETE", cell));
+    }
+
+    private static MarkingResultDto.Line markedLine(String changed, String alreadyDone, String draft) {
+        return new MarkingResultDto.Line("FOUNDATION_CONCRETE", "Hormigonado de macizo", WorkUnit.UNIT, new BigDecimal(changed), new BigDecimal(alreadyDone),
+                new BigDecimal(draft));
+    }
+
+    /** Una via con tres postes (de un parte, a mano y pendiente), una mensula y dos cantones; la celda del segundo y la del tercero, las que se digan. */
+    private static TrackProgressDto markableTrack(TrackProgressDto.Cell second, TrackProgressDto.Cell third) {
+        return new TrackProgressDto(7L, 4L, new BigDecimal("0.5"), List.of(
+                new TrackProgressDto.Activity("FOUNDATION_CONCRETE", "Hormigonado de macizo", WorkScope.PROFILE, WorkUnit.UNIT, null, null, null),
+                new TrackProgressDto.Activity("CANTILEVER_ASSEMBLY", "Montaje de mensulas", WorkScope.CANTILEVER, WorkUnit.UNIT, null, null, null),
+                new TrackProgressDto.Activity("MESSENGER_STRINGING", "Tendido de sustentador", WorkScope.WIRE_RUN, WorkUnit.METRE, null, null, null)),
+                List.of(pole(ELEMENT1, "68-1", "1000", 1, REPORT_CELL), pole(ELEMENT2, "68-2", "1050", 2, second), pole(ELEMENT3, "68-3", "1100", 3, third),
+                        new TrackProgressDto.Element(CANTILEVER1, WorkElementType.CANTILEVER, "C1", new BigDecimal("1050"), 1, 2L, 52L, true,
+                                Map.of("CANTILEVER_ASSEMBLY", PENDING_CELL))),
+                List.of(new TrackProgressDto.WireRun(WIRE_RUN, "C-01", new BigDecimal("1000"), new BigDecimal("2200.5"), new BigDecimal("1200.500"), true,
+                                Map.of("MESSENGER_STRINGING", new TrackProgressDto.Metres(new BigDecimal("1200.5"), BigDecimal.ZERO, new BigDecimal("700.5")))),
+                        new TrackProgressDto.WireRun(WIRE_RUN2, "C-02", new BigDecimal("2200"), new BigDecimal("3400.5"), new BigDecimal("1200.5"), true,
+                                Map.of("MESSENGER_STRINGING", new TrackProgressDto.Metres(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)))));
+    }
+
+    private void stubMarkings() {
+        stubProductionReferences();
+        when(progressClient.byTrack(4L)).thenReturn(List.of(new TrackProgressSummaryDto(7L, 4L, new BigDecimal("0.5000")),
+                new TrackProgressSummaryDto(8L, 4L, BigDecimal.ZERO)));
+        when(progressClient.track(7L)).thenReturn(markableTrack(MANUAL_CELL, PENDING_CELL));
+        when(progressMarkingClient.status(any(), any())).thenReturn(new MarkingStatusDto(4L, List.of(), List.of(
+                new MarkingStatusDto.Activity("FOUNDATION_CONCRETE", "Hormigonado de macizo", WorkStage.FOUNDATION, WorkScope.PROFILE, WorkUnit.UNIT,
+                        new BigDecimal("120"), new BigDecimal("48"), new BigDecimal("3"), new BigDecimal("40"), new BigDecimal("69"), new BigDecimal("0.4")),
+                new MarkingStatusDto.Activity("SETTING_OUT", "Replanteo", WorkStage.FOUNDATION, WorkScope.PROFILE, WorkUnit.UNIT, new BigDecimal("120"),
+                        new BigDecimal("120"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE),
+                new MarkingStatusDto.Activity("MESSENGER_STRINGING", "Tendido de sustentador", WorkStage.WIRING, WorkScope.WIRE_RUN, WorkUnit.METRE,
+                        new BigDecimal("2401"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("2401"), BigDecimal.ZERO)), List.of()));
+        when(progressMarkingClient.mark(any())).thenReturn(new MarkingResultDto(MARKING, List.of(markedLine("1", "0", "0"))));
+        when(progressMarkingClient.clear(any())).thenReturn(new MarkingResultDto(null, List.of(markedLine("1", "0", "0"))));
+    }
+
+    /** La casilla de una fila en una actividad: su boton, su enlace al parte, o nada. */
+    private static Component markCell(int row, String activityCode) {
+        return GridKt._getCellComponent(gridWithId("mark-grid"), row, activityCode);
+    }
+
+    private static String markLabel(int row, String activityCode) {
+        return markCell(row, activityCode).getElement().getAttribute("aria-label");
+    }
+
+    /** Marcar a mano es de quien aprueba los partes: ni el menu ni la ruta, con uno solo de los dos permisos. */
+    @Test
+    void markingByHandNeedsToSuperviseAndToWrite() {
+        stubMarkings();
+        when(progressClient.summary(any())).thenReturn(new ProgressSummaryDto(null, null, BigDecimal.ZERO, null, null, List.of()));
+        for (String[] roles : List.of(PRODUCTION_READER, PRODUCTION_FOREMAN, new String[] {"ROLE_PRODUCTION_READ", "ROLE_PRODUCTION_SUPERVISE"})) {
+            loginAs("produccion.otro", roles);
+            UI.getCurrent().navigate(HomeView.class);
+            assertFalse(menuLabels().contains("Marcar avance"), String.join(", ", roles));
+            UI.getCurrent().navigate(ProductionRoutes.PREFIX);
+            assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("progress-mark")).isEmpty(), "ni desde el panel");
+            assertThrows(Throwable.class, () -> UI.getCurrent().navigate(ProductionRoutes.MARK), String.join(", ", roles));
+            assertTrue(LocatorJ._find(MarkProgressView.class).isEmpty(), String.join(", ", roles));
+        }
+        verify(progressMarkingClient, never()).status(any(), any());
+
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        UI.getCurrent().navigate(HomeView.class);
+        assertTrue(menuLabels().contains("Marcar avance"), menuLabels().toString());
+    }
+
+    /** Se pide un paquete; una actividad, o todo, se marca al 100 % diciendo antes cuanto y que no se toca. */
+    @Test
+    void anActivityIsMarkedAtOneHundredPercentAfterSayingHowMuch() {
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        stubMarkings();
+        UI.getCurrent().navigate(ProductionRoutes.MARK);
+        assertEquals("Elige el paquete de ejecucion de lo que quieres marcar.", spanText("mark-choose"));
+        verify(progressMarkingClient, never()).status(any(), any());
+
+        ComboBox<RefItem> executionPackage = comboWithId("mark-package");
+        LocatorJ._setValue(executionPackage, executionPackage.getListDataView().getItems().filter(item -> item.id() == 4L).findFirst().orElseThrow());
+        verify(progressMarkingClient).status(4L, List.of());
+        assertEquals("48 de 120 ud · 40 ud a mano · 3 ud en un parte en borrador", spanText("mark-details-FOUNDATION_CONCRETE"));
+        assertFalse(LocatorJ._get(Button.class, spec -> spec.withId("mark-complete-SETTING_OUT")).isEnabled(), "lo entero no se marca otra vez");
+        assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("mark-stage-WIRING")).isEmpty(), "una fase de una actividad no lleva otro boton");
+
+        when(progressMarkingClient.mark(any())).thenReturn(new MarkingResultDto(MARKING, List.of(markedLine("69", "48", "3"))));
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("mark-notes")), "Antes de 2026");
+        click("mark-complete-FOUNDATION_CONCRETE");
+        ConfirmDialog confirm = LocatorJ._get(ConfirmDialog.class);
+        verify(progressMarkingClient, never()).mark(any());
+        ConfirmDialogKt._fireConfirm(confirm);
+        verify(progressMarkingClient).mark(new MarkingRequest(4L, null, List.of("FOUNDATION_CONCRETE"), null, null, null, null, "Antes de 2026"));
+        NotificationsKt.expectNotifications("Marcado como hecho: Hormigonado de macizo, 69 ud. En un parte en borrador hay 3 ud, que no se tocan.");
+        verify(progressMarkingClient, times(2)).status(4L, List.of());
+
+        click("mark-all");
+        ConfirmDialogKt._fireConfirm(LocatorJ._get(ConfirmDialog.class));
+        verify(progressMarkingClient).mark(new MarkingRequest(4L, null, List.of("FOUNDATION_CONCRETE", "MESSENGER_STRINGING"), null, null, null, null, "Antes de 2026"));
+    }
+
+    /** Uno a uno: tocar una casilla la marca, tocar una puesta a mano la quita, y lo de un parte lleva a su parte. */
+    @Test
+    void aSingleCellIsMarkedAndClearedAndTheOneOfAReportLeadsToIt() {
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        stubMarkings();
+        UI.getCurrent().navigate(ProductionRoutes.MARK + "?executionPackageId=4&trackId=7&view=elements");
+        verify(progressMarkingClient, never()).status(any(), any());
+
+        assertEquals(3, GridKt._size(gridWithId("mark-grid")));
+        RouterLink report = (RouterLink) markCell(0, "FOUNDATION_CONCRETE");
+        assertEquals(ProductionRoutes.REPORTS + "/" + REPORT, report.getHref());
+        assertEquals("Hormigonado de macizo en 68-1: hecha, parte PR-000042", markLabel(0, "FOUNDATION_CONCRETE"));
+        assertEquals("Hormigonado de macizo en 68-2: puesta a mano", markLabel(1, "FOUNDATION_CONCRETE"));
+        assertEquals("Hormigonado de macizo en 68-3: pendiente", markLabel(2, "FOUNDATION_CONCRETE"));
+
+        when(progressClient.track(7L)).thenReturn(markableTrack(MANUAL_CELL, MANUAL_CELL));
+        LocatorJ._click((NativeButton) markCell(2, "FOUNDATION_CONCRETE"));
+        verify(progressMarkingClient).mark(MarkingRequest.onElements(4L, 7L, List.of("FOUNDATION_CONCRETE"), List.of(ELEMENT3), null));
+        assertEquals("Hormigonado de macizo en 68-3: puesta a mano", markLabel(2, "FOUNDATION_CONCRETE"));
+        NotificationsKt.expectNoNotifications();
+
+        when(progressClient.track(7L)).thenReturn(markableTrack(PENDING_CELL, MANUAL_CELL));
+        LocatorJ._click((NativeButton) markCell(1, "FOUNDATION_CONCRETE"));
+        verify(progressMarkingClient).clear(MarkingRequest.onElements(4L, 7L, List.of("FOUNDATION_CONCRETE"), List.of(ELEMENT2), null));
+        assertEquals("Hormigonado de macizo en 68-2: pendiente", markLabel(1, "FOUNDATION_CONCRETE"));
+        // Lo releido se queda tambien al filtrar la tabla, que la vuelve a pintar entera.
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("mark-search")), "68-2");
+        assertEquals(1, GridKt._size(gridWithId("mark-grid")));
+        assertEquals("Hormigonado de macizo en 68-2: pendiente", markLabel(0, "FOUNDATION_CONCRETE"));
+
+        // Si otra persona ya lo registro no cambia nada, y se dice; un rechazo se notifica, y la via se relee igual.
+        when(progressMarkingClient.mark(any())).thenReturn(new MarkingResultDto(null, List.of(markedLine("0", "1", "0"))));
+        LocatorJ._click((NativeButton) markCell(0, "FOUNDATION_CONCRETE"));
+        NotificationsKt.expectNotifications("No habia nada que marcar: ya estaba hecho.");
+        when(progressMarkingClient.mark(any())).thenThrow(maintenanceError(409, "PRG-001", "x"));
+        LocatorJ._click((NativeButton) markCell(0, "FOUNDATION_CONCRETE"));
+        verify(progressClient, times(5)).track(7L);
+    }
+
+    /** Una mensula se nombra con su poste; un canton se marca entero al tocarlo, y uno entero puesto a mano se quita. */
+    @Test
+    void cantileversAreNamedAfterTheirPoleAndWireRunsAreMarkedWhole() {
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        stubMarkings();
+        UI.getCurrent().navigate(ProductionRoutes.MARK + "?executionPackageId=4&trackId=7&view=elements");
+        Tabs kinds = LocatorJ._get(Tabs.class, spec -> spec.withId("mark-kinds"));
+        assertEquals(List.of("Postes (3)", "Mensulas (1)", "Cantones (2)"), kinds.getChildren().map(tab -> ((Tab) tab).getLabel()).toList());
+        kinds.setSelectedIndex(1);
+        assertEquals("Montaje de mensulas en C1 · poste 68-2: pendiente", markLabel(0, "CANTILEVER_ASSEMBLY"));
+
+        LocatorJ._get(Tabs.class, spec -> spec.withId("mark-kinds")).setSelectedIndex(2);
+        assertEquals("Tendido de sustentador en C-01: 1200.5 de 1200.5 m. Quitar lo puesto a mano", markLabel(0, "MESSENGER_STRINGING"));
+        assertEquals("Tendido de sustentador en C-02: 0 de 1200.5 m. Marcar lo que falta", markLabel(1, "MESSENGER_STRINGING"));
+        LocatorJ._click((NativeButton) markCell(1, "MESSENGER_STRINGING"));
+        verify(progressMarkingClient).mark(MarkingRequest.onWireRuns(4L, 7L, List.of("MESSENGER_STRINGING"), List.of(WIRE_RUN2), null, null, null));
+        LocatorJ._click((NativeButton) markCell(0, "MESSENGER_STRINGING"));
+        verify(progressMarkingClient).clear(MarkingRequest.onWireRuns(4L, 7L, List.of("MESSENGER_STRINGING"), List.of(WIRE_RUN), null, null, null));
+
+        // Entre dos KP, sin elegir ninguno: los dos o ninguno.
+        MultiSelectComboBox<TrackProgressDto.Activity> activities = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("mark-activities-chosen"));
+        LocatorJ._setValue(activities, Set.copyOf(activities.getListDataView().getItems().toList()));
+        BigDecimalField from = LocatorJ._get(BigDecimalField.class, spec -> spec.withId("mark-from-kp"));
+        BigDecimalField to = LocatorJ._get(BigDecimalField.class, spec -> spec.withId("mark-to-kp"));
+        LocatorJ._setValue(from, new BigDecimal("1500"));
+        assertEquals("Con un KP va tambien el otro", to.getErrorMessage());
+        assertFalse(LocatorJ._get(Button.class, spec -> spec.withId("mark-selection")).isEnabled());
+        LocatorJ._setValue(to, new BigDecimal("2800.5"));
+        assertFalse(to.isInvalid());
+        assertEquals("De 1+500 a 2+800.5, en los cantones que caen ahi", spanText("mark-selected"));
+        click("mark-selection");
+        verify(progressMarkingClient).mark(MarkingRequest.onWireRuns(4L, 7L, List.of("MESSENGER_STRINGING"), List.of(), new BigDecimal("1500"),
+                new BigDecimal("2800.5"), null));
+    }
+
+    /** Varios de una vez: «Elegir postes» llega con su actividad puesta, y del poste tal al poste cual; desmarcar se confirma. */
+    @Test
+    void severalPolesAreMarkedAtOnceFromOneToAnother() {
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        stubMarkings();
+        UI.getCurrent().navigate(ProductionRoutes.MARK + "?executionPackageId=4&trackId=7");
+        click("mark-pick-FOUNDATION_CONCRETE");
+        assertEquals("executionPackageId=4&trackId=7&view=elements", UI.getCurrent().getActiveViewLocation().getQueryParameters().getQueryString());
+        MultiSelectComboBox<TrackProgressDto.Activity> activities = LocatorJ._get(MultiSelectComboBox.class, spec -> spec.withId("mark-activities-chosen"));
+        assertEquals(List.of("FOUNDATION_CONCRETE"), activities.getValue().stream().map(TrackProgressDto.Activity::code).toList());
+        assertEquals(List.of("FOUNDATION_CONCRETE", "CANTILEVER_ASSEMBLY"),
+                activities.getListDataView().getItems().map(TrackProgressDto.Activity::code).toList(), "un poste vale tambien para sus mensulas");
+        assertFalse(LocatorJ._get(Button.class, spec -> spec.withId("mark-selection")).isEnabled(), "nada elegido");
+
+        ComboBox<Object> from = comboWithId("mark-from");
+        ComboBox<Object> to = comboWithId("mark-to");
+        LocatorJ._setValue(from, from.getListDataView().getItem(2));
+        LocatorJ._setValue(to, to.getListDataView().getItem(1));
+        assertEquals("Elegir 2", LocatorJ._get(Button.class, spec -> spec.withId("mark-range")).getText());
+        click("mark-range");
+        assertEquals("2 postes en la seleccion", spanText("mark-selected"));
+        click("mark-selection");
+        verify(progressMarkingClient).mark(MarkingRequest.onElements(4L, 7L, List.of("FOUNDATION_CONCRETE"), List.of(ELEMENT2, ELEMENT3), null));
+        NotificationsKt.expectNotifications("Marcado como hecho: Hormigonado de macizo, 1 ud.");
+        assertEquals("Para varios a la vez, elige postes en la tabla", spanText("mark-selected"));
+
+        LocatorJ._setValue(from, from.getListDataView().getItem(0));
+        click("mark-range");
+        click("mark-clear-selection");
+        verify(progressMarkingClient, never()).clear(any());
+        ConfirmDialogKt._fireConfirm(LocatorJ._get(ConfirmDialog.class));
+        verify(progressMarkingClient).clear(MarkingRequest.onElements(4L, 7L, List.of("FOUNDATION_CONCRETE"), List.of(ELEMENT1), null));
+
+        // Al volver a «Por actividad» se relee, porque lo suyo ha cambiado.
+        LocatorJ._get(Tabs.class, spec -> spec.withId("mark-tabs")).setSelectedIndex(0);
+        assertEquals("executionPackageId=4&trackId=7", UI.getCurrent().getActiveViewLocation().getQueryParameters().getQueryString());
+        verify(progressMarkingClient, times(2)).status(4L, List.of(7L));
+    }
+
+    /** Una via sin cantones se dice, y se crean ahi mismo los que propone el servicio; los dudosos se quedan por revisar. */
+    @Test
+    void theProposedWireRunsOfATrackWithoutAnyAreCreatedInPlace() {
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        stubMarkings();
+        when(progressMarkingClient.status(any(), any())).thenReturn(new MarkingStatusDto(4L, List.of(), List.of(), List.of(7L)));
+        when(wireRunClient.createFromProposals(any())).thenReturn(new WireRunsFromProposalsDto(List.of(
+                new WireRunDto(WIRE_RUN2, "C-02", 7L, 4L, null, null, null, null, true, 0L)), List.of(new WireRunProposalDto("C-03", 7L, null, null, null, null, null,
+                false, "Supera los 1.400 m")), List.of()));
+        UI.getCurrent().navigate(ProductionRoutes.MARK + "?executionPackageId=4");
+        Div notice = LocatorJ._get(Div.class, spec -> spec.withId("mark-without-wire-runs"));
+        assertTrue(notice.getElement().getTextRecursively().contains("VIA 1 (EP 4) no tiene ninguno"), notice.getElement().getTextRecursively());
+
+        when(progressMarkingClient.status(any(), any())).thenReturn(new MarkingStatusDto(4L, List.of(), List.of(), List.of()));
+        click("mark-create-wire-runs");
+        verify(wireRunClient).createFromProposals(new WireRunsFromProposalsRequest(List.of(7L)));
+        NotificationsKt.expectNotifications("Dados de alta 1 canton. Ya se puede marcar su tendido.");
+        String left = LocatorJ._get(Div.class, spec -> spec.withId("mark-without-wire-runs")).getElement().getTextRecursively();
+        assertTrue(left.contains("Por revisar, sin dar de alta: C-03 de VIA 1 (EP 4) (Supera los 1.400 m)."), left);
+        assertFalse(left.contains("no tiene ninguno"), left);
+    }
+
+    /** Lo marcado dice quien, cuando y cuanto sigue puesto, y se deshace con confirmacion; lo deshecho no ofrece nada. */
+    @Test
+    void whatWasMarkedIsListedAndUndone() {
+        loginAs("produccion.responsable", PRODUCTION_MANAGER);
+        stubMarkings();
+        List<MarkingDto.Activity> concrete = List.of(new MarkingDto.Activity("FOUNDATION_CONCRETE", "Hormigonado de macizo"));
+        when(progressMarkingClient.search(eq(4L), anyInt(), anyInt())).thenReturn(page(List.of(
+                new MarkingDto(MARKING, 4L, List.of(7L), concrete, "Antes de 2026", new BigDecimal("40"), BigDecimal.ZERO, new BigDecimal("38"), BigDecimal.ZERO,
+                        Instant.parse("2026-12-20T10:00:00Z"), "produccion.responsable", null, null),
+                new MarkingDto(REPORT, 4L, List.of(7L), concrete, null, BigDecimal.ZERO, new BigDecimal("1200.500"), BigDecimal.ZERO, BigDecimal.ZERO,
+                        Instant.parse("2026-12-19T10:00:00Z"), "otra.persona", Instant.parse("2026-12-19T11:00:00Z"), "produccion.responsable")), 0, 20));
+        UI.getCurrent().navigate(ProductionRoutes.MARK + "?executionPackageId=4&view=history");
+
+        assertEquals(List.of("20/12/2026 10:00", "produccion.responsable", "VIA 1 (EP 4)", "Hormigonado de macizo", "40 ud", "38 ud", "Antes de 2026"),
+                GridKt._getFormattedRow(gridWithId("markings-grid"), 0).subList(0, 7));
+        assertEquals(List.of("1200.5 m", "Deshecho por produccion.responsable", ""),
+                GridKt._getFormattedRow(gridWithId("markings-grid"), 1).subList(4, 7));
+        assertTrue(LocatorJ._find(GridKt._getCellComponent(gridWithId("markings-grid"), 1, "actions"), Button.class).isEmpty());
+
+        LocatorJ._click((Button) GridKt._getCellComponent(gridWithId("markings-grid"), 0, "actions"));
+        verify(progressMarkingClient, never()).undo(any());
+        ConfirmDialogKt._fireConfirm(LocatorJ._get(ConfirmDialog.class));
+        verify(progressMarkingClient).undo(MARKING);
+        NotificationsKt.expectNotifications("Deshecho: vuelve a estar pendiente");
+    }
+
+    /** Las cuentas de marcar: de donde a donde, los metros de un canton y como se dice lo que hizo el servicio. */
+    @Test
+    void theOutcomeOfAMarkingSaysWhatChangedAndWhyNot() {
+        List<String> poles = List.of("a", "b", "c", "d");
+        assertEquals(List.of("b", "c", "d"), Marks.between(poles, "b", "d"));
+        assertEquals(List.of("b", "c", "d"), Marks.between(poles, "d", "b"), "en cualquier sentido, en el orden de la via");
+        assertEquals(List.of("c"), Marks.between(poles, "c", null));
+        assertEquals(List.of(), Marks.between(poles, null, null));
+
+        MarkingResultDto.Line metres = new MarkingResultDto.Line("DROPPERS", "Pendolado", WorkUnit.METRE, new BigDecimal("300.000"), null, null);
+        assertEquals("Marcado como hecho: 12 ud y 300 m en 2 actividades.", Marks.marked(new MarkingResultDto(MARKING, List.of(markedLine("12", "0", "0"), metres))).message());
+        assertEquals(new Marks.Outcome(false, "No habia nada que marcar: lo que falta esta en un parte en borrador."),
+                Marks.marked(new MarkingResultDto(null, List.of(markedLine("0", "0", "2")))));
+        assertEquals(new Marks.Outcome(false, "No habia nada que marcar: esa actividad no aplica ahi."), Marks.marked(new MarkingResultDto(null, null)));
+        assertEquals("Desmarcado: Hormigonado de macizo, 3 ud. Lo de un parte diario sigue como estaba.",
+                Marks.cleared(new MarkingResultDto(null, List.of(markedLine("3", "1", "0")))).message());
+        assertEquals(new Marks.Outcome(false, "No se ha desmarcado nada: es de un parte diario, y se cambia en su parte."),
+                Marks.cleared(new MarkingResultDto(null, List.of(markedLine("0", "1", "0")))));
+        assertEquals("Esa marca de avance no existe.", UiErrors.message(maintenanceError(404, "PMK-404", "Marking not found")));
     }
 
     // --- Equipos de mto-resources con sus vehiculos y sus usuarios ------------------------------------

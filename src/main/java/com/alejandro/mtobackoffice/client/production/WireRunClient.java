@@ -9,6 +9,8 @@ import com.alejandro.mtobackoffice.client.dto.production.WireRunProposalDto;
 import com.alejandro.mtobackoffice.client.dto.production.WireSystem;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunRequest;
 import com.alejandro.mtobackoffice.client.dto.production.WireRunUpdateRequest;
+import com.alejandro.mtobackoffice.client.dto.production.WireRunsFromProposalsDto;
+import com.alejandro.mtobackoffice.client.dto.production.WireRunsFromProposalsRequest;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -67,6 +69,10 @@ public interface WireRunClient {
     @GetExchange("/proposals")
     List<WireRunProposalDto> proposals(@RequestParam("trackId") Long trackId, @RequestParam(value = "anchorageCode", required = false) String anchorageCode,
                                        @RequestParam(value = "system", required = false) WireSystem system);
+
+    /** Da de alta de una vez los propuestos de unas vias sin ningun canton de catenaria; los que traen un aviso no se crean. */
+    @PostExchange("/proposals")
+    WireRunsFromProposalsDto createFromProposals(@RequestBody WireRunsFromProposalsRequest request);
 
     @GetExchange("/{id}/revisions")
     PageResponse<RevisionDto<WireRunDto>> revisions(@PathVariable("id") UUID id, @RequestParam("page") int page, @RequestParam("size") int size);

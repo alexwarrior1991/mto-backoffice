@@ -24,6 +24,7 @@ import com.alejandro.mtobackoffice.client.resources.AccessPointClient;
 import com.alejandro.mtobackoffice.client.production.DailyReportClient;
 import com.alejandro.mtobackoffice.client.production.ProductionCatalogClient;
 import com.alejandro.mtobackoffice.client.production.ProgressClient;
+import com.alejandro.mtobackoffice.client.production.ProgressMarkingClient;
 import com.alejandro.mtobackoffice.client.production.WireRunClient;
 import com.alejandro.mtobackoffice.client.resources.InstrumentClient;
 import com.alejandro.mtobackoffice.client.resources.OrganizationClient;
@@ -272,6 +273,11 @@ public class GatewayClientConfiguration {
     @Bean
     public ProgressClient progressClient(RestClient gatewayRestClient) {
         return proxyFactory(gatewayRestClient).createClient(ProgressClient.class);
+    }
+
+    @Bean
+    public ProgressMarkingClient progressMarkingClient(RestClient gatewayRestClient) {
+        return proxyFactory(gatewayRestClient).createClient(ProgressMarkingClient.class);
     }
 
     @Bean

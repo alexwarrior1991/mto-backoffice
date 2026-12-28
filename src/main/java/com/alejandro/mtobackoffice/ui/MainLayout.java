@@ -12,6 +12,7 @@ import com.alejandro.mtobackoffice.ui.notification.NotificationRoutes;
 import com.alejandro.mtobackoffice.ui.production.ProductionRoutes;
 import com.alejandro.mtobackoffice.ui.resources.ResourcesRoutes;
 import com.alejandro.mtobackoffice.ui.stock.StockRoutes;
+import com.alejandro.mtobackoffice.ui.support.RequiresAllRoles;
 import com.alejandro.mtobackoffice.ui.support.SharedPolling;
 import com.alejandro.mtobackoffice.ui.users.UsersView;
 import com.vaadin.flow.component.Component;
@@ -255,7 +256,13 @@ public class MainLayout extends AppLayout implements AfterNavigationObserver {
     /** Las entradas de menu registradas por Vaadin, filtradas por lo que esta persona puede abrir. */
     List<MenuEntry> visibleMenuEntries() {
         return MenuConfiguration.getMenuEntries().stream()
-                .filter(entry -> entry.menuClass() == null || accessChecker.hasAccess(entry.menuClass()))
+                .filter(entry -> entry.menuClass() == null || accessChecker.hasAccess(entry.menuClass()) && hasAllRolesOf(entry.menuClass()))
                 .toList();
+    }
+
+    /** Una vista que pide varios permisos a la vez no se ofrece con uno solo. */
+    private boolean hasAllRolesOf(Class<?> view) {
+        RequiresAllRoles required = view.getAnnotation(RequiresAllRoles.class);
+        return required == null || authenticationContext.hasAllRoles(required.value());
     }
 }
