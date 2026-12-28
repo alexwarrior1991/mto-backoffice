@@ -16,6 +16,9 @@ public final class ProductionRoutes {
     /** {@code align=kp}: las vias, alineadas por su KP y a la misma escala. */
     public static final String ALIGN_PARAMETER = "align";
     public static final String ALIGN_BY_KP = "kp";
+    /** Marcar avance a mano; el paquete, las vias y el apartado ({@code view}) viajan en la query. */
+    public static final String MARK = PREFIX + "/marcar";
+    public static final String VIEW_PARAMETER = "view";
     public static final String TRACKS = PREFIX + "/vias";
     public static final String REPORTS = PREFIX + "/partes";
     public static final String WIRE_RUNS = PREFIX + "/cantones";

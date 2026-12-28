@@ -68,7 +68,11 @@ public class TrackProgressView extends VerticalLayout implements BeforeEnterObse
         Button map = new Button("Ver en el mapa", VaadinIcon.MAP_MARKER.create(), click -> mapOf(trackId)
                 .ifPresent(id -> UI.getCurrent().navigate(ProductionMapView.class, ProductionMapView.query(packageId, id))));
         map.setId("track-progress-map");
-        add(title, summary, new HorizontalLayout(back, refresh, map), content);
+        Button mark = new Button("Marcar avance", VaadinIcon.CHECK_SQUARE_O.create(), click -> mapOf(trackId)
+                .ifPresent(id -> UI.getCurrent().navigate(MarkProgressView.class, MarkProgressView.oneByOne(packageId, id))));
+        mark.setId("track-progress-mark");
+        mark.setVisible(authentication.hasAllRoles(ProductionRoles.PRODUCTION_SUPERVISE, ProductionRoles.PRODUCTION_WRITE));
+        add(title, summary, new HorizontalLayout(back, refresh, map, mark), content);
     }
 
     @Override
