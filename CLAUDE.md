@@ -500,6 +500,17 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   se registra y el servicio decide: sin disponible es 409 `STK-001`, un material o almacén
   retirado es 400/422, y la notificación lo dice. Lo único que el diálogo exige es lo evidente
   (material, almacén, cantidad positiva, destino distinto del origen).
+- **Un proyecto y un proveedor se nombran con su codigo y su nombre, tambien en Reservas y en el libro**, como en
+  mto-frontend y con el formato de todo el almacen (`StockLabels.codeAndName`, «EP-8 - EP6»; `StockFormats.reference`):
+  el codigo de un proyecto sincronizado es el id interno de su paquete (EP-8 es el paquete «EP6»), y solo confunde. Sin
+  nombre, el codigo; sin proyecto, nada. Lo llevan la columna «Proyecto» de Reservas, «Proveedor / proyecto» del libro
+  (`MovementGrid.counterpart`: el proveedor si lo hay, y si no el proyecto) y lo que nombra una reserva
+  (`ReservationsView.label`, «la reserva de MAT-001 para EP-8 - EP6»: el titulo de su historial y de su editor, el
+  tooltip de cada boton de su fila y el principio de cada confirmacion; `describe`, su linea en el historial; y el aviso
+  al guardarla). El codigo no cambia: `mto-maintenance` busca el proyecto por el. Hay nombres largos («EP RUBI Casa da
+  Musica - Santo Ovidio»): esas dos columnas no llevan ancho automatico (`StockFormats.REFERENCE_WIDTH`, crecen con el
+  sitio que sobra y cortan el texto, que el tooltip de la celda dice entero), y la columna de acciones de Reservas va
+  fija a la derecha (`setFrozenToEnd`), para que ningun boton quede fuera en una pantalla estrecha.
 - **El usuario del libro se escribe entero y exacto, y se compara en el servicio.** «Registrado por»
   (`MovementsView`; el libro de un material en `StockView` no lo ofrece) es el parámetro `user` de
   `mto-stock`: el nombre de usuario de `audit.createdBy` (`almacen.operario`,
@@ -1655,7 +1666,7 @@ la lista filtrada y ordenada en el servicio con las acciones solo en
 las filas activas y cancelar solo con `stock-delete`, lectura sin acciones, el alta con su proyecto
 obligatorio, la modificación sin tocar el material, liberar, cancelar y consumir confirmados y el
 422 `RES-001` notificado, la salida desde una reserva con material, almacén y cantidad fijos y su
-`reservationId`, y una reserva en un estado desconocido con solo el historial; los conjuntos: la lista con sus líneas y la disponibilidad ofrecida a quien solo
+`reservationId`, y una reserva en un estado desconocido con solo el historial, el proyecto de una reserva y el proveedor o el proyecto de un movimiento con su codigo y su nombre (con nombre, largo; sin nombre; sin proyecto), en la columna, en los tooltips, en la confirmacion, en el editor y en el historial; los conjuntos: la lista con sus líneas y la disponibilidad ofrecida a quien solo
 lee, la disponibilidad por almacén con el componente que limita, el alta con sus líneas (la lista
 vacía rechazada antes de llamar, la línea sin material ni cantidad, el material repetido
 sustituido) y la modificación con la lista entera y `active`; el historial: paginado y la más

@@ -112,12 +112,14 @@ public class ReservationsView extends VerticalLayout {
         grid.addColumn(dto -> StockFormats.dateTime(dto.reservedAt())).setHeader("Reservada").setKey("reservedAt").setSortProperty("reservedAt").setSortable(true).setAutoWidth(true);
         grid.addColumn(dto -> dto.material() == null ? "" : dto.material().label()).setHeader("Material").setKey("material").setFlexGrow(1);
         grid.addColumn(dto -> dto.warehouse() == null ? "" : dto.warehouse().code()).setHeader("Almacen").setKey("warehouse").setAutoWidth(true);
-        grid.addColumn(dto -> dto.project() == null ? "" : dto.project().code()).setHeader("Proyecto").setKey("project").setAutoWidth(true);
+        // El nombre de un proyecto puede ser largo: la columna no crece con el, lo corta, y el tooltip lo dice entero.
+        grid.addColumn(dto -> StockFormats.reference(dto.project())).setHeader("Proyecto").setKey("project")
+                .setTooltipGenerator(dto -> StockFormats.reference(dto.project())).setWidth(StockFormats.REFERENCE_WIDTH).setFlexGrow(1).setResizable(true);
         grid.addColumn(dto -> StockFormats.quantity(dto.quantity())).setHeader("Cantidad").setKey("quantity").setSortProperty("quantity").setSortable(true).setAutoWidth(true);
         grid.addColumn(dto -> dto.status() == null ? "" : dto.status().label()).setHeader("Estado").setKey("status").setSortProperty("status").setSortable(true).setAutoWidth(true);
         grid.addColumn(dto -> StockFormats.dateTime(dto.releasedAt())).setHeader("Cerrada").setKey("releasedAt").setAutoWidth(true);
         grid.addColumn(dto -> dto.audit() == null || dto.audit().createdBy() == null ? "" : dto.audit().createdBy()).setHeader("Por").setKey("createdBy").setAutoWidth(true);
-        grid.addColumn(new ComponentRenderer<>(this::rowActions)).setHeader("").setKey(ACTIONS_COLUMN).setAutoWidth(true).setFlexGrow(0);
+        grid.addColumn(new ComponentRenderer<>(this::rowActions)).setHeader("").setKey(ACTIONS_COLUMN).setAutoWidth(true).setFlexGrow(0).setFrozenToEnd(true);
         grid.setPageSize(PAGE_SIZE);
         grid.setMultiSort(false);
         grid.setSizeFull();
@@ -133,19 +135,21 @@ public class ReservationsView extends VerticalLayout {
             actions.add(historyButton(reservation));
             return actions;
         }
+        String name = label(reservation);
+        String named = capitalized(name) + ". ";
         if (canWrite) {
-            actions.add(action("edit-", reservation, VaadinIcon.EDIT, "Modificar", click -> new ReservationDialog(reservation, clients, this::refresh).open()));
-            actions.add(action("output-", reservation, VaadinIcon.ARROW_UP, "Salida con esta reserva", click -> outputFrom(reservation)));
-            actions.add(action("consume-", reservation, VaadinIcon.CHECK, "Consumir", click -> confirm("Consumir la reserva",
-                    "Baja el fisico ademas del reservado: el material sale del almacen. Sin referencia ni notas; para eso, la salida.",
+            actions.add(action("edit-", reservation, VaadinIcon.EDIT, "Modificar " + name, click -> new ReservationDialog(reservation, clients, this::refresh).open()));
+            actions.add(action("output-", reservation, VaadinIcon.ARROW_UP, "Salida con " + name, click -> outputFrom(reservation)));
+            actions.add(action("consume-", reservation, VaadinIcon.CHECK, "Consumir " + name, click -> confirm("Consumir la reserva",
+                    named + "Baja el fisico ademas del reservado: el material sale del almacen. Sin referencia ni notas; para eso, la salida.",
                     "Consumir", () -> call(clients.reservations()::consume, reservation, "Reserva consumida"))));
-            actions.add(action("release-", reservation, VaadinIcon.UNLOCK, "Liberar", click -> confirm("Liberar la reserva",
-                    "El material vuelve al disponible sin ningun movimiento.", "Liberar",
+            actions.add(action("release-", reservation, VaadinIcon.UNLOCK, "Liberar " + name, click -> confirm("Liberar la reserva",
+                    named + "El material vuelve al disponible sin ningun movimiento.", "Liberar",
                     () -> call(clients.reservations()::release, reservation, "Reserva liberada"))));
         }
         if (canCancel) {
-            Button cancel = action("cancel-", reservation, VaadinIcon.TRASH, "Cancelar", click -> confirm("Cancelar la reserva",
-                    "Queda cancelada y el material vuelve al disponible. No se puede deshacer.", "Cancelar la reserva",
+            Button cancel = action("cancel-", reservation, VaadinIcon.TRASH, "Cancelar " + name, click -> confirm("Cancelar la reserva",
+                    named + "Queda cancelada y el material vuelve al disponible. No se puede deshacer.", "Cancelar la reserva",
                     () -> call(clients.reservations()::cancel, reservation, "Reserva cancelada")));
             cancel.addThemeVariants(ButtonVariant.LUMO_ERROR);
             actions.add(cancel);
@@ -155,18 +159,37 @@ public class ReservationsView extends VerticalLayout {
     }
 
     private Button historyButton(ReservationDto reservation) {
-        return action("history-", reservation, VaadinIcon.CLOCK, "Historial", click -> new RevisionsDialog<>(
-                "la reserva de " + reservation.material().code() + " para " + reservation.project().code(),
+        String name = label(reservation);
+        return action("history-", reservation, VaadinIcon.CLOCK, "Historial de " + name, click -> new RevisionsDialog<>(name,
                 (page, size) -> clients.reservations().revisions(reservation.id(), page, size), ReservationsView::describe).open());
     }
 
+    /**
+     * Como se nombra una reserva en un titulo, un tooltip o una confirmacion: «la reserva de MAT-001 para
+     * EP-8 - EP6», con el proyecto como lo nombra el almacen (codigo y nombre; sin nombre, el codigo) y,
+     * sin proyecto, sin el.
+     */
+    static String label(ReservationDto reservation) {
+        return "la reserva de " + code(reservation.material() == null ? null : reservation.material().code()) + forProject(reservation);
+    }
+
     /** Una linea con la reserva tal como esta, o como quedo en una revision. */
-    static String describe(ReservationDto reservation) {
+    public static String describe(ReservationDto reservation) {
         String unit = reservation.material() == null || reservation.material().unitOfMeasure() == null ? "" : " " + reservation.material().unitOfMeasure();
         return StockFormats.quantity(reservation.quantity()) + unit + " de " + code(reservation.material() == null ? null : reservation.material().code())
                 + " en " + code(reservation.warehouse() == null ? null : reservation.warehouse().code())
-                + " para " + code(reservation.project() == null ? null : reservation.project().code())
+                + forProject(reservation)
                 + " · " + (reservation.status() == null ? "" : reservation.status().label());
+    }
+
+    /** « para EP-8 - EP6»; sin proyecto, nada. */
+    static String forProject(ReservationDto reservation) {
+        String project = StockFormats.reference(reservation.project());
+        return project.isEmpty() ? "" : " para " + project;
+    }
+
+    private static String capitalized(String text) {
+        return Character.toUpperCase(text.charAt(0)) + text.substring(1);
     }
 
     private static String code(String value) {

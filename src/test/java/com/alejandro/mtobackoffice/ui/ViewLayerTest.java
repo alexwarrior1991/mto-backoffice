@@ -7511,7 +7511,7 @@ class ViewLayerTest {
         Grid<Object> ledger = gridWithId("stock-ledger");
         assertEquals(2, GridKt._size(ledger));
         List<String> row = GridKt._getFormattedRow(ledger, 0);
-        assertTrue(row.contains("Salida") && row.contains("-3") && row.contains("EP-42"), row.toString());
+        assertTrue(row.contains("Salida") && row.contains("-3") && row.contains("EP-42 - Tramo"), row.toString());
         verify(materialClient).stock(MAT1, WH1);
     }
 
@@ -7884,7 +7884,7 @@ class ViewLayerTest {
         assertEquals(2, GridKt._size(grid));
         LocatorJ._get(Span.class, spec -> spec.withText("2 reservas"));
         List<String> row = GridKt._getFormattedRow(grid, 0);
-        assertTrue(row.contains("MAT-001 - Hilo de contacto") && row.contains("PRJ-001") && row.contains("Activa"), row.toString());
+        assertTrue(row.contains("MAT-001 - Hilo de contacto") && row.contains("PRJ-001 - Renovacion") && row.contains("Activa"), row.toString());
         verify(reservationClient, atLeastOnce()).search(isNull(), eq(ReservationStatus.ACTIVE), isNull(), isNull(), eq(0), anyInt(),
                 eq(List.of("reservedAt,desc", "id,asc")));
 
@@ -7962,7 +7962,7 @@ class ViewLayerTest {
 
         verify(reservationClient).create(new ReservationRequest(MAT1, WH1, PRJ_MANUAL, new BigDecimal("5"), null));
         assertTrue(LocatorJ._find(Dialog.class).isEmpty());
-        NotificationsKt.expectNotifications("Reserva registrada: 5 m de MAT-001 para PRJ-001");
+        NotificationsKt.expectNotifications("Reserva registrada: 5 m de MAT-001 para PRJ-001 - Renovacion");
         verify(reservationClient, atLeast(2)).search(any(), any(), any(), any(), eq(0), anyInt(), anyList());
     }
 
@@ -7985,7 +7985,7 @@ class ViewLayerTest {
 
         verify(reservationClient).update(RES1, new ReservationUpdateRequest(WH2, PRJ_MANUAL, new BigDecimal("7")));
         assertTrue(LocatorJ._find(Dialog.class).isEmpty());
-        NotificationsKt.expectNotifications("Reserva modificada: 7 m de MAT-001 para PRJ-001");
+        NotificationsKt.expectNotifications("Reserva modificada: 7 m de MAT-001 para PRJ-001 - Renovacion");
     }
 
     @Test
@@ -8043,6 +8043,100 @@ class ViewLayerTest {
         assertTrue(LocatorJ._find(Dialog.class).isEmpty());
         NotificationsKt.expectNotifications("Salida registrada: 5 m de MAT-001");
         verify(reservationClient, atLeast(2)).search(any(), any(), any(), any(), eq(0), anyInt(), anyList());
+    }
+
+    // --- Almacen (mto-stock): el nombre del proyecto junto a su codigo ----------------------------
+
+    private static final ProjectSummaryDto LONG_PROJECT = new ProjectSummaryDto(PRJ_SYNCED, "EP-8", "EP RUBI Casa da Musica - Santo Ovidio", true);
+    private static final ProjectSummaryDto UNNAMED_PROJECT = new ProjectSummaryDto(PRJ_MANUAL, "EP-6", null, true);
+
+    private static ReservationDto reservationFor(UUID id, ProjectSummaryDto project) {
+        return new ReservationDto(id, HILO, CENTRAL, project, new BigDecimal("5"), ReservationStatus.ACTIVE, Instant.parse("2026-09-12T08:00:00Z"),
+                null, true, new AuditDto(null, null, "almacen.operario", null));
+    }
+
+    private static MovementDto movementWith(SupplierSummaryDto supplier, ProjectSummaryDto project) {
+        return new MovementDto(UUID.randomUUID(), HILO, CENTRAL, MovementType.ENTRY, BigDecimal.TEN, BigDecimal.TEN, Instant.parse("2026-09-10T10:00:00Z"),
+                supplier, project, null, null, null, null, null);
+    }
+
+    private static String cell(Grid<Object> grid, int row, String key) {
+        return GridKt._getFormattedRow(grid, row).get(grid.getColumns().indexOf(grid.getColumnByKey(key)));
+    }
+
+    /**
+     * El codigo de un proyecto sincronizado es el id interno de su paquete (EP-8 es el paquete «EP6»), asi que
+     * solo no dice cual es: se nombra como en todo el almacen, codigo y nombre. Sin nombre, el codigo; sin
+     * proyecto, nada. Un nombre largo no ensancha la columna (el tooltip lo dice entero) y las acciones van fijas.
+     */
+    @Test
+    void aReservationNamesItsProjectWithCodeAndNameOnlyTheCodeWithoutNameAndNothingWithoutProject() {
+        loginAs("almacen.responsable", "ROLE_STOCK_READ", "ROLE_STOCK_WRITE", "ROLE_STOCK_DELETE");
+        UUID unnamed = UUID.randomUUID();
+        UUID orphan = UUID.randomUUID();
+        stubReservations(reservationFor(RES1, LONG_PROJECT), reservationFor(unnamed, UNNAMED_PROJECT), reservationFor(orphan, null));
+
+        UI.getCurrent().navigate(StockRoutes.RESERVATIONS);
+        Grid<Object> grid = gridWithId("reservations-grid");
+
+        assertEquals(3, GridKt._size(grid), "una reserva sin proyecto no rompe la lista");
+        assertEquals("EP-8 - EP RUBI Casa da Musica - Santo Ovidio", cell(grid, 0, "project"));
+        assertEquals("EP-6", cell(grid, 1, "project"));
+        assertEquals("", cell(grid, 2, "project"));
+        Grid.Column<Object> project = grid.getColumnByKey("project");
+        assertFalse(project.isAutoWidth(), "un nombre largo no ensancha la columna");
+        assertEquals(StockFormats.REFERENCE_WIDTH, project.getWidth());
+        assertTrue(grid.getColumnByKey(ReservationsView.ACTIONS_COLUMN).isFrozenToEnd(), "las acciones no se van de la pantalla");
+
+        String named = "la reserva de MAT-001 para EP-8 - EP RUBI Casa da Musica - Santo Ovidio";
+        assertEquals("Modificar " + named, rowAction(grid, 0, "edit-" + RES1).getTooltip().getText());
+        assertEquals("Salida con " + named, rowAction(grid, 0, "output-" + RES1).getTooltip().getText());
+        assertEquals("Consumir " + named, rowAction(grid, 0, "consume-" + RES1).getTooltip().getText());
+        assertEquals("Liberar " + named, rowAction(grid, 0, "release-" + RES1).getTooltip().getText());
+        assertEquals("Cancelar " + named, rowAction(grid, 0, "cancel-" + RES1).getTooltip().getText());
+        assertEquals("Historial de " + named, rowAction(grid, 0, "history-" + RES1).getTooltip().getText());
+        assertEquals("Historial de la reserva de MAT-001 para EP-6", rowAction(grid, 1, "history-" + unnamed).getTooltip().getText());
+        assertEquals("Historial de la reserva de MAT-001", rowAction(grid, 2, "history-" + orphan).getTooltip().getText());
+
+        LocatorJ._click(rowAction(grid, 0, "release-" + RES1));
+        ConfirmDialog confirm = LocatorJ._get(ConfirmDialog.class);
+        assertEquals("La reserva de MAT-001 para EP-8 - EP RUBI Casa da Musica - Santo Ovidio. El material vuelve al disponible sin ningun movimiento.",
+                confirm.getElement().getProperty("message"));
+        confirm.close();
+
+        LocatorJ._click(rowAction(grid, 0, "edit-" + RES1));
+        assertEquals("Modificar " + named, LocatorJ._get(Dialog.class).getHeaderTitle());
+        LocatorJ._get(Dialog.class).close();
+
+        assertEquals("5 m de MAT-001 en WH-000 para EP-8 - EP RUBI Casa da Musica - Santo Ovidio · Activa", ReservationsView.describe(reservationFor(RES1, LONG_PROJECT)));
+        assertEquals("5 m de MAT-001 en WH-000 para EP-6 · Activa", ReservationsView.describe(reservationFor(unnamed, UNNAMED_PROJECT)));
+        assertEquals("5 m de MAT-001 en WH-000 · Activa", ReservationsView.describe(reservationFor(orphan, null)));
+    }
+
+    @Test
+    void aMovementNamesItsSupplierOrItsProjectWithCodeAndName() {
+        loginAs("almacen.lector", "ROLE_STOCK_READ");
+        List<MovementDto> rows = List.of(
+                movementWith(new SupplierSummaryDto(SUP1, "SUP-001", "Rail Iberica", true), LONG_PROJECT),
+                movementWith(null, LONG_PROJECT),
+                movementWith(null, UNNAMED_PROJECT),
+                movementWith(new SupplierSummaryDto(SUP1, "SUP-002", " ", true), null),
+                movementWith(null, null));
+        when(movementClient.search(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList()))
+                .thenAnswer(call -> page(rows, call.getArgument(7), call.getArgument(8)));
+
+        UI.getCurrent().navigate(StockRoutes.MOVEMENTS);
+        Grid<Object> grid = gridWithId("movements-grid");
+
+        assertEquals(5, GridKt._size(grid));
+        assertEquals("SUP-001 - Rail Iberica", cell(grid, 0, "counterpart"), "con proveedor, el proveedor");
+        assertEquals("EP-8 - EP RUBI Casa da Musica - Santo Ovidio", cell(grid, 1, "counterpart"));
+        assertEquals("EP-6", cell(grid, 2, "counterpart"));
+        assertEquals("SUP-002", cell(grid, 3, "counterpart"));
+        assertEquals("", cell(grid, 4, "counterpart"));
+        Grid.Column<Object> counterpart = grid.getColumnByKey("counterpart");
+        assertFalse(counterpart.isAutoWidth(), "un nombre largo no ensancha la columna");
+        assertEquals(StockFormats.REFERENCE_WIDTH, counterpart.getWidth());
     }
 
     // --- Almacen (mto-stock): conjuntos -----------------------------------------------------------
@@ -8251,9 +8345,10 @@ class ViewLayerTest {
         Grid<Object> grid = gridWithId("revisions-grid");
 
         assertEquals(2, GridKt._size(grid));
-        assertTrue(GridKt._getFormattedRow(grid, 0).contains("2 m de MAT-001 en WH-000 para PRJ-001 · Consumida"), GridKt._getFormattedRow(grid, 0).toString());
-        assertTrue(GridKt._getFormattedRow(grid, 1).contains("2 m de MAT-001 en WH-000 para PRJ-001 · Activa"), GridKt._getFormattedRow(grid, 1).toString());
+        assertTrue(GridKt._getFormattedRow(grid, 0).contains("2 m de MAT-001 en WH-000 para PRJ-001 - Renovacion · Consumida"), GridKt._getFormattedRow(grid, 0).toString());
+        assertTrue(GridKt._getFormattedRow(grid, 1).contains("2 m de MAT-001 en WH-000 para PRJ-001 - Renovacion · Activa"), GridKt._getFormattedRow(grid, 1).toString());
         assertTrue(LocatorJ._find(Dialog.class).size() == 1);
+        assertEquals("Historial de la reserva de MAT-001 para PRJ-001 - Renovacion", LocatorJ._get(Dialog.class).getHeaderTitle());
     }
 
     // --- Mantenimiento (mto-maintenance): cimientos --------------------------------------------------

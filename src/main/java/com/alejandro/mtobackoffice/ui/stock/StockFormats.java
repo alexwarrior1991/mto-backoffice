@@ -1,5 +1,7 @@
 package com.alejandro.mtobackoffice.ui.stock;
 
+import com.alejandro.mtobackoffice.client.dto.stock.ProjectSummaryDto;
+import com.alejandro.mtobackoffice.client.dto.stock.StockLabels;
 import com.alejandro.mtobackoffice.ui.support.Formats;
 
 import java.math.BigDecimal;
@@ -10,7 +12,23 @@ import java.time.LocalDateTime;
 /** Como se pintan cantidades y fechas del almacen: lo comun a todos los modulos, en {@link Formats}. */
 public final class StockFormats {
 
+    /**
+     * El ancho de partida de una columna que nombra un proyecto o un proveedor con su codigo y su nombre:
+     * crece con el sitio que sobre, no con el texto, que se corta con puntos suspensivos.
+     */
+    public static final String REFERENCE_WIDTH = "14rem";
+
     private StockFormats() {
+    }
+
+    /** Una referencia del almacen como la nombra {@link StockLabels}: «EP-8 - EP6»; sin nombre, el codigo; sin nada, vacio. */
+    public static String reference(String code, String name) {
+        return StockLabels.codeAndName(code, name);
+    }
+
+    /** El proyecto de una reserva o de un movimiento; sin proyecto, nada. */
+    public static String reference(ProjectSummaryDto project) {
+        return project == null ? "" : project.label();
     }
 
     /** Sin ceros de relleno: el servicio guarda seis decimales y devuelve {@code 10.000000}. */

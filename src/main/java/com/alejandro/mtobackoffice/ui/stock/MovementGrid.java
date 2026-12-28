@@ -14,12 +14,18 @@ public class MovementGrid extends Grid<MovementDto> {
         }
         addColumn(dto -> dto.warehouse() == null ? "" : dto.warehouse().code()).setHeader("Almacen").setKey("warehouse").setAutoWidth(true);
         addColumn(dto -> StockFormats.quantity(dto.signedQuantity())).setHeader("Cantidad").setKey("quantity").setSortProperty("quantity").setSortable(true).setAutoWidth(true);
-        addColumn(dto -> dto.supplier() != null ? dto.supplier().code() : dto.project() != null ? dto.project().code() : "")
-                .setHeader("Proveedor / proyecto").setKey("counterpart").setAutoWidth(true);
+        // Codigo y nombre, como en todo el almacen. Un nombre largo no ensancha la columna: se corta, y el tooltip lo dice entero.
+        addColumn(MovementGrid::counterpart).setHeader("Proveedor / proyecto").setKey("counterpart")
+                .setTooltipGenerator(MovementGrid::counterpart).setWidth(StockFormats.REFERENCE_WIDTH).setFlexGrow(1).setResizable(true);
         addColumn(dto -> dto.reservation() == null ? "" : StockFormats.quantity(dto.reservation().quantity()) + " reservados")
                 .setHeader("Reserva").setKey("reservation").setAutoWidth(true);
         addColumn(dto -> dto.externalReference() == null ? "" : dto.externalReference()).setHeader("Referencia").setKey("externalReference").setAutoWidth(true);
         addColumn(dto -> dto.audit() == null || dto.audit().createdBy() == null ? "" : dto.audit().createdBy()).setHeader("Por").setKey("createdBy").setAutoWidth(true);
         setMultiSort(false);
+    }
+
+    /** El proveedor de una entrada o el proyecto de lo demas, con su codigo y su nombre; sin ninguno, nada. */
+    static String counterpart(MovementDto dto) {
+        return dto.supplier() != null ? StockFormats.reference(dto.supplier().code(), dto.supplier().name()) : StockFormats.reference(dto.project());
     }
 }

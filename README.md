@@ -209,7 +209,10 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   movimiento), consumir (baja el físico), cancelar (con `stock-delete`; el servicio devuelve la
   reserva cancelada) y «salida con esta reserva», que abre la salida de movimientos con el
   material, el almacén y la cantidad fijos porque el servicio exige que coincidan exactamente con
-  lo reservado. Una reserva que ya no está activa no cambia: el servicio responde 422 `RES-001` y
+  lo reservado. El proyecto de una reserva, y el proveedor o el proyecto de un movimiento, se
+  nombran con su código y su nombre («EP-8 - EP6»), también en el historial, en las confirmaciones
+  y en los botones de cada reserva: el código solo (el id interno del paquete) no dice cuál es.
+  Una reserva que ya no está activa no cambia: el servicio responde 422 `RES-001` y
   la notificación lo dice. S4 trae los **conjuntos** (`almacen/conjuntos`): productos virtuales
   definidos por su lista de materiales y sin stock propio; la lista es la de cualquier catálogo,
   el editor lleva la lista de materiales entera (material buscado en el servidor y cantidad por
