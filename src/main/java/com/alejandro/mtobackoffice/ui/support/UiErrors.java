@@ -57,6 +57,7 @@ public final class UiErrors {
             "PRG-404", "Esa linea ya no esta en el parte: puede que otra persona la haya quitado.",
             "WRN-404", "Ese canton no existe.",
             "WAC-404", "Esa actividad no existe.",
+            "PMK-404", "Esa marca de avance no existe.",
             "TGT-404", "Esa actividad no tiene objetivo en ese paquete.",
             "ELM-404", "Ese elemento no existe o aun no ha llegado desde Infraestructura.",
             "PTM-404", "Ese equipo de construccion no existe o aun no ha llegado desde Recursos.");

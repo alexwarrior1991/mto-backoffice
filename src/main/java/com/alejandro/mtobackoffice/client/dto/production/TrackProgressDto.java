@@ -42,14 +42,25 @@ public record TrackProgressDto(Long trackId, Long executionPackageId, BigDecimal
                 .toList();
     }
 
-    /** Lo que hay registrado en una celda; pendiente, sin parte. */
-    public record Cell(CellState state, UUID reportId, String reportCode, LocalDate reportDate) {
+    /** Lo que hay registrado en una celda; pendiente, sin parte. La puesta a mano esta hecha, sin parte y con su {@code markingId}. */
+    public record Cell(CellState state, UUID reportId, String reportCode, LocalDate reportDate, UUID markingId) {
+
+        /** Una que no se puso a mano. */
+        public Cell(CellState state, UUID reportId, String reportCode, LocalDate reportDate) {
+            this(state, reportId, reportCode, reportDate, null);
+        }
     }
 
-    public record Element(UUID id, WorkElementType type, String code, BigDecimal kp, Integer orderInTrack, Boolean enabled, Map<String, Cell> cells) {
+    /** {@code parentSourceId}, el {@code sourceEntityId} del poste del que cuelga una mensula o un seccionador. */
+    public record Element(UUID id, WorkElementType type, String code, BigDecimal kp, Integer orderInTrack, Long parentSourceId, Long sourceEntityId,
+                          Boolean enabled, Map<String, Cell> cells) {
 
         public Element {
             cells = cells == null ? Map.of() : Map.copyOf(cells);
+        }
+
+        public Element(UUID id, WorkElementType type, String code, BigDecimal kp, Integer orderInTrack, Boolean enabled, Map<String, Cell> cells) {
+            this(id, type, code, kp, orderInTrack, null, null, enabled, cells);
         }
 
         public boolean isEnabled() {
@@ -57,13 +68,27 @@ public record TrackProgressDto(Long trackId, Long executionPackageId, BigDecimal
         }
     }
 
-    public record Metres(BigDecimal done, BigDecimal draft) {
+    /** {@code manual}: de los que cuentan ({@code done}), los que se pusieron a mano. */
+    public record Metres(BigDecimal done, BigDecimal draft, BigDecimal manual) {
+
+        public Metres(BigDecimal done, BigDecimal draft) {
+            this(done, draft, null);
+        }
     }
 
-    public record WireRun(UUID id, String code, BigDecimal startKp, BigDecimal endKp, BigDecimal lengthM, Boolean enabled, Map<String, Metres> metres) {
+    public record WireRun(UUID id, String code, BigDecimal startKp, BigDecimal endKp, BigDecimal lengthM, Boolean enabled, Map<String, Metres> metres,
+                          WireSystem system) {
 
         public WireRun {
             metres = metres == null ? Map.of() : Map.copyOf(metres);
+        }
+
+        public WireRun(UUID id, String code, BigDecimal startKp, BigDecimal endKp, BigDecimal lengthM, Boolean enabled, Map<String, Metres> metres) {
+            this(id, code, startKp, endKp, lengthM, enabled, metres, null);
+        }
+
+        public boolean isEnabled() {
+            return !Boolean.FALSE.equals(enabled);
         }
     }
 

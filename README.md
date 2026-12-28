@@ -465,7 +465,9 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   el avance de la obra de catenaria. El **panel** (el total ponderado, cada actividad con lo hecho de lo
   aplicable y lo previsto a hoy, y cada vía), el **mapa de producción** (`produccion/mapa`: una vía dibujada con
   lo que lleva hecho, cada poste por partes, cada vano con su tendido y cada cantón con su avance), la **tira de una vía** (cada poste con el estado de cada
-  actividad, y sus cantones con sus metros; también desde «Avance» en *Infraestructura › Vías*), los
+  actividad, y sus cantones con sus metros; también desde «Avance» en *Infraestructura › Vías*), **marcar avance** a mano
+  para lo que ya estaba hecho antes de usar la aplicación (`produccion/marcar`: una actividad o una fase al 100 %, o postes,
+  ménsulas, equipos y cantones uno a uno, para quien aprueba los partes), los
   **partes diarios** de los equipos de construcción (quién trabajó y qué se hizo; enviar, aprobar y
   rechazar con su motivo), los **cantones** con su propuesta desde los anclajes, la **planificación** por
   paquete y actividad, los **rendimientos** por equipo y el **catálogo de actividades**. Las cifras son del
@@ -579,7 +581,7 @@ Las pantallas de producción (fase 11) siguen los permisos de `mto-production-ap
 | Ver el avance, el mapa de producción, la tira de una vía, los partes, los cantones, la planificación, los rendimientos, las actividades y los historiales | `production-read` |
 | Nombres y desplegables de vías y paquetes | además, `config-read` de `mto-configuration-api` |
 | Partes diarios: alta, modificación, quién trabajó, registrar y quitar líneas, enviar | `production-write` |
-| Aprobar y rechazar un parte; cantones, objetivos y actividades: alta y modificación | `production-supervise` **y** `production-write` |
+| Aprobar y rechazar un parte; marcar avance a mano, desmarcarlo y deshacerlo; cantones, objetivos y actividades: alta y modificación | `production-supervise` **y** `production-write` |
 | Borrar un parte en borrador o un cantón; quitar un objetivo | `production-delete` |
 
 Las pantallas de recursos (fase 10) siguen los permisos de `mto-resources-api`, y ninguno implica otro:

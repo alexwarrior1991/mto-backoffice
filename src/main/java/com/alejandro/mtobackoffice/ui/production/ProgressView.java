@@ -12,6 +12,7 @@ import com.alejandro.mtobackoffice.ui.master.Pickers;
 import com.alejandro.mtobackoffice.ui.master.RefItem;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
 import com.vaadin.flow.component.Component;
+import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.grid.Grid;
@@ -69,7 +70,12 @@ public class ProgressView extends VerticalLayout {
         executionPackage.addValueChangeListener(change -> refresh());
         Button refresh = new Button("Actualizar", VaadinIcon.REFRESH.create(), click -> refresh());
         refresh.setId("progress-refresh");
-        HorizontalLayout toolbar = new HorizontalLayout(executionPackage, refresh);
+        Button mark = new Button("Marcar avance", VaadinIcon.CHECK_SQUARE_O.create(), click -> UI.getCurrent().navigate(MarkProgressView.class,
+                MarkProgressView.query(executionPackage.getValue() == null ? null : executionPackage.getValue().id(), List.of(),
+                        MarkProgressView.Section.ACTIVITIES)));
+        mark.setId("progress-mark");
+        mark.setVisible(authentication.hasAllRoles(ProductionRoles.PRODUCTION_SUPERVISE, ProductionRoles.PRODUCTION_WRITE));
+        HorizontalLayout toolbar = new HorizontalLayout(executionPackage, refresh, mark);
         toolbar.setAlignItems(FlexComponent.Alignment.BASELINE);
         total.setId("progress-total");
 

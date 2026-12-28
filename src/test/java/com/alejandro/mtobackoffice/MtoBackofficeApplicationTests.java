@@ -144,7 +144,8 @@ class MtoBackofficeApplicationTests {
                 ResourcesReportClient.class, ResourcesClients.class)) {
             assertNotNull(context.getBean(resourcesClient), resourcesClient.getSimpleName());
         }
-        for (Class<?> productionClient : List.of(ProgressClient.class, DailyReportClient.class, WireRunClient.class,
+        for (Class<?> productionClient : List.of(ProgressClient.class,
+                com.alejandro.mtobackoffice.client.production.ProgressMarkingClient.class, DailyReportClient.class, WireRunClient.class,
                 ProductionCatalogClient.class, com.alejandro.mtobackoffice.ui.production.ProductionClients.class)) {
             assertNotNull(context.getBean(productionClient), productionClient.getSimpleName());
         }

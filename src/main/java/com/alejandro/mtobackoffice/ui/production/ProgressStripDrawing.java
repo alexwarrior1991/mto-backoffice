@@ -63,6 +63,7 @@ public final class ProgressStripDrawing {
     static String title(TrackProgressDto.Element element, TrackProgressDto.Activity activity, TrackProgressDto.Cell cell) {
         return ProductionFormats.join(element.code(), activity.name(), cell.state() == null ? null : cell.state().label(),
                 cell.reportCode() == null ? null : cell.reportCode() + " (" + ProductionFormats.date(cell.reportDate()) + ")",
+                cell.markingId() == null ? null : "marcado a mano",
                 element.isEnabled() ? null : "retirado en el origen");
     }
 
