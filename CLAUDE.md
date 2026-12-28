@@ -1064,6 +1064,13 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   - El mapa llena lo que queda de pantalla bajo los filtros, y en una pantalla estrecha la lista va debajo
     (`styles.css`, `.mto-geomap-*`). Mientras nadie haya movido la vista, un cambio de tamaño la vuelve a encuadrar
     (`mto-geo-map.js`): en Vaadin los filtros terminan de pintarse después que el mapa.
+  - **«Descargar KML» baja el mapa que se ve, para Google Earth** (`geo-map-kml`, junto a «Actualizar»;
+    `TrackClient.mapKml`, `GET /tracks/map/kml` con la seleccion leida), servido a traves de esta aplicacion con
+    `Downloads.link`, como cualquier fichero (primera regla); el nombre lo pone el servicio, `catenaria-<paquete>.kml`.
+    El fichero lo hace `mto-configuration` (una carpeta por via con su linea y un punto por poste con su ficha, y los
+    accesos), asi que las dos aplicaciones bajan lo mismo. Solo lleva postes con coordenadas: mientras no hay mapa, o si
+    la seleccion no tiene ninguno situado, en su sitio queda el boton deshabilitado, que dice por que
+    (`GeoMapView.NO_KML_HINT`). Se pide al pulsar, no al pintar, y un fallo se notifica en la pantalla.
   - **Las teselas de fondo son del entorno, y opcionales** (`MTO_MAP_TILES_URL` y `MTO_MAP_TILES_ATTRIBUTION`, las
     variables de mto-frontend; `MapProperties`): una URL XYZ `http(s)` de un solo host (con `{z}`, `{x}` e `{y}`, sin
     `{s}`). La regla es la de mto-frontend (`isTilesUrl` y la comprobación de su nginx): solo `{z}`, `{x}` e `{y}`, los

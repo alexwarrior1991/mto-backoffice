@@ -1,6 +1,7 @@
 package com.alejandro.mtobackoffice.client.configuration;
 
 import com.alejandro.mtobackoffice.client.dto.master.TrackDto;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.service.annotation.HttpExchange;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto;
 import com.alejandro.mtobackoffice.client.dto.master.TracksMapDto;
@@ -37,6 +38,16 @@ public interface TrackClient extends MasterClient<TrackDto> {
     @GetExchange("/map")
     TracksMapDto map(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId,
                      @RequestParam(value = "trackId", required = false) List<Long> trackIds);
+
+    /**
+     * Ese mapa como fichero KML, para Google Earth ({@code GET /tracks/map/kml}, con {@code config-read}): la
+     * misma seleccion, con su {@code Content-Disposition} ({@code catenaria-<paquete>.kml}). Lo hace el servicio,
+     * asi que las dos aplicaciones bajan lo mismo. Sin ningun poste situado es un documento sin vias: la
+     * pantalla no lo ofrece entonces.
+     */
+    @GetExchange("/map/kml")
+    ResponseEntity<byte[]> mapKml(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId,
+                                  @RequestParam(value = "trackId", required = false) List<Long> trackIds);
 
     /**
      * Borra la via entera ({@code cascade=true}, con {@code config-delete} como el borrado normal): la

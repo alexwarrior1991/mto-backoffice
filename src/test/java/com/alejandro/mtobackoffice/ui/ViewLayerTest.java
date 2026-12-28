@@ -3966,6 +3966,37 @@ class ViewLayerTest {
     }
 
     /**
+     * «Descargar KML» baja, a traves de esta aplicacion, el fichero que hace mto-configuration de la seleccion leida
+     * (el paquete y las vias de la URL), para Google Earth. Se pide al pulsar, no al pintar. Si el mapa no llega, no
+     * se ofrece; y si el fichero falla, se avisa en la pantalla.
+     */
+    @Test
+    void theCartographicMapOffersItsKmlFileOfTheSelectionThatIsShown() {
+        loginAs("config.lector", "ROLE_CONFIG_READ");
+        stubProductionReferences();
+        byte[] kml = "<kml/>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        when(trackClient.map(any(), any())).thenReturn(geoMapResponse())
+                .thenThrow(configurationConflict("BUS-001", "No disponible"));
+        when(trackClient.mapKml(any(), any())).thenReturn(ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"catenaria-ep4.kml\"").body(kml));
+
+        UI.getCurrent().navigate(GeoMapView.class, GeoMapView.query(4L, List.of(7L, 9L), false));
+
+        Anchor link = anchorWithId("geo-map-kml");
+        assertEquals("Descargar KML", link.getText());
+        assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("geo-map-kml")).isEmpty());
+        verify(trackClient, never()).mapKml(any(), any());
+        assertArrayEquals(kml, DownloadKt._download(link));
+        verify(trackClient).mapKml(4L, List.of(7L, 9L));
+
+        // El mapa deja de llegar: no hay nada leido, y no se ofrece la descarga.
+        NotificationsKt.clearNotifications();
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("geo-map-refresh")));
+        assertTrue(LocatorJ._find(Anchor.class, spec -> spec.withId("geo-map-kml")).isEmpty());
+        assertFalse(LocatorJ._get(Button.class, spec -> spec.withId("geo-map-kml")).isEnabled());
+    }
+
+    /**
      * Sin ningun poste situado no hay mapa: lo dice un aviso, que explica donde se ponen las coordenadas, y la lista
      * sigue diciendo las vias. Sin vias, se dice. Y un mapa que no llega se avisa y se dice en su sitio, con «Reintentar».
      */
@@ -3985,6 +4016,12 @@ class ViewLayerTest {
         assertTrue(LocatorJ._find(GeoMap.class).isEmpty());
         assertTrue(LocatorJ._find(ComboBox.class, spec -> spec.withId("geo-map-search")).isEmpty());
         assertFalse(LocatorJ._get(Button.class, spec -> spec.withId("geo-map-fit")).isEnabled());
+        // Sin ningun poste situado no hay KML que descargar: en su sitio, el boton deshabilitado que dice por que.
+        Button noKml = LocatorJ._get(Button.class, spec -> spec.withId("geo-map-kml"));
+        assertFalse(noKml.isEnabled());
+        assertEquals("Descargar KML", noKml.getText());
+        assertEquals("Sin postes con coordenadas: no hay nada que descargar", GeoMapView.NO_KML_HINT);
+        assertTrue(LocatorJ._find(Anchor.class, spec -> spec.withId("geo-map-kml")).isEmpty());
         assertEquals("1 via · 0 de 2 postes situados", LocatorJ._get(Span.class, spec -> spec.withId("geo-map-summary")).getText());
         assertEquals(List.of("geo-map-track-9"), geoMapRowIds());
 
