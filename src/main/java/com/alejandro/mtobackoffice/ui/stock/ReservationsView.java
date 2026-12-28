@@ -34,8 +34,10 @@ import com.vaadin.flow.component.notification.NotificationVariant;
 import com.vaadin.flow.component.orderedlayout.FlexComponent;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.data.provider.QuerySortOrder;
 import com.vaadin.flow.data.renderer.ComponentRenderer;
+import com.vaadin.flow.data.value.ValueChangeMode;
 import com.vaadin.flow.router.Menu;
 import com.vaadin.flow.router.PageTitle;
 import com.vaadin.flow.router.Route;
@@ -51,7 +53,9 @@ import java.util.function.Function;
  * reserva activa cambia: se modifica, se libera (vuelve al disponible sin movimiento), se consume
  * (baja el fisico) o se cancela (pide {@code stock-delete}); tambien se consume con una salida,
  * que ademas lleva referencia y notas. Nada de eso lo decide la pantalla: si la reserva ya no esta
- * activa, el servicio responde 422 {@code RES-001}. Cualquier fila tiene su historial.
+ * activa, el servicio responde 422 {@code RES-001}. Cualquier fila tiene su historial. «Origen» dice de que
+ * orden de mantenimiento o de que parte de produccion viene cada una ({@link StockOrigins}), y se filtra por
+ * su codigo, entero y exacto.
  */
 @Route(value = StockRoutes.RESERVATIONS, layout = MainLayout.class)
 @PageTitle("Reservas")
@@ -71,6 +75,8 @@ public class ReservationsView extends VerticalLayout {
     private final ComboBox<WarehouseSummaryDto> warehouse;
     private final ComboBox<MaterialSummaryDto> material;
     private final ComboBox<ProjectSummaryDto> project;
+    private final TextField origin = new TextField(StockOrigins.HEADER);
+    private final StockOrigins origins;
     private final Span count = new Span();
     private final Grid<ReservationDto> grid = new Grid<>();
     private LazyPages<ReservationDto> pages;
@@ -80,6 +86,7 @@ public class ReservationsView extends VerticalLayout {
         this.clients = new StockClients(materials, warehouses, suppliers, projects, movements, reservations, assemblies);
         this.canWrite = authentication.hasRole(StockRoles.STOCK_WRITE);
         this.canCancel = authentication.hasRole(StockRoles.STOCK_DELETE);
+        this.origins = new StockOrigins(authentication);
         setSizeFull();
         status.setId("reservations-status");
         status.setItems(ReservationStatus.selectable());
@@ -92,16 +99,24 @@ public class ReservationsView extends VerticalLayout {
         material.setId("reservations-material");
         project = StockPickers.project("Proyecto", projects, true);
         project.setId("reservations-project");
-        for (Component filter : List.of(status, warehouse, material, project)) {
+        // El codigo de la orden o del parte, entero y exacto: lo compara el servicio, y aqui solo se recorta.
+        origin.setId("reservations-origin");
+        origin.setClearButtonVisible(true);
+        origin.setPlaceholder(StockOrigins.FILTER_PLACEHOLDER);
+        origin.setHelperText(StockOrigins.FILTER_HELP);
+        origin.setValueChangeMode(ValueChangeMode.LAZY);
+        for (Component filter : List.of(status, warehouse, material, project, origin)) {
             ((com.vaadin.flow.component.HasValue<?, ?>) filter).addValueChangeListener(change -> refresh());
         }
         Button create = new Button("Nueva reserva", VaadinIcon.PLUS.create(), click -> new ReservationDialog(null, clients, this::refresh).open());
         create.setId("reservation-create");
         create.addThemeVariants(ButtonVariant.LUMO_PRIMARY);
         create.setVisible(canWrite);
-        HorizontalLayout toolbar = new HorizontalLayout(status, warehouse, material, project, count, create);
+        HorizontalLayout toolbar = new HorizontalLayout(status, warehouse, material, project, origin, count, create);
         toolbar.setAlignItems(FlexComponent.Alignment.BASELINE);
         toolbar.setWidthFull();
+        // Con un filtro mas no caben en una linea: se parten, para que ni el filtro ni «Nueva reserva» queden fuera.
+        toolbar.setWrap(true);
         toolbar.expand(count);
         add(new H2("Reservas"), toolbar, buildGrid());
         expand(grid);
@@ -110,11 +125,12 @@ public class ReservationsView extends VerticalLayout {
     private Component buildGrid() {
         grid.setId("reservations-grid");
         grid.addColumn(dto -> StockFormats.dateTime(dto.reservedAt())).setHeader("Reservada").setKey("reservedAt").setSortProperty("reservedAt").setSortable(true).setAutoWidth(true);
-        grid.addColumn(dto -> dto.material() == null ? "" : dto.material().label()).setHeader("Material").setKey("material").setFlexGrow(1);
+        grid.addColumn(dto -> dto.material() == null ? "" : dto.material().label()).setHeader("Material").setKey("material").setWidth(StockFormats.MATERIAL_WIDTH).setFlexGrow(1).setResizable(true);
         grid.addColumn(dto -> dto.warehouse() == null ? "" : dto.warehouse().code()).setHeader("Almacen").setKey("warehouse").setAutoWidth(true);
         // El nombre de un proyecto puede ser largo: la columna no crece con el, lo corta, y el tooltip lo dice entero.
         grid.addColumn(dto -> StockFormats.reference(dto.project())).setHeader("Proyecto").setKey("project")
                 .setTooltipGenerator(dto -> StockFormats.reference(dto.project())).setWidth(StockFormats.REFERENCE_WIDTH).setFlexGrow(1).setResizable(true);
+        grid.addColumn(new ComponentRenderer<>(dto -> origins.cell(dto.origin()))).setHeader(StockOrigins.HEADER).setKey(StockOrigins.COLUMN).setAutoWidth(true);
         grid.addColumn(dto -> StockFormats.quantity(dto.quantity())).setHeader("Cantidad").setKey("quantity").setSortProperty("quantity").setSortable(true).setAutoWidth(true);
         grid.addColumn(dto -> dto.status() == null ? "" : dto.status().label()).setHeader("Estado").setKey("status").setSortProperty("status").setSortable(true).setAutoWidth(true);
         grid.addColumn(dto -> StockFormats.dateTime(dto.releasedAt())).setHeader("Cerrada").setKey("releasedAt").setAutoWidth(true);
@@ -179,7 +195,8 @@ public class ReservationsView extends VerticalLayout {
         return StockFormats.quantity(reservation.quantity()) + unit + " de " + code(reservation.material() == null ? null : reservation.material().code())
                 + " en " + code(reservation.warehouse() == null ? null : reservation.warehouse().code())
                 + forProject(reservation)
-                + " · " + (reservation.status() == null ? "" : reservation.status().label());
+                + " · " + (reservation.status() == null ? "" : reservation.status().label())
+                + (StockOrigins.code(reservation.origin()).isEmpty() ? "" : " · Origen " + StockOrigins.code(reservation.origin()));
     }
 
     /** « para EP-8 - EP6»; sin proyecto, nada. */
@@ -240,7 +257,7 @@ public class ReservationsView extends VerticalLayout {
     private PageResponse<ReservationDto> search(int page, int size, List<String> sort) {
         return clients.reservations().search(warehouse.getValue() == null ? null : warehouse.getValue().id(), status.getValue(),
                 project.getValue() == null ? null : project.getValue().id(), material.getValue() == null ? null : material.getValue().id(),
-                page, size, sort);
+                StockOrigins.filter(origin.getValue()), page, size, sort);
     }
 
     /** Una pagina de reservas con su total: una peticion ({@link LazyPages}). */

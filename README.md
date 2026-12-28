@@ -212,6 +212,11 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   lo reservado. El proyecto de una reserva, y el proveedor o el proyecto de un movimiento, se
   nombran con su código y su nombre («EP-8 - EP6»), también en el historial, en las confirmaciones
   y en los botones de cada reserva: el código solo (el id interno del paquete) no dice cuál es.
+  Reservas, Movimientos y el libro de un material llevan además la columna «Origen»: el código de la
+  orden de mantenimiento (MO-000012) o del parte de producción (PR-000003) del que viene cada reserva
+  y cada movimiento, tal como lo guarda `mto-stock` (`origin`), con un enlace a su ficha para quien
+  puede leerla (`maintenance-read`, `production-read`) y como texto para quien no; lo de antes no
+  tiene origen. Reservas y Movimientos se filtran por ese código, entero y exacto (`originCode`).
   Una reserva que ya no está activa no cambia: el servicio responde 422 `RES-001` y
   la notificación lo dice. S4 trae los **conjuntos** (`almacen/conjuntos`): productos virtuales
   definidos por su lista de materiales y sin stock propio; la lista es la de cualquier catálogo,

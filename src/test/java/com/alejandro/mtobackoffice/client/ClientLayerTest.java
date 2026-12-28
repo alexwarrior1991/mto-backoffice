@@ -220,6 +220,8 @@ import com.alejandro.mtobackoffice.client.dto.stock.MaterialDto;
 import com.alejandro.mtobackoffice.client.dto.stock.MaterialRequest;
 import com.alejandro.mtobackoffice.client.dto.stock.MaterialStockDto;
 import com.alejandro.mtobackoffice.client.dto.stock.MovementDto;
+import com.alejandro.mtobackoffice.client.dto.stock.OriginDto;
+import com.alejandro.mtobackoffice.client.dto.stock.OriginType;
 import com.alejandro.mtobackoffice.client.dto.stock.MovementType;
 import com.alejandro.mtobackoffice.client.dto.stock.OutputRequest;
 import com.alejandro.mtobackoffice.client.dto.stock.ProjectDto;
@@ -2526,7 +2528,7 @@ class ClientLayerTest {
         ReservationDto cancelled = asUser(() -> reservationClient.cancel(UUID.fromString(RES_ID)));
         ReservationDto released = asUser(() -> reservationClient.release(UUID.fromString(RES_ID)));
         ReservationDto consumed = asUser(() -> reservationClient.consume(UUID.fromString(RES_ID)));
-        PageResponse<ReservationDto> active = asUser(() -> reservationClient.search(UUID.fromString(WH_ID), ReservationStatus.ACTIVE, null, null, 0, 20, List.of("reservedAt,desc")));
+        PageResponse<ReservationDto> active = asUser(() -> reservationClient.search(UUID.fromString(WH_ID), ReservationStatus.ACTIVE, null, null, null, 0, 20, List.of("reservedAt,desc")));
 
         assertTrue(created.isActive());
         assertEquals(ReservationStatus.CANCELLED, cancelled.status());
@@ -2615,8 +2617,8 @@ class ClientLayerTest {
                         + "\"author\":\"almacen.responsable\",\"source\":\"HTTP\",\"correlationId\":\"c-2\"},\"entity\":null}", 0, 10, 1),
                         MediaType.APPLICATION_JSON));
 
-        List<MovementDto> ledger = asUser(() -> movementClient.search(null, null, null, null, null, null, null, 0, 20, List.of("occurredAt,desc"))).content();
-        ReservationDto reservation = asUser(() -> reservationClient.search(null, null, null, null, 0, 20, List.of("reservedAt,desc"))).content().getFirst();
+        List<MovementDto> ledger = asUser(() -> movementClient.search(null, null, null, null, null, null, null, null, 0, 20, List.of("occurredAt,desc"))).content();
+        ReservationDto reservation = asUser(() -> reservationClient.search(null, null, null, null, null, 0, 20, List.of("reservedAt,desc"))).content().getFirst();
         RevisionDto<ReservationDto> revision = asUser(() -> reservationClient.revisions(UUID.fromString(RES_ID), 0, 10)).content().getFirst();
 
         assertEquals(MovementType.OUTPUT, ledger.get(0).type());
@@ -2634,6 +2636,57 @@ class ClientLayerTest {
         assertFalse(ReservationStatus.selectable().contains(ReservationStatus.UNKNOWN));
         assertEquals(4, ReservationStatus.selectable().size());
         assertEquals(List.of(RevisionOperation.CREATED, RevisionOperation.UPDATED, RevisionOperation.DELETED), RevisionOperation.selectable());
+        server.verify();
+    }
+
+    /**
+     * El origen de una reserva y de un movimiento: {@code {type, id, code}}, la orden de mantenimiento o el
+     * parte de produccion del que vienen. Un tipo que mto-stock estrene se lee como {@code UNKNOWN} con su
+     * codigo (y con el id que traiga, sea o no un UUID), {@code null} es no tener, y sin la clave (un
+     * mto-stock anterior) tampoco hay. Las dos listas se filtran por su codigo, {@code originCode}.
+     */
+    @Test
+    void theOriginOfAReservationAndOfAMovementIsReadTolerantlyAndBothListsAreFilteredByItsCode() {
+        String order = "1a2b3c4d-0000-4000-8000-0000000000a1";
+        String report = "1a2b3c4d-0000-4000-8000-0000000000a2";
+        String reservation = "{\"id\":\"" + RES_ID + "\",\"material\":" + MATERIAL_SUMMARY + ",\"warehouse\":" + WAREHOUSE_SUMMARY
+                + ",\"project\":{\"id\":\"" + PRJ_ID + "\",\"code\":\"EP-8\",\"name\":\"EP6\",\"active\":true},\"quantity\":2,"
+                + "\"status\":\"ACTIVE\",\"reservedAt\":\"2026-09-10T10:00:00Z\",\"releasedAt\":null,\"active\":true," + AUDIT + "%s}";
+        String fromOrder = ",\"origin\":{\"type\":\"MAINTENANCE_ORDER\",\"id\":\"" + order + "\",\"code\":\"MO-000012\"}";
+        String fromReport = ",\"origin\":{\"type\":\"PRODUCTION_REPORT\",\"id\":\"" + report + "\",\"code\":\"PR-000003\"}";
+        String fromSomethingNew = ",\"origin\":{\"type\":\"FIELD_POSSESSION\",\"id\":\"PO-7\",\"code\":\"PO-000007\",\"extra\":true}";
+        server.expect(requestTo(STOCK + "/reservations?originCode=MO-000012&page=0&size=20&sort=reservedAt%2Cdesc")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(stockPage(reservation.formatted(fromOrder) + "," + reservation.formatted(fromReport) + ","
+                        + reservation.formatted(fromSomethingNew) + "," + reservation.formatted(",\"origin\":null") + "," + reservation.formatted(""), 0, 20, 5),
+                        MediaType.APPLICATION_JSON));
+        String movement = MOVEMENT.substring(0, MOVEMENT.lastIndexOf('}'));
+        server.expect(requestTo(STOCK + "/movements?originCode=PR-000003&page=0&size=20&sort=occurredAt%2Cdesc")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(stockPage(movement + fromReport + "}," + movement + fromOrder + "}," + movement + fromSomethingNew + "},"
+                        + movement + ",\"origin\":null}," + MOVEMENT, 0, 20, 5), MediaType.APPLICATION_JSON));
+        server.expect(requestTo(STOCK + "/reservations/" + RES_ID + "/revisions?page=0&size=10")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess(stockPage("{\"revision\":{\"revision\":4,\"revisionAt\":\"2026-09-03T08:00:00Z\",\"operation\":\"CREATED\","
+                        + "\"author\":\"service-account-mto-maintenance-svc\",\"source\":\"HTTP\",\"correlationId\":\"c-2\"},\"entity\":"
+                        + reservation.formatted(fromOrder) + "}", 0, 10, 1), MediaType.APPLICATION_JSON));
+
+        List<ReservationDto> reservations = asUser(() -> reservationClient.search(null, null, null, null, "MO-000012", 0, 20, List.of("reservedAt,desc"))).content();
+        List<MovementDto> ledger = asUser(() -> movementClient.search(null, null, null, null, null, null, null, "PR-000003", 0, 20, List.of("occurredAt,desc"))).content();
+        RevisionDto<ReservationDto> revision = asUser(() -> reservationClient.revisions(UUID.fromString(RES_ID), 0, 10)).content().getFirst();
+
+        assertEquals(new OriginDto(OriginType.MAINTENANCE_ORDER, order, "MO-000012"), reservations.get(0).origin());
+        assertEquals(UUID.fromString(order), reservations.get(0).origin().uuid());
+        assertEquals(new OriginDto(OriginType.PRODUCTION_REPORT, report, "PR-000003"), reservations.get(1).origin());
+        assertEquals(new OriginDto(OriginType.UNKNOWN, "PO-7", "PO-000007"), reservations.get(2).origin(), "un tipo nuevo no rompe la pagina");
+        assertNull(reservations.get(2).origin().uuid(), "y su id puede no ser un UUID");
+        assertEquals("Desconocido", reservations.get(2).origin().type().label());
+        assertNull(reservations.get(3).origin());
+        assertNull(reservations.get(4).origin(), "un mto-stock anterior no manda la clave");
+        assertEquals("EP-8 - EP6", reservations.get(0).project().label(), "el proyecto llega con su codigo y su nombre");
+        assertEquals(new OriginDto(OriginType.PRODUCTION_REPORT, report, "PR-000003"), ledger.get(0).origin());
+        assertEquals(new OriginDto(OriginType.MAINTENANCE_ORDER, order, "MO-000012"), ledger.get(1).origin());
+        assertEquals(OriginType.UNKNOWN, ledger.get(2).origin().type());
+        assertNull(ledger.get(3).origin());
+        assertNull(ledger.get(4).origin());
+        assertEquals("MO-000012", revision.entity().origin().code(), "el historial de una reserva lo trae tambien");
         server.verify();
     }
 

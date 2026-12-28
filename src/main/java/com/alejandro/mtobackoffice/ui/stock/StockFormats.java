@@ -18,6 +18,9 @@ public final class StockFormats {
      */
     public static final String REFERENCE_WIDTH = "14rem";
 
+    /** El ancho de partida de la columna del material (codigo y nombre) junto a esas: que al menos se lea su codigo entero. */
+    public static final String MATERIAL_WIDTH = "12rem";
+
     private StockFormats() {
     }
 

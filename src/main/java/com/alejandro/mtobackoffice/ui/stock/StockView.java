@@ -66,7 +66,7 @@ public class StockView extends VerticalLayout {
     private final Span minimum = new Span();
     private final Span lowStockBadge = new Span("Bajo minimo");
     private final H4 ledgerTitle = new H4("Movimientos");
-    private final MovementGrid ledger = new MovementGrid(false);
+    private final MovementGrid ledger;
     private LazyPages<MovementDto> ledgerPages;
     private final Span lowStockCount = new Span();
     private final Grid<MaterialDto> lowStock = new Grid<>();
@@ -75,6 +75,7 @@ public class StockView extends VerticalLayout {
     public StockView(MaterialClient materials, WarehouseClient warehouses, SupplierClient suppliers, ProjectClient projects,
                      MovementClient movements, ReservationClient reservations, AssemblyClient assemblies, AuthenticationContext authentication) {
         this.clients = new StockClients(materials, warehouses, suppliers, projects, movements, reservations, assemblies);
+        this.ledger = new MovementGrid(false, authentication);
         setSizeFull();
         warehouse = StockPickers.warehouse("Almacen", warehouses, true);
         warehouse.setId("stock-warehouse");

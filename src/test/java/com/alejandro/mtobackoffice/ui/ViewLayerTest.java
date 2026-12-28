@@ -314,6 +314,8 @@ import com.alejandro.mtobackoffice.client.dto.stock.EntryRequest;
 import com.alejandro.mtobackoffice.client.dto.stock.MaterialStockDto;
 import com.alejandro.mtobackoffice.client.dto.stock.MaterialSummaryDto;
 import com.alejandro.mtobackoffice.client.dto.stock.MovementDto;
+import com.alejandro.mtobackoffice.client.dto.stock.OriginDto;
+import com.alejandro.mtobackoffice.client.dto.stock.OriginType;
 import com.alejandro.mtobackoffice.client.dto.stock.MovementType;
 import com.alejandro.mtobackoffice.client.dto.stock.OutputRequest;
 import com.alejandro.mtobackoffice.client.dto.stock.ProjectSummaryDto;
@@ -340,6 +342,7 @@ import com.alejandro.mtobackoffice.ui.stock.ReservationsView;
 import com.alejandro.mtobackoffice.ui.stock.StockCatalogueView;
 import com.alejandro.mtobackoffice.ui.stock.StockFormats;
 import com.alejandro.mtobackoffice.ui.stock.StockView;
+import com.alejandro.mtobackoffice.ui.stock.StockOrigins;
 import com.alejandro.mtobackoffice.ui.stock.MaterialsView;
 import com.vaadin.flow.component.datepicker.DatePicker;
 import com.vaadin.flow.component.timepicker.TimePicker;
@@ -409,6 +412,7 @@ import com.github.mvysny.kaributesting.v10.Routes;
 import com.github.mvysny.kaributesting.v10.UploadKt;
 import com.github.mvysny.kaributesting.v10.spring.MockSpringSecurity;
 import com.github.mvysny.kaributesting.v10.spring.MockSpringServlet;
+import com.vaadin.flow.data.value.ValueChangeMode;
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.UI;
 import com.vaadin.flow.component.button.Button;
@@ -1560,7 +1564,7 @@ class ViewLayerTest {
                 AssemblyDto::code, AssemblyDto::name, AssemblyDto::active);
         when(materialClient.lowStock(any(), anyInt(), anyInt(), anyList())).thenReturn(page(List.<MaterialDto>of(), 0, 50));
         when(materialClient.movements(any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList())).thenReturn(page(List.<MovementDto>of(), 0, 50));
-        when(movementClient.search(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList())).thenReturn(page(List.<MovementDto>of(), 0, 50));
+        when(movementClient.search(any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList())).thenReturn(page(List.<MovementDto>of(), 0, 50));
         when(orderClient.search(any(OrderFilter.class), anyInt(), anyInt(), anyList())).thenReturn(page(List.<OrderDto>of(), 0, 50));
         when(assetClient.search(any(AssetFilter.class), anyInt(), anyInt(), anyList())).thenReturn(page(List.<AssetDto>of(), 0, 50));
         when(maintenanceCatalogClient.teams()).thenReturn(List.of());
@@ -7475,7 +7479,7 @@ class ViewLayerTest {
     private static MovementDto movement(MovementType type, String quantity) {
         BigDecimal amount = new BigDecimal(quantity);
         return new MovementDto(UUID.randomUUID(), HILO, CENTRAL, type, amount.abs(), amount, Instant.parse("2026-09-10T10:00:00Z"),
-                null, new ProjectSummaryDto(PRJ_SYNCED, "EP-42", "Tramo", true), null, null, "OT-7", null, null);
+                null, new ProjectSummaryDto(PRJ_SYNCED, "EP-42", "Tramo", true), null, null, "OT-7", null, null, null);
     }
 
     private static MaterialStockDto stockOf(BigDecimal available, boolean low) {
@@ -7542,15 +7546,15 @@ class ViewLayerTest {
     @Test
     void theMovementsLedgerIsFilteredInTheServer() {
         loginAs("almacen.lector", "ROLE_STOCK_READ");
-        when(movementClient.search(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList()))
-                .thenAnswer(call -> page(List.of(movement(MovementType.ENTRY, "10")), call.getArgument(7), call.getArgument(8)));
+        when(movementClient.search(any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList()))
+                .thenAnswer(call -> page(List.of(movement(MovementType.ENTRY, "10")), call.getArgument(8), call.getArgument(9)));
 
         UI.getCurrent().navigate(StockRoutes.MOVEMENTS);
         Grid<Object> grid = gridWithId("movements-grid");
         assertEquals(1, GridKt._size(grid));
         LocatorJ._get(Span.class, spec -> spec.withText("1 movimientos"));
         assertTrue(GridKt._getFormattedRow(grid, 0).contains("MAT-001 - Hilo de contacto"));
-        verify(movementClient, atLeastOnce()).search(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0), anyInt(),
+        verify(movementClient, atLeastOnce()).search(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0), anyInt(),
                 eq(List.of("occurredAt,desc", "id,asc")));
 
         LocatorJ._setValue(ViewLayerTest.<MovementType>combo("movements-type"), MovementType.ENTRY);
@@ -7565,7 +7569,7 @@ class ViewLayerTest {
         GridKt._get(grid, 0);
 
         verify(movementClient, atLeastOnce()).search(eq(MovementType.ENTRY), eq(WH1), isNull(), isNull(),
-                eq(StockFormats.startOfDay(LocalDate.of(2026, 9, 1))), eq(StockFormats.endOfDay(LocalDate.of(2026, 9, 30))), eq("Almacen.Operario"),
+                eq(StockFormats.startOfDay(LocalDate.of(2026, 9, 1))), eq(StockFormats.endOfDay(LocalDate.of(2026, 9, 30))), eq("Almacen.Operario"), isNull(),
                 eq(0), anyInt(), anyList());
         assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("operation-output")).isEmpty());
     }
@@ -7574,8 +7578,8 @@ class ViewLayerTest {
     @Test
     void aMovementOfAnUnknownTypeIsListedButNotOfferedAsAFilter() {
         loginAs("almacen.lector", "ROLE_STOCK_READ");
-        when(movementClient.search(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList()))
-                .thenAnswer(call -> page(List.of(movement(MovementType.UNKNOWN, "-3")), call.getArgument(7), call.getArgument(8)));
+        when(movementClient.search(any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList()))
+                .thenAnswer(call -> page(List.of(movement(MovementType.UNKNOWN, "-3")), call.getArgument(8), call.getArgument(9)));
 
         UI.getCurrent().navigate(StockRoutes.MOVEMENTS);
 
@@ -7860,13 +7864,13 @@ class ViewLayerTest {
     private static ReservationDto reservation(UUID id, ReservationStatus status, String quantity) {
         boolean active = status == ReservationStatus.ACTIVE;
         return new ReservationDto(id, HILO, CENTRAL, TRAMO, new BigDecimal(quantity), status, Instant.parse("2026-09-12T08:00:00Z"),
-                active ? null : Instant.parse("2026-09-13T08:00:00Z"), active, new AuditDto(null, null, "almacen.operario", null));
+                active ? null : Instant.parse("2026-09-13T08:00:00Z"), active, new AuditDto(null, null, "almacen.operario", null), null);
     }
 
     private void stubReservations(ReservationDto... rows) {
         List<ReservationDto> all = List.of(rows);
-        doAnswer(call -> page(all, call.getArgument(4), call.getArgument(5)))
-                .when(reservationClient).search(any(), any(), any(), any(), anyInt(), anyInt(), anyList());
+        doAnswer(call -> page(all, call.getArgument(5), call.getArgument(6)))
+                .when(reservationClient).search(any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList());
     }
 
     private static Button rowAction(Grid<Object> grid, int row, String id) {
@@ -7885,7 +7889,7 @@ class ViewLayerTest {
         LocatorJ._get(Span.class, spec -> spec.withText("2 reservas"));
         List<String> row = GridKt._getFormattedRow(grid, 0);
         assertTrue(row.contains("MAT-001 - Hilo de contacto") && row.contains("PRJ-001 - Renovacion") && row.contains("Activa"), row.toString());
-        verify(reservationClient, atLeastOnce()).search(isNull(), eq(ReservationStatus.ACTIVE), isNull(), isNull(), eq(0), anyInt(),
+        verify(reservationClient, atLeastOnce()).search(isNull(), eq(ReservationStatus.ACTIVE), isNull(), isNull(), isNull(), eq(0), anyInt(),
                 eq(List.of("reservedAt,desc", "id,asc")));
 
         rowAction(grid, 0, "edit-" + RES1);
@@ -7903,10 +7907,10 @@ class ViewLayerTest {
         LocatorJ._setValue(ViewLayerTest.<ProjectSummaryDto>combo("reservations-project"), TRAMO);
         GridKt._get(grid, 0);
 
-        verify(reservationClient, atLeastOnce()).search(eq(WH1), isNull(), eq(PRJ_MANUAL), eq(MAT1), eq(0), anyInt(), anyList());
+        verify(reservationClient, atLeastOnce()).search(eq(WH1), isNull(), eq(PRJ_MANUAL), eq(MAT1), isNull(), eq(0), anyInt(), anyList());
         grid.sort(List.of(new GridSortOrder<>(grid.getColumnByKey("quantity"), SortDirection.DESCENDING)));
         GridKt._get(grid, 0);
-        verify(reservationClient, atLeastOnce()).search(any(), any(), any(), any(), anyInt(), anyInt(), eq(List.of("quantity,desc", "id,asc")));
+        verify(reservationClient, atLeastOnce()).search(any(), any(), any(), any(), any(), anyInt(), anyInt(), eq(List.of("quantity,desc", "id,asc")));
     }
 
     /**
@@ -7963,7 +7967,7 @@ class ViewLayerTest {
         verify(reservationClient).create(new ReservationRequest(MAT1, WH1, PRJ_MANUAL, new BigDecimal("5"), null));
         assertTrue(LocatorJ._find(Dialog.class).isEmpty());
         NotificationsKt.expectNotifications("Reserva registrada: 5 m de MAT-001 para PRJ-001 - Renovacion");
-        verify(reservationClient, atLeast(2)).search(any(), any(), any(), any(), eq(0), anyInt(), anyList());
+        verify(reservationClient, atLeast(2)).search(any(), any(), any(), any(), any(), eq(0), anyInt(), anyList());
     }
 
     @Test
@@ -8016,7 +8020,7 @@ class ViewLayerTest {
         List<Notification> notifications = NotificationsKt.getNotifications();
         assertEquals(1, notifications.size());
         LocatorJ._get(notifications.getFirst(), Span.class, spec -> spec.withText("La operacion no es posible. Only active reservations can be changed"));
-        verify(reservationClient, atLeast(4)).search(any(), any(), any(), any(), eq(0), anyInt(), anyList());
+        verify(reservationClient, atLeast(4)).search(any(), any(), any(), any(), any(), eq(0), anyInt(), anyList());
     }
 
     @Test
@@ -8042,7 +8046,7 @@ class ViewLayerTest {
         verify(movementClient).output(new OutputRequest(MAT1, WH1, PRJ_MANUAL, RES1, new BigDecimal("5"), null, "OT-9", null));
         assertTrue(LocatorJ._find(Dialog.class).isEmpty());
         NotificationsKt.expectNotifications("Salida registrada: 5 m de MAT-001");
-        verify(reservationClient, atLeast(2)).search(any(), any(), any(), any(), eq(0), anyInt(), anyList());
+        verify(reservationClient, atLeast(2)).search(any(), any(), any(), any(), any(), eq(0), anyInt(), anyList());
     }
 
     // --- Almacen (mto-stock): el nombre del proyecto junto a su codigo ----------------------------
@@ -8052,12 +8056,12 @@ class ViewLayerTest {
 
     private static ReservationDto reservationFor(UUID id, ProjectSummaryDto project) {
         return new ReservationDto(id, HILO, CENTRAL, project, new BigDecimal("5"), ReservationStatus.ACTIVE, Instant.parse("2026-09-12T08:00:00Z"),
-                null, true, new AuditDto(null, null, "almacen.operario", null));
+                null, true, new AuditDto(null, null, "almacen.operario", null), null);
     }
 
     private static MovementDto movementWith(SupplierSummaryDto supplier, ProjectSummaryDto project) {
         return new MovementDto(UUID.randomUUID(), HILO, CENTRAL, MovementType.ENTRY, BigDecimal.TEN, BigDecimal.TEN, Instant.parse("2026-09-10T10:00:00Z"),
-                supplier, project, null, null, null, null, null);
+                supplier, project, null, null, null, null, null, null);
     }
 
     private static String cell(Grid<Object> grid, int row, String key) {
@@ -8122,8 +8126,8 @@ class ViewLayerTest {
                 movementWith(null, UNNAMED_PROJECT),
                 movementWith(new SupplierSummaryDto(SUP1, "SUP-002", " ", true), null),
                 movementWith(null, null));
-        when(movementClient.search(any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList()))
-                .thenAnswer(call -> page(rows, call.getArgument(7), call.getArgument(8)));
+        when(movementClient.search(any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList()))
+                .thenAnswer(call -> page(rows, call.getArgument(8), call.getArgument(9)));
 
         UI.getCurrent().navigate(StockRoutes.MOVEMENTS);
         Grid<Object> grid = gridWithId("movements-grid");
@@ -8137,6 +8141,196 @@ class ViewLayerTest {
         Grid.Column<Object> counterpart = grid.getColumnByKey("counterpart");
         assertFalse(counterpart.isAutoWidth(), "un nombre largo no ensancha la columna");
         assertEquals(StockFormats.REFERENCE_WIDTH, counterpart.getWidth());
+    }
+
+    // --- Almacen (mto-stock): el origen de una reserva y de un movimiento ---------------------------
+
+    private static final UUID ORIGIN_ORDER = UUID.fromString("2b2b2b2b-0000-4000-8000-0000000000a1");
+    private static final UUID ORIGIN_REPORT = UUID.fromString("2b2b2b2b-0000-4000-8000-0000000000a2");
+    private static final OriginDto FROM_ORDER = new OriginDto(OriginType.MAINTENANCE_ORDER, ORIGIN_ORDER.toString(), "MO-000012");
+    private static final OriginDto FROM_REPORT = new OriginDto(OriginType.PRODUCTION_REPORT, ORIGIN_REPORT.toString(), "PR-000003");
+    private static final OriginDto FROM_SOMETHING_NEW = new OriginDto(OriginType.UNKNOWN, "PO-7", "PO-000007");
+
+    private static ReservationDto reservationFrom(OriginDto origin) {
+        return new ReservationDto(UUID.randomUUID(), HILO, CENTRAL, TRAMO, new BigDecimal("5"), ReservationStatus.CONSUMED, Instant.parse("2026-09-12T08:00:00Z"),
+                Instant.parse("2026-09-13T08:00:00Z"), false, new AuditDto(null, null, "service-account-mto-maintenance-svc", null), origin);
+    }
+
+    private static MovementDto movementFrom(OriginDto origin) {
+        return new MovementDto(UUID.randomUUID(), HILO, CENTRAL, MovementType.OUTPUT, BigDecimal.TEN, BigDecimal.TEN.negate(), Instant.parse("2026-09-10T10:00:00Z"),
+                null, TRAMO, null, null, origin == null ? null : origin.code(), null, null, origin);
+    }
+
+    private static final List<OriginDto> ORIGINS = java.util.Arrays.asList(FROM_ORDER, FROM_REPORT, FROM_SOMETHING_NEW, null);
+
+    private void stubOriginRows() {
+        List<ReservationDto> reservations = ORIGINS.stream().map(ViewLayerTest::reservationFrom).toList();
+        List<MovementDto> movements = ORIGINS.stream().map(ViewLayerTest::movementFrom).toList();
+        doAnswer(call -> page(reservations, call.getArgument(5), call.getArgument(6)))
+                .when(reservationClient).search(any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList());
+        when(movementClient.search(any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList()))
+                .thenAnswer(call -> page(movements, call.getArgument(8), call.getArgument(9)));
+        when(materialClient.stock(MAT1, WH1)).thenReturn(stockOf(new BigDecimal("10.500000"), false));
+        when(materialClient.movements(eq(MAT1), eq(WH1), isNull(), isNull(), isNull(), anyInt(), anyInt(), anyList()))
+                .thenAnswer(call -> page(movements, call.getArgument(5), call.getArgument(6)));
+    }
+
+    private static Component originCell(Grid<Object> grid, int row) {
+        return GridKt._getCellComponent(grid, row, StockOrigins.COLUMN);
+    }
+
+    /** Las tres tablas con «Origen»: Reservas, Movimientos y el libro de un material. */
+    private List<Grid<Object>> originGrids() {
+        List<Grid<Object>> grids = new ArrayList<>();
+        UI.getCurrent().navigate(StockRoutes.RESERVATIONS);
+        ViewLayerTest.<ReservationStatus>combo("reservations-status").clear();
+        grids.add(gridWithId("reservations-grid"));
+        UI.getCurrent().navigate(StockRoutes.MOVEMENTS);
+        grids.add(gridWithId("movements-grid"));
+        UI.getCurrent().navigate(StockRoutes.PREFIX);
+        LocatorJ._setValue(ViewLayerTest.<WarehouseSummaryDto>combo("stock-warehouse"), CENTRAL);
+        LocatorJ._setValue(ViewLayerTest.<MaterialSummaryDto>combo("stock-material"), HILO);
+        grids.add(gridWithId("stock-ledger"));
+        return grids;
+    }
+
+    /**
+     * Con el permiso de leer su ficha, el origen es un enlace a ella: la orden de mantenimiento con
+     * maintenance-read y el parte de produccion con production-read. Sin origen, la celda vacia; un tipo que
+     * esta aplicacion no conoce, su codigo como texto, sin enlace, y la lista entera se pinta.
+     */
+    @Test
+    void theOriginOfAReservationAndOfAMovementLinksToItsOrderOrItsReportForWhoMayReadThem() {
+        loginAs("almacen.lector", "ROLE_STOCK_READ", "ROLE_MAINTENANCE_READ", "ROLE_PRODUCTION_READ");
+        stubOriginRows();
+
+        for (Grid<Object> grid : originGrids()) {
+            String where = grid.getId().orElseThrow();
+            assertEquals(4, GridKt._size(grid), where + ": un tipo desconocido no rompe la lista");
+            assertEquals("Origen", grid.getColumnByKey(StockOrigins.COLUMN).getHeaderText(), where);
+            RouterLink order = LocatorJ._get(originCell(grid, 0), RouterLink.class);
+            assertEquals("MO-000012", order.getText(), where);
+            assertEquals("mantenimiento/ordenes/" + ORIGIN_ORDER, order.getHref(), where);
+            RouterLink report = LocatorJ._get(originCell(grid, 1), RouterLink.class);
+            assertEquals("PR-000003", report.getText(), where);
+            assertEquals("produccion/partes/" + ORIGIN_REPORT, report.getHref(), where);
+            assertTrue(LocatorJ._find(originCell(grid, 2), RouterLink.class).isEmpty(), where + ": un tipo desconocido no enlaza a nada");
+            assertEquals("PO-000007", ((Span) originCell(grid, 2)).getText(), where);
+            assertTrue(LocatorJ._find(originCell(grid, 3), RouterLink.class).isEmpty(), where);
+            assertEquals("", ((Span) originCell(grid, 3)).getText(), where + ": sin origen no se pinta nada");
+        }
+    }
+
+    /** Sin el permiso de leer la ficha no hay enlace (no se abriria): solo el codigo. Cada tipo, con su permiso. */
+    @Test
+    void withoutThePermissionToReadItsOrderOrItsReportTheOriginIsOnlyItsCode() {
+        loginAs("almacen.lector", "ROLE_STOCK_READ", "ROLE_REALM_MAINTENANCE_READ", "ROLE_REALM_PRODUCTION_READ");
+        stubOriginRows();
+        for (Grid<Object> grid : originGrids()) {
+            String where = grid.getId().orElseThrow();
+            assertEquals(4, GridKt._size(grid), where);
+            assertTrue(LocatorJ._find(RouterLink.class, spec -> spec.withText("MO-000012")).isEmpty(), where + ": un rol de realm no da el enlace");
+            assertEquals("MO-000012", ((Span) originCell(grid, 0)).getText(), where);
+            assertEquals("PR-000003", ((Span) originCell(grid, 1)).getText(), where);
+            assertEquals("PO-000007", ((Span) originCell(grid, 2)).getText(), where);
+            assertEquals("", ((Span) originCell(grid, 3)).getText(), where);
+        }
+
+        loginAs("mantenimiento.lector", "ROLE_STOCK_READ", "ROLE_MAINTENANCE_READ");
+        for (Grid<Object> grid : originGrids()) {
+            String where = grid.getId().orElseThrow();
+            assertEquals("mantenimiento/ordenes/" + ORIGIN_ORDER, LocatorJ._get(originCell(grid, 0), RouterLink.class).getHref(), where);
+            assertEquals("PR-000003", ((Span) originCell(grid, 1)).getText(), where + ": el parte pide production-read");
+        }
+
+        loginAs("produccion.lector", "ROLE_STOCK_READ", "ROLE_PRODUCTION_READ");
+        for (Grid<Object> grid : originGrids()) {
+            String where = grid.getId().orElseThrow();
+            assertEquals("MO-000012", ((Span) originCell(grid, 0)).getText(), where + ": la orden pide maintenance-read");
+            assertEquals("produccion/partes/" + ORIGIN_REPORT, LocatorJ._get(originCell(grid, 1), RouterLink.class).getHref(), where);
+        }
+    }
+
+    /** Un origen con un tipo conocido pero sin un id que sirva tampoco enlaza: su codigo, y la lista sigue. */
+    @Test
+    void anOriginWithoutAUsableIdOrWithoutCodeNeverBreaksTheList() {
+        loginAs("almacen.lector", "ROLE_STOCK_READ", "ROLE_MAINTENANCE_READ", "ROLE_PRODUCTION_READ");
+        List<ReservationDto> rows = List.of(reservationFrom(new OriginDto(OriginType.MAINTENANCE_ORDER, "no-es-un-uuid", "MO-000013")),
+                reservationFrom(new OriginDto(OriginType.MAINTENANCE_ORDER, null, "MO-000014")),
+                reservationFrom(new OriginDto(null, ORIGIN_ORDER.toString(), "MO-000015")),
+                reservationFrom(new OriginDto(OriginType.PRODUCTION_REPORT, ORIGIN_REPORT.toString(), " ")));
+        doAnswer(call -> page(rows, call.getArgument(5), call.getArgument(6)))
+                .when(reservationClient).search(any(), any(), any(), any(), any(), anyInt(), anyInt(), anyList());
+
+        UI.getCurrent().navigate(StockRoutes.RESERVATIONS);
+        Grid<Object> grid = gridWithId("reservations-grid");
+
+        assertEquals(4, GridKt._size(grid));
+        assertEquals("MO-000013", ((Span) originCell(grid, 0)).getText());
+        assertEquals("MO-000014", ((Span) originCell(grid, 1)).getText());
+        assertEquals("MO-000015", ((Span) originCell(grid, 2)).getText());
+        assertEquals("", ((Span) originCell(grid, 3)).getText());
+        assertTrue(LocatorJ._find(grid, RouterLink.class).isEmpty());
+    }
+
+    /** «Origen» filtra por el codigo, entero y exacto: viaja recortado como originCode, y en blanco no viaja. */
+    @Test
+    void theReservationsAndTheMovementsAreFilteredByTheCodeOfTheirOrigin() {
+        loginAs("almacen.lector", "ROLE_STOCK_READ");
+        stubOriginRows();
+
+        UI.getCurrent().navigate(StockRoutes.RESERVATIONS);
+        Grid<Object> reservations = gridWithId("reservations-grid");
+        GridKt._get(reservations, 0);
+        TextField reservationsOrigin = LocatorJ._get(TextField.class, spec -> spec.withId("reservations-origin"));
+        assertEquals("Origen", reservationsOrigin.getLabel());
+        assertEquals("El codigo entero y exacto (p. ej. MO-000012)", reservationsOrigin.getHelperText());
+        assertEquals(ValueChangeMode.LAZY, reservationsOrigin.getValueChangeMode());
+        verify(reservationClient, atLeastOnce()).search(isNull(), eq(ReservationStatus.ACTIVE), isNull(), isNull(), isNull(), eq(0), anyInt(), anyList());
+        LocatorJ._setValue(reservationsOrigin, " MO-000012 ");
+        GridKt._get(reservations, 0);
+        verify(reservationClient, atLeastOnce()).search(isNull(), eq(ReservationStatus.ACTIVE), isNull(), isNull(), eq("MO-000012"), eq(0), anyInt(), anyList());
+        clearInvocations(reservationClient);
+        LocatorJ._setValue(reservationsOrigin, "   ");
+        GridKt._get(reservations, 0);
+        verify(reservationClient, atLeastOnce()).search(isNull(), eq(ReservationStatus.ACTIVE), isNull(), isNull(), isNull(), eq(0), anyInt(), anyList());
+
+        UI.getCurrent().navigate(StockRoutes.MOVEMENTS);
+        Grid<Object> movements = gridWithId("movements-grid");
+        TextField movementsOrigin = LocatorJ._get(TextField.class, spec -> spec.withId("movements-origin"));
+        assertEquals("Origen", movementsOrigin.getLabel());
+        assertEquals(StockOrigins.FILTER_HELP, movementsOrigin.getHelperText());
+        assertEquals(ValueChangeMode.LAZY, movementsOrigin.getValueChangeMode());
+        LocatorJ._setValue(movementsOrigin, " PR-000003 ");
+        GridKt._get(movements, 0);
+        verify(movementClient, atLeastOnce()).search(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq("PR-000003"), eq(0), anyInt(), anyList());
+
+        UI.getCurrent().navigate(StockRoutes.PREFIX);
+        assertTrue(LocatorJ._find(TextField.class, spec -> spec.withLabel("Origen")).isEmpty(), "el libro de un material no se filtra por origen");
+    }
+
+    /** El historial de una reserva dice su origen detras de su linea; el de una de antes, sin el, queda como estaba. */
+    @Test
+    void theHistoryOfAReservationSaysItsOriginAndTheOneOfAnOldReservationStaysAsItWas() {
+        loginAs("almacen.lector", "ROLE_STOCK_READ");
+        ReservationDto fromOrder = reservationFrom(FROM_ORDER);
+        ReservationDto old = reservationFrom(null);
+        stubReservations(fromOrder, old);
+        when(reservationClient.revisions(eq(fromOrder.id()), anyInt(), anyInt())).thenAnswer(call -> page(
+                List.of(revision(1, RevisionOperation.CREATED, "service-account-mto-maintenance-svc", "HTTP", fromOrder)), call.getArgument(1), call.getArgument(2)));
+        when(reservationClient.revisions(eq(old.id()), anyInt(), anyInt())).thenAnswer(call -> page(
+                List.of(revision(1, RevisionOperation.CREATED, "almacen.operario", "HTTP", old)), call.getArgument(1), call.getArgument(2)));
+
+        UI.getCurrent().navigate(StockRoutes.RESERVATIONS);
+        LocatorJ._click(rowAction(gridWithId("reservations-grid"), 0, "history-" + fromOrder.id()));
+        assertTrue(GridKt._getFormattedRow(gridWithId("revisions-grid"), 0).contains("5 m de MAT-001 en WH-000 para PRJ-001 - Renovacion · Consumida · Origen MO-000012"),
+                GridKt._getFormattedRow(gridWithId("revisions-grid"), 0).toString());
+        LocatorJ._get(Dialog.class).close();
+
+        LocatorJ._click(rowAction(gridWithId("reservations-grid"), 1, "history-" + old.id()));
+        assertTrue(GridKt._getFormattedRow(gridWithId("revisions-grid"), 0).contains("5 m de MAT-001 en WH-000 para PRJ-001 - Renovacion · Consumida"),
+                GridKt._getFormattedRow(gridWithId("revisions-grid"), 0).toString());
+        assertEquals("5 m de MAT-001 en WH-000 para PRJ-001 - Renovacion · Consumida · Origen PO-000007", ReservationsView.describe(reservationFrom(FROM_SOMETHING_NEW)));
     }
 
     // --- Almacen (mto-stock): conjuntos -----------------------------------------------------------
