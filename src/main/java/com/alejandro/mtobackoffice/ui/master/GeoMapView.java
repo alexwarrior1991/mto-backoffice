@@ -22,6 +22,7 @@ import com.alejandro.mtobackoffice.ui.production.ProductionMapDrawing;
 import com.alejandro.mtobackoffice.ui.production.ProductionMapView;
 import com.alejandro.mtobackoffice.ui.production.ProductionRoutes;
 import com.alejandro.mtobackoffice.ui.support.LimitedExecutor;
+import com.alejandro.mtobackoffice.ui.support.Downloads;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
 import com.vaadin.flow.component.DetachEvent;
 import com.vaadin.flow.component.UI;
@@ -107,6 +108,9 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
     public static final String NO_TRACKS = "Ninguna via de esta seleccion tiene perfiles.";
     public static final String NO_PROGRESS = "Sin datos de obra";
     public static final String NO_COORDINATES = "Sin coordenadas";
+
+    /** Por que no se ofrece el KML: lo dice el boton, deshabilitado. */
+    public static final String NO_KML_HINT = "Sin postes con coordenadas: no hay nada que descargar";
     public static final String LOADING = "Cargando…";
 
     /**
@@ -138,6 +142,8 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
     private final RadioButtonGroup<String> color = new RadioButtonGroup<>("Color");
     private final Checkbox accessPoints = new Checkbox("Accesos a via", true);
     private final Button fit = new Button("Ajustar", VaadinIcon.EXPAND_SQUARE.create());
+    /** Donde va «Descargar KML»: el enlace, o el boton deshabilitado si no hay nada situado. */
+    private final Span kml = new Span();
     private final VerticalLayout content = new VerticalLayout();
     private final UnorderedList rows = new UnorderedList();
 
@@ -219,7 +225,8 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
         if (readsProduction) {
             toolbar.add(color);
         }
-        toolbar.add(accessPoints, fit, refresh);
+        toolbar.add(accessPoints, fit, refresh, kml);
+        offerKml();
         toolbar.setAlignItems(FlexComponent.Alignment.BASELINE);
         toolbar.getStyle().set("flex-wrap", "wrap");
         content.setPadding(false);
@@ -314,12 +321,34 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
     }
 
     /** Pide el mapa de la seleccion y lo pinta; si no llega, se avisa y se dice en su sitio, con «Reintentar». */
+    /**
+     * «Descargar KML»: el fichero de la seleccion leida, para Google Earth, servido a traves de esta aplicacion
+     * como cualquier otro. Solo lleva postes con coordenadas: mientras no hay mapa, o si ninguno esta situado, en
+     * su sitio queda el boton deshabilitado, que dice por que.
+     */
+    private void offerKml() {
+        kml.removeAll();
+        if (located().isEmpty()) {
+            Button disabled = new Button("Descargar KML", VaadinIcon.DOWNLOAD.create());
+            disabled.setId("geo-map-kml");
+            disabled.setEnabled(false);
+            disabled.setTooltipText(NO_KML_HINT);
+            kml.add(disabled);
+            return;
+        }
+        Long ofPackage = packageId;
+        List<Long> ofTracks = trackIds.isEmpty() ? null : List.copyOf(trackIds);
+        kml.add(Downloads.link("geo-map-kml", "Descargar KML", "catenaria.kml", () -> tracksClient.mapKml(ofPackage, ofTracks)));
+    }
+
     private void load() {
         generation++;
         progress.clear();
         map = null;
         content.removeAll();
         fit.setEnabled(false);
+        response = null;
+        offerKml();
         try {
             TracksMapDto read = tracksClient.map(packageId, trackIds.isEmpty() ? null : trackIds);
             // Un 200 sin cuerpo es un mapa sin nada: se dice «sin vias», no se rompe.
@@ -335,6 +364,7 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
             content.add(message, retry);
             return;
         }
+        offerKml();
         build();
     }
 

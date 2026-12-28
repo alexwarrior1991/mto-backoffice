@@ -354,6 +354,7 @@ import com.alejandro.mtobackoffice.client.maintenance.ReportClient;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.matchesRegex;
 import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -1286,6 +1287,32 @@ class ClientLayerTest {
         assertEquals("#8", new ProfileSheetDto.Neighbour(8L, null, null).label());
         NotFoundApiException missing = assertThrows(NotFoundApiException.class, () -> asUser(() -> profileClient.sheet(9L)));
         assertEquals("NOT-001", missing.getProblem().code());
+        server.verify();
+    }
+
+    /**
+     * El mapa como KML es un fichero del servicio: GET /tracks/map/kml con la seleccion del mapa (el paquete y cada
+     * via como {@code trackId} repetido; sin nada, toda la obra), con el token, y llega con su tipo y su nombre.
+     */
+    @Test
+    void theCartographicMapIsDownloadedAsAKmlFileWithTheSelectionOfTheMap() {
+        MediaType kml = MediaType.parseMediaType("application/vnd.google-earth.kml+xml");
+        byte[] file = "<kml/>".getBytes(StandardCharsets.UTF_8);
+        server.expect(requestTo(GATEWAY + "/api/configuration/tracks/map/kml?executionPackageId=4&trackId=7&trackId=8"))
+                .andExpect(method(HttpMethod.GET))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer token-for-" + PRINCIPAL))
+                .andRespond(withSuccess(file, kml)
+                        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"catenaria-ep4.kml\""));
+        server.expect(requestTo(GATEWAY + "/api/configuration/tracks/map/kml"))
+                .andRespond(withSuccess(file, kml));
+
+        ResponseEntity<byte[]> selected = asUser(() -> trackClient.mapKml(4L, List.of(7L, 8L)));
+        ResponseEntity<byte[]> whole = asUser(() -> trackClient.mapKml(null, null));
+
+        assertArrayEquals(file, selected.getBody());
+        assertEquals(kml, selected.getHeaders().getContentType());
+        assertEquals("catenaria-ep4.kml", selected.getHeaders().getContentDisposition().getFilename());
+        assertArrayEquals(file, whole.getBody());
         server.verify();
     }
 
