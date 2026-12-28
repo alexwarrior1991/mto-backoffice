@@ -367,6 +367,8 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.Objects;
 import java.util.HashSet;
 import com.vaadin.flow.component.combobox.MultiSelectComboBox;
 import com.vaadin.flow.component.textfield.PasswordField;
@@ -669,13 +671,11 @@ import com.alejandro.mtobackoffice.ui.master.TrackSchematicDialog;
 import com.alejandro.mtobackoffice.ui.master.TrackWholeDeleteDialog;
 import com.alejandro.mtobackoffice.ui.resources.PersonAbsenceDialog;
 import com.alejandro.mtobackoffice.ui.resources.VehicleRepairDialog;
-import java.util.Objects;
 import com.vaadin.flow.router.Route;
 import tools.jackson.databind.ObjectMapper;
 import com.vaadin.flow.data.provider.Query;
 import com.vaadin.flow.data.provider.DataProvider;
 import com.vaadin.flow.component.orderedlayout.VerticalLayout;
-import java.util.EnumSet;
 import com.vaadin.flow.component.treegrid.TreeGrid;
 import com.vaadin.flow.component.Svg;
 import com.vaadin.flow.component.radiobutton.RadioButtonGroup;
@@ -8782,19 +8782,88 @@ class ViewLayerTest {
                 Formats.dateTime(Instant.parse("2026-10-01T00:00:00Z")), "Activo", "mto-configuration"), row.subList(0, 11));
         verify(assetClient, atLeastOnce()).search(eq(AssetFilter.NONE), eq(0), anyInt(), eq(List.of("trackId,asc", "startKp,asc")));
 
-        LocatorJ._setValue(comboWithId("assets-type"), CatenaryAssetType.PROFILE);
+        LocatorJ._get(Tabs.class, spec -> spec.withId("assets-kinds")).setSelectedIndex(AssetsView.Kind.PROFILE.ordinal());
+        LocatorJ._setValue(comboWithId("assets-package"), new RefItem(3L, "PAQ NORTE"));
         LocatorJ._setValue(comboWithId("assets-track"), new RefItem(12L, "VIA 1 (PAQ NORTE)"));
         LocatorJ._setValue(LocatorJ._get(Select.class, spec -> spec.withId("assets-state")), EnabledFilter.ENABLED);
         LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("assets-name")), "12-2");
         LocatorJ._setValue(LocatorJ._get(DatePicker.class, spec -> spec.withId("assets-due")), LocalDate.of(2026, 10, 31));
         GridKt._size(grid);
-        verify(assetClient, atLeastOnce()).search(eq(new AssetFilter(CatenaryAssetType.PROFILE, 12L, null, null, true, "12-2",
+        verify(assetClient, atLeastOnce()).search(eq(new AssetFilter(CatenaryAssetType.PROFILE, 12L, null, 3L, true, "12-2",
                 Formats.endOfDay(LocalDate.of(2026, 10, 31)))), eq(0), anyInt(), anyList());
 
         assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("asset-create")).isEmpty(), "sin write no hay alta");
         assertEquals(List.of("asset-orders-" + ASSET_SYNCED, "asset-history-" + ASSET_SYNCED),
                 LocatorJ._find(GridKt._getCellComponent(grid, 0, AssetsView.ACTIONS_COLUMN), Button.class).stream()
                         .map(button -> button.getId().orElse("")).toList(), "quien solo lee ve las ordenes y el historial, no modificar ni desactivar");
+    }
+
+    /** Un activo se busca por su tipo, su paquete y su via: la via se pide despues del paquete, solo las suyas, y viaja en la URL. */
+    @Test
+    void theAssetsAreSearchedByKindPackageAndTrackAndTheSelectionTravelsInTheUrl() {
+        loginAs("mantenimiento.lector", MAINTENANCE_READER);
+        stubReferencesForMaintenance();
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(track(12L, "VIA 1", true, 3L, List.of()),
+                track(20L, "VIA 9", true, 5L, List.of())), 0, 1000));
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(station(4L, "Sants", 3L)), 0, 1000));
+        stubAssets(List.of(syncedProfile()));
+        UI.getCurrent().navigate(MaintenanceRoutes.ASSETS);
+        Tabs kinds = LocatorJ._get(Tabs.class, spec -> spec.withId("assets-kinds"));
+        ComboBox<RefItem> executionPackage = comboWithId("assets-package");
+        ComboBox<RefItem> track = comboWithId("assets-track");
+
+        assertEquals(List.of("Todos", "Perfiles", "Aisladores de seccion", "Seccionadores", "Tramos de via"),
+                kinds.getChildren().map(tab -> ((Tab) tab).getLabel()).toList());
+        assertEquals(EnumSet.complementOf(EnumSet.of(CatenaryAssetType.UNKNOWN)), Arrays.stream(AssetsView.Kind.values()).map(AssetsView.Kind::type)
+                .filter(Objects::nonNull).collect(Collectors.toSet()), "un tipo de activo nuevo se ofrece tambien aqui");
+        assertFalse(track.isEnabled());
+        assertEquals("Elige antes el paquete", track.getHelperText());
+        assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("assets-clear")).isEmpty(), "sin filtros no hay nada que quitar");
+
+        kinds.setSelectedIndex(AssetsView.Kind.SECTION_INSULATOR.ordinal());
+        LocatorJ._setValue(executionPackage, new RefItem(3L, "PAQ NORTE"));
+        assertEquals(List.of(12L), track.getListDataView().getItems().map(RefItem::id).toList(), "solo las vias de ese paquete");
+        assertNull(track.getHelperText());
+        LocatorJ._setValue(track, new RefItem(12L, "VIA 1 (PAQ NORTE)"));
+        LocatorJ._setValue(comboWithId("assets-station"), new RefItem(4L, "Sants (PAQ NORTE)"));
+        assertEquals("type=SECTION_INSULATOR&executionPackageId=3&trackId=12&stationId=4", assetsQuery());
+        assertEquals(1, GridKt._size(gridWithId("assets-grid")));
+        verify(assetClient, atLeastOnce()).search(eq(new AssetFilter(CatenaryAssetType.SECTION_INSULATOR, 12L, 4L, 3L, null, null, null)), eq(0),
+                anyInt(), anyList());
+
+        // Un perfil no es de una estacion: el filtro se va y no viaja; el paquete y la via se quedan.
+        kinds.setSelectedIndex(AssetsView.Kind.PROFILE.ordinal());
+        assertEquals("type=PROFILE&executionPackageId=3&trackId=12", assetsQuery());
+        assertTrue(LocatorJ._find(ComboBox.class, spec -> spec.withId("assets-station")).isEmpty());
+
+        // Otro paquete no tiene esa via, y sin paquete no se ofrece ninguna.
+        LocatorJ._setValue(executionPackage, new RefItem(5L, "PAQ SUR"));
+        assertEquals("type=PROFILE&executionPackageId=5", assetsQuery());
+        assertNull(track.getValue());
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("assets-name")), "12-2");
+        click("assets-clear");
+        assertEquals("", assetsQuery());
+        assertEquals("", LocatorJ._get(TextField.class, spec -> spec.withId("assets-name")).getValue());
+        assertFalse(track.isEnabled());
+        LocatorJ._setValue(LocatorJ._get(TextField.class, spec -> spec.withId("assets-name")), "12-2");
+        clearInvocations(assetClient);
+        click("assets-clear");
+        GridKt._size(gridWithId("assets-grid"));
+        verify(assetClient, atLeastOnce()).search(eq(AssetFilter.NONE), eq(0), anyInt(), anyList());
+        assertTrue(LocatorJ._find(Button.class, spec -> spec.withId("assets-clear")).isEmpty());
+
+        // La URL dice que se busca, e ignora lo que no entiende.
+        UI.getCurrent().navigate(MaintenanceRoutes.ASSETS + "?type=DISCONNECTOR&executionPackageId=3&trackId=12&stationId=x");
+        assertEquals(AssetsView.Kind.DISCONNECTOR.ordinal(), LocatorJ._get(Tabs.class, spec -> spec.withId("assets-kinds")).getSelectedIndex());
+        assertEquals("VIA 1 (PAQ NORTE)", ((RefItem) comboWithId("assets-track").getValue()).label());
+        clearInvocations(assetClient);
+        UI.getCurrent().navigate(MaintenanceRoutes.ASSETS + "?type=TUNNEL&executionPackageId=-1");
+        GridKt._size(gridWithId("assets-grid"));
+        verify(assetClient, atLeastOnce()).search(eq(AssetFilter.NONE), eq(0), anyInt(), anyList());
+    }
+
+    private static String assetsQuery() {
+        return UI.getCurrent().getActiveViewLocation().getQueryParameters().getQueryString();
     }
 
     @Test

@@ -621,6 +621,15 @@ Paquetes bajo `com.alejandro.mtobackoffice`:
   maestros), también uno que el origen ya tenía desactivado, para que siga así cuando lo reactive.
   Se reactiva (un `PUT` con `enabled=true`, con `maintenance-write`) solo lo que se desactivó aquí
   y el origen tiene activo: si no, el servicio responde 409 `AST-001` y no se ofrece.
+- **Un activo se busca por su tipo, su paquete y su vía, en ese orden** (`AssetsView`), como en mto-frontend, todo en el
+  servicio. Arriba, el tipo en pestañas (`assets-kinds`: todos, perfiles, aisladores de sección, seccionadores y tramos de
+  vía; un tipo de activo nuevo se añade a `AssetsView.Kind`); después «Paquete» (`assets-package`) y, entre lo de ese
+  paquete, «Via» y «Estacion», que hasta elegirlo no se pueden usar («Elige antes el paquete»: «TRACK 1» existe en casi
+  todos). Cambiar de paquete las conserva si el nuevo las tiene y las vacía si no. Un perfil no lleva estación en
+  `mto-maintenance`, así que con ellos ese filtro no sale ni viaja. Las cuatro cosas viajan en la URL
+  (`?type=PROFILE&executionPackageId=4&trackId=7`); lo demás (nombre, estado, preventivo) no. «Quitar filtros»
+  (`assets-clear`) sale solo si hay alguno. Una vía trae también lo que la une con otra (un aislador entre dos vías sale en
+  las dos): lo decide el servicio (`trackId` de `GET /assets`).
 - **Los nombres de otros servicios se piden a su servicio.** `mto-maintenance` solo guarda ids de
   vías, estaciones y paquetes (`mto-configuration`) y de materiales, almacenes y proyectos
   (`mto-stock`); `MaintenanceNames` los nombra con el token de la persona (vías, estaciones y
@@ -1695,7 +1704,7 @@ reciente primero con cómo quedó la fila, el 404 como «sin historial» sin not
 una reserva desde cualquier fila; el mantenimiento: el grupo con las órdenes como nodo y lo que el
 perfil lee de los otros módulos, un rol de realm que no abre las vistas, los mensajes de sus
 códigos, nombres de vías y paquetes (y `#id` sin `config-read`, sin llamar a configuración), la
-descarga de un fichero; activos filtrados en el servidor, el alta de un tramo con su rango, el
+descarga de un fichero; activos filtrados en el servidor, buscados por tipo, paquete y vía con la selección en la URL, el alta de un tramo con su rango, el
 activo sincronizado que solo cambia descripción e intervalo (y vacía el intervalo) y se desactiva aquí con su aviso, el estado
 que dice quién desactivó un activo y la reactivación solo de lo desactivado aquí, desactivar y
 reactivar un tramo,
