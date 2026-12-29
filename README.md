@@ -272,7 +272,8 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   significan (`TRN-001`, el estado no lo admite; `SHF-001`, el turno no admite ese trabajo;
   `MAT-001`, la línea de material; `AST-001`, un dato que manda `mto-configuration`...), y el menú
   tiene el grupo «Mantenimiento», cuyo nodo es la lista de órdenes (`mantenimiento`). M1 trae los
-  **activos** (`mantenimiento/activos`: la lista filtrada en el servidor; el alta de un tramo de vía
+  **activos** (`mantenimiento/activos`: la lista filtrada en el servidor, por su tipo, su paquete y, entre lo
+  de ese paquete, su vía o su estación, que quedan en la dirección de la página; el alta de un tramo de vía
   propio y, en un activo sincronizado desde `mto-configuration`, solo la descripción y el intervalo
   del preventivo; desde que `mto-maintenance` separa lo que dice configuración de lo que decide
   mantenimiento, cualquier activo se desactiva aquí, la decisión sobrevive a los datos maestros y el
