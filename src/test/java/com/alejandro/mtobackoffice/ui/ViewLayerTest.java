@@ -1,5 +1,7 @@
 package com.alejandro.mtobackoffice.ui;
 
+import tools.jackson.databind.node.JsonNodeFactory;
+import com.github.mvysny.kaributesting.v10.BasicUtilsKt;
 import com.alejandro.mtobackoffice.client.dto.master.TracksMapDto;
 import com.alejandro.mtobackoffice.configuration.vaadin.MapProperties;
 import com.alejandro.mtobackoffice.ui.master.GeoMap;
@@ -386,6 +388,7 @@ import com.alejandro.mtobackoffice.configuration.security.BackofficeUser;
 import com.alejandro.mtobackoffice.configuration.security.LiveAuthorities;
 import com.alejandro.mtobackoffice.configuration.security.JwtClaimNames;
 import com.alejandro.mtobackoffice.ui.jobs.JobsView;
+import com.alejandro.mtobackoffice.ui.jobs.RepublishTarget;
 import com.alejandro.mtobackoffice.ui.lov.LovBulkCreateDialog;
 import com.alejandro.mtobackoffice.ui.lov.LovCrudView;
 import com.alejandro.mtobackoffice.ui.master.EnabledFilter;
@@ -441,6 +444,7 @@ import com.alejandro.mtobackoffice.client.maintenance.OrderClient;
 import com.alejandro.mtobackoffice.client.maintenance.ShiftClient;
 import com.alejandro.mtobackoffice.client.maintenance.DefectClient;
 import com.alejandro.mtobackoffice.client.maintenance.InspectionClient;
+import com.alejandro.mtobackoffice.client.maintenance.OverviewClient;
 import com.alejandro.mtobackoffice.client.maintenance.ReportClient;
 import com.alejandro.mtobackoffice.client.dto.maintenance.MonthlyMaterialLineDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.MonthlyReportDto;
@@ -527,9 +531,15 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeUpdateRequest;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskUnit;
 import com.alejandro.mtobackoffice.client.dto.maintenance.AssignOrderRequest;
+import com.alejandro.mtobackoffice.client.dto.maintenance.ReportFormat;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TeamDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TeamVehicleRefDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TrackKind;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.CheckState;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardQuery;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DefectSituation;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MapQuery;
 import com.alejandro.mtobackoffice.ui.maintenance.AssetEditorDialog;
 import com.alejandro.mtobackoffice.ui.maintenance.AssetsView;
 import com.vaadin.flow.component.html.H3;
@@ -547,6 +557,7 @@ import com.vaadin.flow.component.html.H1;
 import com.vaadin.flow.component.html.H2;
 import com.vaadin.flow.component.html.H4;
 import com.vaadin.flow.component.html.ListItem;
+import com.vaadin.flow.component.html.Section;
 import com.vaadin.flow.component.html.Span;
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout;
 import com.vaadin.flow.component.notification.Notification;
@@ -598,6 +609,7 @@ import com.alejandro.mtobackoffice.client.dto.master.SectionInsulatorInstallatio
 import com.alejandro.mtobackoffice.client.dto.master.SectionInsulatorSwitchDto;
 import com.alejandro.mtobackoffice.client.dto.master.SteadyArmDto;
 import com.alejandro.mtobackoffice.ui.master.CantileverDialog;
+import com.alejandro.mtobackoffice.ui.master.GeoMapMaintenance;
 import com.alejandro.mtobackoffice.ui.master.SwitchDialog;
 import com.vaadin.flow.component.checkbox.Checkbox;
 import com.vaadin.flow.component.textfield.BigDecimalField;
@@ -667,6 +679,7 @@ import com.alejandro.mtobackoffice.ui.maintenance.InspectionTemplateRenameDialog
 import com.alejandro.mtobackoffice.ui.maintenance.InspectionTemplateVersionDialog;
 import com.alejandro.mtobackoffice.ui.maintenance.InspectionTemplatesView;
 import com.alejandro.mtobackoffice.ui.master.SchematicDrawing;
+import com.alejandro.mtobackoffice.ui.master.SchematicOverlay;
 import com.alejandro.mtobackoffice.ui.master.TrackSchematicDialog;
 import com.alejandro.mtobackoffice.ui.master.TrackWholeDeleteDialog;
 import com.alejandro.mtobackoffice.ui.resources.PersonAbsenceDialog;
@@ -752,6 +765,8 @@ class ViewLayerTest {
     private DefectClient defectClient;
     @MockitoBean
     private ReportClient reportClient;
+    @MockitoBean
+    private OverviewClient overviewClient;
     @MockitoBean
     private NotificationClient notificationClient;
     @MockitoBean
@@ -2334,7 +2349,7 @@ class ViewLayerTest {
 
         String svg = SchematicDrawing.svg(schematic);
         assertEquals(4, Pattern.compile("<g id=\"insulator-").matcher(svg).results().count());
-        Matcher outside = Pattern.compile("<g id=\"insulator-1\"[^>]*data-placement=\"outside\" opacity=\"0.6\">.*?</g>").matcher(svg);
+        Matcher outside = Pattern.compile("<g id=\"insulator-1\"[^>]*data-placement=\"outside\"><g opacity=\"0.6\">.*?</g>").matcher(svg);
         assertTrue(outside.find(), "el de fuera, mas tenue");
         assertTrue(outside.group().contains("class=\"branch branch-outside\""), "con la rama a trazos");
         assertTrue(outside.group().contains(">Fuera de esta via · KP 7174<"));
@@ -4341,7 +4356,7 @@ class ViewLayerTest {
         assertTrue(palette.find());
         assertEquals(GeoMapView.TRACK_PALETTE, Pattern.compile("#[0-9a-f]{6}").matcher(palette.group(1)).results().map(MatchResult::group).toList());
         assertEquals(GeoMapView.TRACK_PALETTE.get(1), GeoMapView.trackColor(11), "en ciclo");
-        for (String copied : List.of("geoMapModel.js", "geoMapLeaflet.js", "geoMap.css")) {
+        for (String copied : List.of("geoMapModel.js", "geoMapLeaflet.js", "geoMapMaintenance.js", "geoMap.css")) {
             assertTrue(java.nio.file.Files.readString(java.nio.file.Path.of("src/main/frontend/geomap", copied)).contains("COPIA de mto-frontend"),
                     copied + " dice de donde viene");
         }
@@ -5734,12 +5749,12 @@ class ViewLayerTest {
     }
 
     /**
-     * Republicar ofrece tambien los puntos de acceso a via, antes de «Todo», que se acotan por via como los
-     * perfiles: pasar de los perfiles a ellos conserva la via elegida (los seccionadores y los aisladores
-     * se acotan por estacion, y la vaciarian).
+     * Republicar ofrece tambien los puntos de acceso a via, que se acotan por via como los perfiles: pasar de los
+     * perfiles a ellos conserva la via elegida (los seccionadores y los aisladores se acotan por estacion, y la
+     * vaciarian). Los paquetes, las estaciones y las vias van siempre enteros.
      */
     @Test
-    void theAccessPointsAreRepublishedNarrowedToATrackLikeTheProfiles() {
+    void eachRepublishTargetIsNarrowedByWhatTheServiceAdmits() {
         loginAs("config.editor", "ROLE_CONFIG_READ", "ROLE_CONFIG_IMPORT");
         when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(track(3L, "TRACK 1", true, 100L, List.of())), 0, 50));
         when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(station(12L, "ATOCHA", 100L)), 0, 50));
@@ -5748,11 +5763,12 @@ class ViewLayerTest {
 
         UI.getCurrent().navigate(JobsView.ROUTE);
         @SuppressWarnings("unchecked")
-        Select<String> target = LocatorJ._get(Select.class, spec -> spec.withId("republish-target"));
-        assertEquals(List.of("profile", "disconnector", "section-insulator", "track-access-point", "all"), ComboBoxKt.getSuggestionItems(target));
-        assertEquals("Puntos de acceso a via", target.getItemLabelGenerator().apply("track-access-point"));
+        Select<RepublishTarget> target = LocatorJ._get(Select.class, spec -> spec.withId("republish-target"));
+        assertEquals(List.of("profile", "disconnector", "section-insulator", "track-access-point", "execution-package", "station", "track", "all"),
+                ComboBoxKt.getSuggestionItems(target).stream().map(RepublishTarget::entity).toList());
+        assertEquals("Puntos de acceso a via", target.getItemLabelGenerator().apply(RepublishTarget.TRACK_ACCESS_POINT));
         LocatorJ._setValue(comboWithId("republish-track"), new RefItem(3L, "TRACK 1"));
-        LocatorJ._setValue(target, "track-access-point");
+        LocatorJ._setValue(target, RepublishTarget.TRACK_ACCESS_POINT);
         assertEquals(new RefItem(3L, "TRACK 1"), comboWithId("republish-track").getValue(), "de los perfiles a los accesos, la via se queda");
         assertTrue(comboWithId("republish-track").isEnabled());
         assertFalse(comboWithId("republish-station").isEnabled());
@@ -5760,10 +5776,17 @@ class ViewLayerTest {
         verify(jobsClient).republish("track-access-point", 3L, null);
         NotificationsKt.expectNotifications("Trabajo encolado: Republicado de puntos de acceso a via");
 
-        LocatorJ._setValue(target, "disconnector");
+        LocatorJ._setValue(target, RepublishTarget.DISCONNECTOR);
         assertNull(comboWithId("republish-track").getValue(), "por estacion, la via se vacia");
         assertFalse(comboWithId("republish-track").isEnabled());
         assertTrue(comboWithId("republish-station").isEnabled());
+
+        LocatorJ._setValue(target, RepublishTarget.TRACK);
+        assertFalse(comboWithId("republish-track").isEnabled(), "las vias van siempre enteras");
+        assertFalse(comboWithId("republish-station").isEnabled());
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("republish")));
+        verify(jobsClient).republish("track", null, null);
+        NotificationsKt.expectNotifications("Trabajo encolado: Republicado de vias");
     }
 
     // --- Usuarios (mto-users) ---------------------------------------------------------------------
@@ -11287,6 +11310,354 @@ class ViewLayerTest {
         click(OrderEditorDialog.SAVE_ID);
         verify(orderClient).update(ORDER1, MergePatch.of(new OrderUpdateRequest(null, null, null, null, null, null, null, null, null, null, null, null,
                 other), 3L));
+    }
+
+    // --- Mantenimiento: panel y mapa ---------------------------------------------------------------
+
+    private static final String OPEN_DEFECT_PATH = MaintenanceRoutes.DEFECTS + "/" + MaintenanceOverviewSamples.OPEN_DEFECT;
+
+    /** Lo que hay en una tarjeta del panel, del mapa o de sus cifras, por su nombre. */
+    private static Component overviewPart(Component root, String name) {
+        return overviewParts(root).filter(part -> name.equals(part.getElement().getAttribute("aria-label"))).findFirst()
+                .orElseThrow(() -> new AssertionError("no hay ningun «" + name + "»"));
+    }
+
+    private static Stream<Component> overviewParts(Component root) {
+        return Stream.concat(Stream.of(root), root.getChildren().flatMap(ViewLayerTest::overviewParts));
+    }
+
+    private static String overviewText(String name) {
+        return overviewPart(UI.getCurrent(), name).getElement().getTextRecursively();
+    }
+
+    private static NativeButton nativeButton(String id) {
+        return LocatorJ._get(NativeButton.class, spec -> spec.withId(id));
+    }
+
+    private static boolean isPressed(String id) {
+        return "true".equals(nativeButton(id).getElement().getAttribute("aria-pressed"));
+    }
+
+    private static Map<String, String> overviewQuery() {
+        return currentQuery().entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().getFirst()));
+    }
+
+    private static DashboardQuery thisYear(Long packageId, Long trackId) {
+        return new DashboardQuery(packageId, trackId, Formats.today().withDayOfYear(1), Formats.today());
+    }
+
+    private static MapQuery mapOfThisYear(Long packageId, List<Long> trackIds) {
+        return new MapQuery(packageId, trackIds, Formats.today().withDayOfYear(1), Formats.today(), null, List.of(), List.of(), List.of(), null, null, null);
+    }
+
+    private void stubOverview() {
+        stubReferencesForMaintenance();
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.<StationDto>of(), 0, 1000));
+        when(overviewClient.dashboard(any(DashboardQuery.class))).thenReturn(MaintenanceOverviewSamples.dashboard());
+        when(overviewClient.map(any(MapQuery.class))).thenReturn(MaintenanceOverviewSamples.map());
+        when(trackClient.schematic(12L)).thenReturn(MaintenanceOverviewSamples.schematic());
+    }
+
+    /** Detras de las ordenes, para quien lee mantenimiento; un rol de realm con ese nombre no los abre. */
+    @Test
+    void theMaintenanceDashboardAndItsMapFollowTheOrdersInTheMenuAndNeedTheClientRole() {
+        loginAs("mantenimiento.lector", MAINTENANCE_READER);
+        UI.getCurrent().navigate(HomeView.class);
+        List<String> entries = LocatorJ._get(SideNavItem.class, spec -> spec.withLabel("Mantenimiento")).getItems().stream().map(SideNavItem::getLabel).toList();
+        assertEquals(List.of("Panel", "Mapa", "Activos"), entries.subList(0, 3));
+
+        loginAs("mantenimiento.impostor", "ROLE_REALM_MAINTENANCE_READ");
+        assertThrows(Throwable.class, () -> UI.getCurrent().navigate(MaintenanceRoutes.DASHBOARD));
+        assertThrows(Throwable.class, () -> UI.getCurrent().navigate(MaintenanceRoutes.MAP));
+        verify(overviewClient, never()).dashboard(any(DashboardQuery.class));
+        verify(overviewClient, never()).map(any(MapQuery.class));
+    }
+
+    /**
+     * El panel abre con toda la obra y este ano: sus cifras son las del servicio, tal cual, cada grafica dice las suyas con
+     * numeros, y las descargas piden la misma consulta. Un paquete lleva a sus vias, y una via, a su mapa.
+     */
+    @Test
+    void theMaintenanceDashboardShowsTheFiguresOfTheServiceAndEachChartLeadsToItsOwn() {
+        loginAs("mantenimiento.lector", MAINTENANCE_READER);
+        stubOverview();
+        byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.UTF_8);
+        when(overviewClient.dashboardFile(thisYear(null, null), ReportFormat.PDF)).thenReturn(file("maintenance-dashboard.pdf", pdf));
+
+        UI.getCurrent().navigate(MaintenanceRoutes.DASHBOARD);
+
+        verify(overviewClient).dashboard(thisYear(null, null));
+        assertEquals("Lo revisado y los defectos del 01/01/2026 al 29/12/2026", LocatorJ._get(Span.class, spec -> spec.withId("dashboard-summary")).getText());
+        assertEquals("Avance48 %96 de 200 activos", overviewText("Avance"));
+        assertEquals("Km revisados24.8 kmde 51.2 km", overviewText("Km revisados"));
+        assertEquals("Defectos abiertos74 al empezar · 3 en reparacion", overviewText("Defectos abiertos"));
+        assertEquals("Criticos abiertos1El mas antiguo, DEF-000012: 41 dias", overviewText("Criticos abiertos"));
+        assertEquals("Defectos resueltos50 %7 de 14 en el periodo", overviewText("Defectos resueltos"));
+        assertEquals("Tiempo en resolver24.8 diasCriticos: —", overviewText("Tiempo en resolver"));
+        assertTrue(overviewText("Avance por paquete").contains("PAQ NORTE60 %Paquete #512 %"), "sin nombre guardado, su id");
+        assertTrue(overviewText("Avance por tipo de activo").contains("Perfil50 %Desconocido30 %"), "un tipo nuevo no rompe el panel");
+        assertEquals("Defectos por mes. ene: 4 detectados, 0 resueltos; feb: 6 detectados, 7 resueltos",
+                overviewParts(UI.getCurrent()).map(part -> part.getElement().getAttribute("aria-label"))
+                        .filter(label -> label != null && label.startsWith("Defectos por mes")).findFirst().orElseThrow());
+        String bySeverity = overviewText("Abiertos y resueltos por gravedad");
+        assertTrue(bySeverity.contains("Critica1/2") && bySeverity.contains("Media3/7"), bySeverity);
+        assertArrayEquals(pdf, DownloadKt._download(anchorWithId("dashboard-pdf")));
+        assertEquals("Excel", anchorWithId("dashboard-xlsx").getText());
+
+        LocatorJ._click((NativeButton) overviewPart(UI.getCurrent(), "Ver las vias de PAQ NORTE: 60 %"));
+        assertEquals(Map.of("executionPackageId", "3"), overviewQuery());
+        verify(overviewClient).dashboard(thisYear(3L, null));
+        assertTrue(isPressed("dashboard-scope-PACKAGE"));
+        LocatorJ._click((NativeButton) overviewPart(UI.getCurrent(), "Ver en el mapa VIA 2: 20 %"));
+        assertEquals(MaintenanceRoutes.MAP, UI.getCurrent().getActiveViewLocation().getPath());
+        assertEquals(Map.of("executionPackageId", "3", "trackId", "14"), overviewQuery());
+    }
+
+    /**
+     * De que se mira y en que periodo viaja en la URL: pasar a un paquete o a una via elige el primero, uno de los periodos de
+     * siempre va por su nombre y uno a medida, con sus dos dias. Un fallo se avisa, se dice en su sitio y no deja descargas.
+     */
+    @Test
+    void theScopeAndThePeriodOfTheMaintenanceDashboardTravelInTheUrl() {
+        loginAs("mantenimiento.lector", MAINTENANCE_READER);
+        stubOverview();
+        LocalDate today = Formats.today();
+
+        UI.getCurrent().navigate(MaintenanceRoutes.DASHBOARD);
+        LocatorJ._click(nativeButton("dashboard-scope-TRACK"));
+        assertEquals(Map.of("executionPackageId", "3", "trackId", "12"), overviewQuery());
+        assertEquals(new RefItem(12L, "VIA 1"), comboWithId("dashboard-track").getValue());
+        LocatorJ._setValue(comboWithId("dashboard-package"), new RefItem(5L, "PAQ SUR"));
+        assertEquals(Map.of("executionPackageId", "5"), overviewQuery(), "un paquete sin vias se mira entero");
+        LocatorJ._click(nativeButton("dashboard-scope-EVERYTHING"));
+        assertEquals(Map.of(), overviewQuery());
+
+        Map<String, DashboardQuery> named = Map.of("THIS_MONTH", new DashboardQuery(null, null, today.withDayOfMonth(1), today),
+                "LAST_3_MONTHS", new DashboardQuery(null, null, today.minusMonths(3).plusDays(1), today),
+                "LAST_12_MONTHS", new DashboardQuery(null, null, today.minusYears(1).plusDays(1), today),
+                "LAST_YEAR", new DashboardQuery(null, null, LocalDate.of(today.getYear() - 1, 1, 1), LocalDate.of(today.getYear() - 1, 12, 31)));
+        named.forEach((name, query) -> {
+            UI.getCurrent().navigate(MaintenanceRoutes.DASHBOARD + "?period=" + name);
+            verify(overviewClient, atLeastOnce()).dashboard(query);
+        });
+        UI.getCurrent().navigate(MaintenanceRoutes.DASHBOARD + "?period=LAST_YEAR");
+        Select<Object> period = LocatorJ._get(Select.class, spec -> spec.withId("dashboard-period"));
+        LocatorJ._setValue(period, period.getListDataView().getItems().filter(kind -> "CUSTOM".equals(kind.toString())).findFirst().orElseThrow());
+        assertEquals(Map.of("from", (today.getYear() - 1) + "-01-01", "to", (today.getYear() - 1) + "-12-31"), overviewQuery(), "a medida parte de los dias que habia");
+
+        when(overviewClient.dashboard(any(DashboardQuery.class))).thenThrow(maintenanceError(503, null, null));
+        LocatorJ._setValue(LocatorJ._get(DatePicker.class, spec -> spec.withId("dashboard-to")), LocalDate.of(today.getYear() - 1, 6, 30));
+        assertEquals((today.getYear() - 1) + "-06-30", overviewQuery().get("to"));
+        assertEquals(1, NotificationsKt.getNotifications().size());
+        assertTrue(LocatorJ._get(Span.class, spec -> spec.withId("dashboard-failure")).getText().startsWith("No se ha podido leer el panel: "));
+        assertTrue(LocatorJ._find(Anchor.class, spec -> spec.withId("dashboard-pdf")).isEmpty(), "un fallo no deja descargas");
+    }
+
+    /** El dibujo del trozo de via que se mira, y pulsar en el lo que lleva esa clave. */
+    private static String stretchDrawing() {
+        return stretchSvg().getElement().getProperty("innerHTML");
+    }
+
+    private static Svg stretchSvg() {
+        return LocatorJ._get(Svg.class, spec -> spec.withId("map-stretch-drawing"));
+    }
+
+    private static void pickInStretch(UUID assetId) {
+        var data = JsonNodeFactory.instance.objectNode();
+        data.put(SchematicOverlay.PICKED, assetId.toString());
+        data.put(SchematicOverlay.PICKED + " !== ''", true);
+        BasicUtilsKt._fireDomEvent(stretchSvg(), "click", data);
+    }
+
+    /** El grupo de una cosa del dibujo, por su id en mto-configuration, hasta la siguiente. */
+    private static String drawn(String svg, String id) {
+        int from = svg.indexOf("<g id=\"" + id + "\"");
+        assertTrue(from >= 0, "no se dibuja " + id);
+        Matcher next = Pattern.compile("<g id=\"(pole|disconnector|insulator)-").matcher(svg);
+        return svg.substring(from, next.find(from + 1) ? next.start() : svg.length());
+    }
+
+    private static String stretchHint() {
+        return overviewPart(UI.getCurrent(), "PAQ NORTE · VIA 1").getChildren().findFirst().orElseThrow().getElement().getTextRecursively();
+    }
+
+    /**
+     * El mapa se abre por el primer paquete, con una cinta por via y, debajo, el trozo de la que tiene el defecto abierto mas
+     * grave, dibujado con sus mensulas: cada cosa del color de su estado, lo que no casa atenuado, y sus marcas (la de un tramo,
+     * sobre la via). Pulsar algo cuenta lo suyo, con sus defectos y sus enlaces, y todo texto va escapado.
+     */
+    @Test
+    void theMaintenanceMapDrawsTheStretchOfTheWorstDefectAndTellsWhatIsPicked() {
+        loginAs("mantenimiento.lector", MAINTENANCE_READER);
+        stubOverview();
+
+        UI.getCurrent().navigate(MaintenanceRoutes.MAP);
+
+        verify(overviewClient).map(mapOfThisYear(3L, List.of()));
+        assertEquals("26 activos · 14 revisados · 2 defectos abiertos · 1 resuelto · del 01/01/2026 al 29/12/2026",
+                LocatorJ._get(Span.class, spec -> spec.withId("map-summary")).getText());
+        List<Svg> ribbons = LocatorJ._find(LocatorJ._get(Div.class, spec -> spec.withId("map-ribbons")), Svg.class);
+        assertEquals(2, ribbons.size());
+        String first = ribbons.getFirst().getElement().getProperty("innerHTML");
+        assertEquals(2, first.split("data-run=", -1).length - 1, "los postes seguidos iguales son un solo trozo");
+        assertEquals(2, first.split("data-kind=\"pin\"", -1).length - 1, "una marca por sitio con defectos");
+        assertTrue(first.contains("data-kind=\"window\"") && first.contains("48 % revisado, 2 defectos abiertos"), first);
+        assertFalse(ribbons.get(1).getElement().getProperty("innerHTML").contains("data-kind=\"window\""));
+
+        assertTrue(stretchHint().contains("Postes 9 a 20 de 20 · KP 17+400 a 17+950"), stretchHint());
+        String svg = stretchDrawing();
+        assertTrue(drawn(svg, "pole-1209").contains("data-state-color=\"#17804a\""), "revisado");
+        assertTrue(drawn(svg, "pole-1215").contains("data-state-color=\"#c5cfc9\"") && drawn(svg, "pole-1215").contains("aria-label=\"12-16: DEF-000012, alta, abierto; DEF-000009, critica, resuelto\""),
+                "pendiente, con su marca");
+        assertTrue(drawn(svg, "pole-1215").contains(">2</text>") && drawn(svg, "pole-1215").contains("EMT-1"), "cuantos defectos hay, y su mensula");
+        assertTrue(svg.contains("aria-label=\"Tramo norte: DEF-000015, leve, abierto\" style=\"cursor:pointer\" opacity=\"0.3\""), "lo que no casa se atenua");
+        assertTrue(svg.contains("SNT · Sants"), "sus estaciones");
+
+        pickInStretch(MaintenanceOverviewSamples.pole(12, 15));
+        String details = LocatorJ._get(Section.class, spec -> spec.withId("map-asset")).getElement().getTextRecursively();
+        assertTrue(details.startsWith("Perfil 12-16KP17+750Mensulas1EstadoPendienteUltima revisionNunca"), details);
+        assertTrue(details.contains("DEF-000012AltaEn cursoPendola <b>rota</b>Abierto el 18/11/2026, hace 41 dias · reparar el 10/01/2027Abrir defectoOrden MO-000007"), details);
+        assertTrue(details.contains("DEF-000009CriticaResueltoHilo cortadoResuelto el 04/03/2026, en 1 dia"), details);
+        assertEquals(OPEN_DEFECT_PATH,
+                ((RouterLink) overviewPart(UI.getCurrent(), "Abrir el defecto DEF-000012")).getHref());
+        assertTrue(drawn(stretchDrawing(), "pole-1215").contains("data-kind=\"selection\""));
+
+        click("map-stretch-zoom-in");
+        assertEquals("125 %", LocatorJ._get(Span.class, spec -> spec.withId("map-stretch-zoom")).getText());
+        click("map-stretch-previous");
+        assertTrue(stretchHint().contains("Postes 1 a 12 de 20"), stretchHint());
+        svg = stretchDrawing();
+        assertTrue(drawn(svg, "disconnector-71").contains("data-state-color=\"#80cf9e\""), "un seccionador, en curso");
+        assertTrue(drawn(svg, "insulator-81").contains("data-state-color=\"#17804a\""), "un aislador, revisado");
+        assertFalse(LocatorJ._get(Button.class, spec -> spec.withId("map-stretch-previous")).isEnabled());
+        // Lo que no se sabe donde va no se dibuja, pero se dice y se puede mirar.
+        LocatorJ._click(button("HSA-SUB1"));
+        assertTrue(LocatorJ._get(Section.class, spec -> spec.withId("map-asset")).getElement().getTextRecursively().contains("Sin defectos en el periodo."));
+
+        // Una cinta lleva a su sitio, y el nombre de otra, a esa via, sin esquema: el dibujo sale igual, mas sencillo.
+        var data = JsonNodeFactory.instance.objectNode();
+        data.put("(event.clientX - element.getBoundingClientRect().left) / element.clientWidth", 0.99);
+        BasicUtilsKt._fireDomEvent(ribbons.getFirst(), "click", data);
+        assertTrue(stretchHint().contains("Postes 9 a 20 de 20"), stretchHint());
+        when(trackClient.schematic(14L)).thenThrow(maintenanceError(503, null, null));
+        LocatorJ._click((NativeButton) overviewPart(UI.getCurrent(), "Ver PAQ NORTE · VIA 2"));
+        assertTrue(drawn(stretchDrawing(), "pole-1402").contains("14-3"));
+        assertTrue(NotificationsKt.getNotifications().isEmpty(), "que falte el esquema no se avisa");
+    }
+
+    /**
+     * Lo que se busca viaja al servicio y en la URL, y vuelve a los controles; un kp se escribe en km+m o en metros, y uno mal
+     * escrito se dice y no se busca. Otro paquete olvida sus vias y su estacion, no lo demas; «Quitar filtros» lo quita todo.
+     */
+    @Test
+    void theFiltersOfTheMaintenanceMapTravelToTheServiceAndInTheUrl() {
+        loginAs("mantenimiento.lector", MAINTENANCE_READER);
+        stubOverview();
+
+        UI.getCurrent().navigate(MaintenanceRoutes.MAP + "?executionPackageId=3&trackId=12&stationId=4&assetType=PROFILE,PANTOGRAPH&state=PENDING"
+                + "&severity=HIGH,CRITICAL&defects=OPEN&fromKp=17100&toKp=nada");
+        verify(overviewClient).map(new MapQuery(3L, List.of(12L), Formats.today().withDayOfYear(1), Formats.today(), 4L, List.of(CatenaryAssetType.PROFILE),
+                List.of(CheckState.PENDING), List.of(DefectSeverity.CRITICAL, DefectSeverity.HIGH), DefectSituation.OPEN, new BigDecimal("17100"), null));
+        assertTrue(LocatorJ._get(Span.class, spec -> spec.withId("map-summary")).getText().startsWith("26 de 26 activos"), "con filtros, cuantos casan");
+        assertTrue(isPressed("map-type-PROFILE") && isPressed("map-state-PENDING") && isPressed("map-severity-CRITICAL") && !isPressed("map-severity-LOW"));
+        TextField fromKp = LocatorJ._get(TextField.class, spec -> spec.withId("map-from-kp"));
+        assertEquals("17+100", fromKp.getValue());
+
+        LocatorJ._setValue(fromKp, "diecisiete");
+        assertTrue(fromKp.isInvalid());
+        verify(overviewClient, times(1)).map(any(MapQuery.class));
+        LocatorJ._setValue(fromKp, "17+250.5");
+        assertEquals("17250.5", overviewQuery().get("fromKp"));
+        LocatorJ._click(nativeButton("map-severity-CRITICAL"));
+        assertEquals("HIGH", overviewQuery().get("severity"));
+
+        LocatorJ._setValue(comboWithId("map-package"), new RefItem(5L, "PAQ SUR"));
+        assertEquals(Map.of("executionPackageId", "5", "assetType", "PROFILE", "state", "PENDING", "severity", "HIGH", "defects", "OPEN", "fromKp", "17250.5"),
+                overviewQuery());
+        click("map-clear");
+        assertEquals(Map.of("executionPackageId", "5"), overviewQuery());
+        assertFalse(LocatorJ._find(Button.class, spec -> spec.withId("map-clear")).stream().anyMatch(Button::isVisible));
+        ComboBox<RefItem> packages = comboWithId("map-package");
+        LocatorJ._setValue(packages, packages.getListDataView().getItem(0));
+        assertEquals(Map.of("executionPackageId", "all"), overviewQuery());
+        verify(overviewClient).map(mapOfThisYear(null, List.of()));
+
+        byte[] xlsx = {80, 75, 3, 4};
+        when(overviewClient.mapFile(mapOfThisYear(null, List.of()), ReportFormat.XLSX)).thenReturn(file("maintenance-map.xlsx", xlsx));
+        assertArrayEquals(xlsx, DownloadKt._download(anchorWithId("map-xlsx")));
+        when(overviewClient.map(any(MapQuery.class))).thenThrow(maintenanceError(503, null, null));
+        click("map-refresh");
+        assertTrue(LocatorJ._get(Span.class, spec -> spec.withId("map-failure")).getText().startsWith("No se ha podido leer el mapa: "));
+        assertTrue(LocatorJ._find(Anchor.class, spec -> spec.withId("map-xlsx")).isEmpty());
+    }
+
+    /**
+     * El cartografico pinta lo mismo sobre los postes con coordenadas de mto-configuration: el elemento recibe las dos
+     * respuestas tal cual, con los colores y los nombres de esta aplicacion; un defecto lleva a su ficha y un poste, a la suya.
+     */
+    @Test
+    void theMaintenanceMapIsAlsoPaintedOverTheCartographicOne() {
+        loginAs("mantenimiento.lector", MAINTENANCE_READER);
+        stubOverview();
+        when(trackClient.map(3L, null)).thenReturn(MaintenanceOverviewSamples.coordinates());
+        List<Long> asked = new ArrayList<>();
+        stubSheets(List.of(sheetProfile(1200L, "12-1", "17000")), asked);
+        when(defectClient.findById(MaintenanceOverviewSamples.OPEN_DEFECT)).thenReturn(defectOf(DefectStatus.OPEN));
+
+        UI.getCurrent().navigate(MaintenanceRoutes.MAP);
+        LocatorJ._click(nativeButton("map-view-GEO"));
+
+        assertEquals(Map.of("executionPackageId", "3", "view", "geo"), overviewQuery());
+        GeoMap map = LocatorJ._get(GeoMap.class, spec -> spec.withId("map-geo"));
+        assertEquals(MaintenanceOverviewSamples.coordinates(), map.response());
+        GeoMapMaintenance maintenance = map.maintenance();
+        assertEquals(MaintenanceOverviewSamples.map(), maintenance.map());
+        assertEquals(List.of("CHECKED", "IN_PROGRESS", "PENDING"), List.copyOf(maintenance.states().keySet()));
+        assertEquals(List.of("CRITICAL", "HIGH", "MEDIUM", "LOW"), List.copyOf(maintenance.severities().keySet()));
+        assertEquals(MaintenanceRoutes.DEFECTS, maintenance.defectPath());
+        assertEquals("17+050", map.options().kpTexts().get("17050"));
+        assertEquals("2 vias · 19 de 23 postes situados", LocatorJ._get(Span.class, spec -> spec.withId("map-geo-summary")).getText());
+        assertEquals("VIA 1PAQ NORTE2 defectos abiertos48 %", nativeButton("map-geo-fit-12").getElement().getTextRecursively());
+        assertTrue(LocatorJ._find(NativeButton.class, spec -> spec.withId("map-geo-fit-14")).isEmpty(), "sin postes situados no encuadra nada");
+        geoMapCalls();
+        LocatorJ._click(nativeButton("map-geo-fit-12"));
+        assertEquals(List.of("fitTrack(12)"), geoMapCalls());
+
+        ComponentUtil.fireEvent(map, new GeoMap.OpenSheetEvent(map, true, "1200"));
+        assertEquals(List.of(1200L), asked);
+        LocatorJ._get(ProfileSheetDialog.class).close();
+        ComponentUtil.fireEvent(map, new GeoMap.FollowLinkEvent(map, true, OPEN_DEFECT_PATH));
+        assertEquals(OPEN_DEFECT_PATH, UI.getCurrent().getActiveViewLocation().getPath());
+    }
+
+    /** Sin coordenadas, sin permiso para leerlas o sin nada que revisar, el mapa lo dice en su sitio. */
+    @Test
+    void theMaintenanceMapSaysWhatItIsMissing() {
+        loginAs("mantenimiento.lector", MAINTENANCE_READER);
+        stubOverview();
+        when(trackClient.map(any(), any())).thenReturn(new TracksMapDto(3, 0, List.of(), List.of()));
+        UI.getCurrent().navigate(MaintenanceRoutes.MAP + "?view=geo");
+        assertEquals(GeoMapView.NO_COORDINATES_NOTICE, LocatorJ._get(Span.class, spec -> spec.withId("map-geo-empty")).getText());
+
+        when(trackClient.map(any(), any())).thenThrow(maintenanceError(503, null, null));
+        click("map-refresh");
+        assertTrue(LocatorJ._get(Span.class, spec -> spec.withId("map-failure")).getText().startsWith("No se han podido leer las coordenadas de los postes: "));
+
+        // Sin config-read no hay paquetes entre los que elegir: se dibuja todo, con lo que sabe mantenimiento.
+        clearInvocations(trackClient, overviewClient);
+        loginAs("mantenimiento.solo", "ROLE_MAINTENANCE_READ");
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(MaintenanceRoutes.MAP);
+        verify(overviewClient).map(mapOfThisYear(null, List.of()));
+        assertTrue(drawn(stretchDrawing(), "pole-1215").contains("12-16"));
+        LocatorJ._click(nativeButton("map-view-GEO"));
+        assertTrue(LocatorJ._get(Span.class, spec -> spec.withId("map-geo-forbidden")).getText().contains("no tienes permiso"));
+        verifyNoInteractions(trackClient);
+
+        when(overviewClient.map(any(MapQuery.class))).thenReturn(new MaintenanceMapDto(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 29),
+                new MaintenanceMapDto.Figures(0, 0, 0, 0, 0, 0), new MaintenanceMapDto.Figures(0, 0, 0, 0, 0, 0), List.of()));
+        click("map-refresh");
+        assertTrue(LocatorJ._get(Span.class, spec -> spec.withId("map-empty")).getText().startsWith("No hay nada que revisar aqui"));
     }
 
     // --- Mantenimiento: informes -------------------------------------------------------------------

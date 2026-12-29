@@ -1,0 +1,115 @@
+package com.alejandro.mtobackoffice.ui.maintenance.overview;
+
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardDto;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardQuery;
+import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
+import com.alejandro.mtobackoffice.configuration.security.MaintenanceRoles;
+import com.alejandro.mtobackoffice.ui.MainLayout;
+import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceClients;
+import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceNames;
+import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceRoutes;
+import com.alejandro.mtobackoffice.ui.maintenance.overview.DashboardSelection.Scope;
+import com.alejandro.mtobackoffice.ui.support.Formats;
+import com.alejandro.mtobackoffice.ui.support.UiErrors;
+import com.vaadin.flow.component.UI;
+import com.vaadin.flow.component.button.Button;
+import com.vaadin.flow.component.dependency.CssImport;
+import com.vaadin.flow.component.html.Div;
+import com.vaadin.flow.component.html.H2;
+import com.vaadin.flow.component.html.Span;
+import com.vaadin.flow.component.icon.VaadinIcon;
+import com.vaadin.flow.component.orderedlayout.VerticalLayout;
+import com.vaadin.flow.router.BeforeEnterEvent;
+import com.vaadin.flow.router.BeforeEnterObserver;
+import com.vaadin.flow.router.Menu;
+import com.vaadin.flow.router.PageTitle;
+import com.vaadin.flow.router.Route;
+import com.vaadin.flow.spring.security.AuthenticationContext;
+import jakarta.annotation.security.RolesAllowed;
+
+/**
+ * El panel de mantenimiento, como {@code MaintenanceDashboardPage} de mto-frontend: como va la revision de un periodo y sus
+ * defectos, de toda la obra, de un paquete o de una via. Todas las cifras son del servicio. Lo que se mira viaja en la URL
+ * ({@link DashboardSelection}), y cada grafica lleva a lo suyo: un paquete, a sus vias; una via, a su mapa.
+ */
+@Route(value = MaintenanceRoutes.DASHBOARD, layout = MainLayout.class)
+@PageTitle("Panel de mantenimiento")
+@Menu(title = "Panel", order = 60.1, icon = "vaadin:pie-chart")
+@RolesAllowed(MaintenanceRoles.MAINTENANCE_READ)
+@CssImport("./overview/overview.css")
+@CssImport("./overview/controls.css")
+public class MaintenanceDashboardView extends VerticalLayout implements BeforeEnterObserver {
+
+    private final MaintenanceClients clients;
+    private final DashboardScopeBar scope;
+    private final OverviewDownloads downloads = new OverviewDownloads("dashboard", "panel-mantenimiento");
+    private final Span summary = new Span();
+    private final Div content = new Div();
+    private DashboardSelection selection = new DashboardSelection(null, null, OverviewPeriod.THIS_YEAR);
+
+    public MaintenanceDashboardView(MaintenanceClients clients, AuthenticationContext authentication) {
+        this.clients = clients;
+        this.scope = new DashboardScopeBar(MaintenanceNames.of(clients, authentication), MaintenanceDashboardView::go);
+        Button refresh = new Button("Actualizar", VaadinIcon.REFRESH.create(), click -> load());
+        refresh.setId("dashboard-refresh");
+        summary.setId("dashboard-summary");
+        summary.addClassName("mto-ov-summary");
+        Div toolbar = new Div(new Div(new H2("Panel de mantenimiento"), summary), actions(refresh));
+        toolbar.addClassName("mto-ov-toolbar");
+        content.setId("dashboard-content");
+        content.setWidthFull();
+        addClassName("mto-ov-page");
+        add(toolbar, scope, content);
+    }
+
+    @Override
+    public void beforeEnter(BeforeEnterEvent event) {
+        selection = DashboardSelection.read(event.getLocation().getQueryParameters());
+        scope.show(selection);
+        load();
+    }
+
+    private Div actions(Button refresh) {
+        Div actions = new Div(downloads, refresh);
+        actions.addClassName("mto-ov-actions");
+        return actions;
+    }
+
+    private static void go(DashboardSelection next) {
+        UI.getCurrent().navigate(MaintenanceDashboardView.class, next.parameters());
+    }
+
+    private void load() {
+        DashboardQuery query = selection.query(Formats.today());
+        content.removeAll();
+        summary.setText("");
+        downloads.removeAll();
+        try {
+            DashboardDto dashboard = clients.overview().dashboard(query);
+            summary.setText("Lo revisado y los defectos " + OverviewTexts.period(dashboard.from(), dashboard.to()));
+            downloads.offer(format -> clients.overview().dashboardFile(query, format));
+            content.add(new DashboardCharts(dashboard, selection.scope() == Scope.EVERYTHING, destinations()));
+        } catch (BackofficeApiException failure) {
+            UiErrors.show(failure);
+            Span message = new Span("No se ha podido leer el panel: " + UiErrors.message(failure));
+            message.setId("dashboard-failure");
+            message.getElement().setAttribute("role", "alert");
+            content.add(message);
+        }
+    }
+
+    /** Las graficas llevan a lo suyo con el mismo periodo. */
+    private DashboardCharts.Destinations destinations() {
+        return new DashboardCharts.Destinations() {
+            @Override
+            public void tracksOf(Long packageId) {
+                go(selection.of(packageId, null));
+            }
+
+            @Override
+            public void map(Long packageId, Long trackId) {
+                UI.getCurrent().navigate(MaintenanceMapView.class, MapSelection.of(packageId, trackId, selection.period()).parameters());
+            }
+        };
+    }
+}

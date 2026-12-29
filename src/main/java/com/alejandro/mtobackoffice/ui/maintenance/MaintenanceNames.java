@@ -16,6 +16,7 @@ import com.vaadin.flow.spring.security.AuthenticationContext;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -58,6 +59,11 @@ public final class MaintenanceNames {
                 : null,
                 authentication.hasRole(StockRoles.STOCK_READ) ? clients : null,
                 authentication.hasRole(ResourcesRoles.RESOURCES_READ) ? clients : null);
+    }
+
+    /** Los maestros de mto-configuration, para lo que los pide enteros (la ficha de un perfil); vacio sin {@code config-read}. */
+    public Optional<ReferenceCatalog> configuration() {
+        return Optional.ofNullable(configuration);
     }
 
     public boolean readsConfiguration() {

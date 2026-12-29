@@ -17,6 +17,7 @@ import com.alejandro.mtobackoffice.client.maintenance.InspectionClient;
 import com.alejandro.mtobackoffice.client.maintenance.MaintenanceCatalogClient;
 import com.alejandro.mtobackoffice.client.maintenance.OperationClient;
 import com.alejandro.mtobackoffice.client.maintenance.OrderClient;
+import com.alejandro.mtobackoffice.client.maintenance.OverviewClient;
 import com.alejandro.mtobackoffice.client.maintenance.ReportClient;
 import com.alejandro.mtobackoffice.client.maintenance.ShiftClient;
 import com.alejandro.mtobackoffice.client.notification.NotificationClient;
@@ -323,6 +324,11 @@ public class GatewayClientConfiguration {
     @Bean
     public ReportClient reportClient(RestClient gatewayRestClient) {
         return proxyFactory(gatewayRestClient).createClient(ReportClient.class);
+    }
+
+    @Bean
+    public OverviewClient overviewClient(RestClient gatewayRestClient) {
+        return proxyFactory(gatewayRestClient).createClient(OverviewClient.class);
     }
 
     @Bean

@@ -6,7 +6,6 @@ import com.alejandro.mtobackoffice.client.configuration.ProfileClient;
 import com.alejandro.mtobackoffice.client.configuration.StationClient;
 import com.alejandro.mtobackoffice.client.configuration.TrackClient;
 import com.alejandro.mtobackoffice.client.dto.master.KpFormat;
-import com.alejandro.mtobackoffice.client.dto.master.TrackAccessPointKind;
 import com.alejandro.mtobackoffice.client.dto.master.TracksMapDto;
 import com.alejandro.mtobackoffice.client.dto.production.MapState;
 import com.alejandro.mtobackoffice.client.dto.production.TrackMapDto;
@@ -106,12 +105,12 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
     public static final String NO_COORDINATES_NOTICE = "Ningun poste de esta seleccion tiene coordenadas todavia. Se ponen en "
             + "Infraestructura > Perfiles (latitud y longitud) o al importar el maestro.";
     public static final String NO_TRACKS = "Ninguna via de esta seleccion tiene perfiles.";
-    public static final String NO_PROGRESS = "Sin datos de obra";
-    public static final String NO_COORDINATES = "Sin coordenadas";
+    public static final String NO_PROGRESS = GeoMapOptions.NO_PROGRESS;
+    public static final String NO_COORDINATES = GeoMapOptions.NO_COORDINATES;
 
     /** Por que no se ofrece el KML: lo dice el boton, deshabilitado. */
     public static final String NO_KML_HINT = "Sin postes con coordenadas: no hay nada que descargar";
-    public static final String LOADING = "Cargando…";
+    public static final String LOADING = GeoMapOptions.LOADING;
 
     /**
      * Los diez colores de «Por via», por el orden de la via en la respuesta y en ciclo: los de {@code TRACK_PALETTE}
@@ -125,9 +124,6 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
 
     /** Los estados de obra con su nombre y su color: los del mapa de produccion (su trazo), en el orden de la leyenda. */
     static final Map<String, GeoMap.State> STATES = states();
-
-    /** Lo que dice el mapa, sin tildes como el resto de esta aplicacion (el nucleo de mto-frontend las lleva). */
-    static final Map<String, String> TEXTS = texts();
 
     private final TrackClient tracksClient;
     private final ProfileClient profiles;
@@ -768,27 +764,9 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
     // --- Lo que se le pasa al elemento --------------------------------------------------------------------
 
     private GeoMap.Options options() {
-        Map<String, String> kpTexts = new LinkedHashMap<>();
-        Map<String, String> kindLabels = new LinkedHashMap<>();
-        for (TracksMapDto.Track track : response.tracks()) {
-            for (TracksMapDto.Pole pole : track.poles()) {
-                if (pole.kp() != null) {
-                    kpTexts.putIfAbsent(pole.kp(), KpFormat.format(pole.kp()));
-                }
-            }
-        }
-        for (TracksMapDto.AccessPoint point : response.accessPoints()) {
-            if (point.kind() != null) {
-                kindLabels.putIfAbsent(point.kind(), TrackAccessPointKind.labelOf(point.kind()));
-            }
-            if (point.kp() != null) {
-                kpTexts.putIfAbsent(point.kp(), KpFormat.format(point.kp()));
-            }
-        }
-        String fitKey = (packageId == null ? "" : packageId) + "|" + trackIds.stream().map(String::valueOf).collect(Collectors.joining(","));
-        return new GeoMap.Options(byProgress ? GeoMap.COLOR_BY_PROGRESS : GeoMap.COLOR_BY_TRACK, fitKey,
-                new GeoMap.Tiles(mapProperties.tiles().orElse(null), mapProperties.attribution().orElse(null)), TEXTS, STATES, NO_STATE,
-                kpTexts, kindLabels, readsProduction ? ProductionRoutes.MAP : null);
+        return new GeoMap.Options(byProgress ? GeoMap.COLOR_BY_PROGRESS : GeoMap.COLOR_BY_TRACK, GeoMapOptions.fitKey(packageId, trackIds),
+                GeoMapOptions.tiles(mapProperties), GeoMapOptions.TEXTS, STATES, NO_STATE, GeoMapOptions.kpTexts(response),
+                GeoMapOptions.kindLabels(response), readsProduction ? ProductionRoutes.MAP : null);
     }
 
     private static Map<String, GeoMap.State> states() {
@@ -797,31 +775,5 @@ public class GeoMapView extends VerticalLayout implements BeforeEnterObserver {
         states.put(MapState.IN_PROGRESS.name(), new GeoMap.State(MapState.IN_PROGRESS.label(), ProductionMapDrawing.IN_PROGRESS.stroke()));
         states.put(MapState.PENDING.name(), new GeoMap.State(MapState.PENDING.label(), ProductionMapDrawing.PENDING.stroke()));
         return java.util.Collections.unmodifiableMap(states);
-    }
-
-    private static Map<String, String> texts() {
-        Map<String, String> texts = new LinkedHashMap<>();
-        texts.put("catenary", "Catenaria (un color por via)");
-        texts.put("pole", "Poste");
-        texts.put("accessPoint", "Acceso a via");
-        texts.put("noProgress", NO_PROGRESS);
-        texts.put("noCoordinates", NO_COORDINATES);
-        texts.put("loading", LOADING);
-        texts.put("code", "Codigo");
-        texts.put("kp", "KP");
-        texts.put("track", "Via");
-        texts.put("executionPackage", "Paquete");
-        texts.put("poleType", "Tipo de poste");
-        texts.put("latitude", "Latitud");
-        texts.put("longitude", "Longitud");
-        texts.put("progress", "Estado de obra");
-        texts.put("disabled", "Desactivado en el maestro");
-        texts.put("sheet", "Ficha");
-        texts.put("productionMap", "Mapa de produccion");
-        texts.put("legend", "Leyenda");
-        texts.put("zoomIn", "Acercar");
-        texts.put("zoomOut", "Alejar");
-        texts.put("close", "Cerrar");
-        return java.util.Collections.unmodifiableMap(texts);
     }
 }

@@ -2,6 +2,7 @@ package com.alejandro.mtobackoffice.ui.maintenance;
 
 import com.alejandro.mtobackoffice.client.configuration.BusinessEntityClient;
 import com.alejandro.mtobackoffice.client.configuration.ExecutionPackageClient;
+import com.alejandro.mtobackoffice.client.configuration.ProfileClient;
 import com.alejandro.mtobackoffice.client.configuration.StationClient;
 import com.alejandro.mtobackoffice.client.configuration.TrackClient;
 import com.alejandro.mtobackoffice.client.maintenance.AssetClient;
@@ -9,6 +10,7 @@ import com.alejandro.mtobackoffice.client.maintenance.DefectClient;
 import com.alejandro.mtobackoffice.client.maintenance.InspectionClient;
 import com.alejandro.mtobackoffice.client.maintenance.MaintenanceCatalogClient;
 import com.alejandro.mtobackoffice.client.maintenance.OrderClient;
+import com.alejandro.mtobackoffice.client.maintenance.OverviewClient;
 import com.alejandro.mtobackoffice.client.maintenance.ReportClient;
 import com.alejandro.mtobackoffice.client.maintenance.ShiftClient;
 import com.alejandro.mtobackoffice.client.resources.InstrumentClient;
@@ -30,8 +32,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public record MaintenanceClients(OrderClient orders, AssetClient assets, MaintenanceCatalogClient catalog, ShiftClient shifts,
-                                 InspectionClient inspections, DefectClient defects, ReportClient reports,
-                                 ExecutionPackageClient packages, StationClient stations, TrackClient tracks,
+                                 InspectionClient inspections, DefectClient defects, ReportClient reports, OverviewClient overview,
+                                 ExecutionPackageClient packages, StationClient stations, TrackClient tracks, ProfileClient profiles,
                                  BusinessEntityClient companies, MaterialClient materials, WarehouseClient warehouses,
                                  ProjectClient projects, PersonClient people, VehicleClient vehicles, ParkingSiteClient parkingSites,
                                  InstrumentClient instruments, TaskGeneration generation) {

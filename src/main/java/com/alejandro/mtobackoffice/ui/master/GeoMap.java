@@ -23,8 +23,9 @@ import java.util.Map;
 
 /**
  * El mapa cartografico de la catenaria: el elemento {@code <mto-geo-map>} ({@code frontend/geomap/mto-geo-map.js}),
- * que envuelve el nucleo de dibujo de mto-frontend sobre Leaflet ({@code geoMapModel.js}, {@code geoMapLeaflet.js}
- * y {@code geoMap.css}, copiados tal cual: un cambio se hace en los dos repositorios). Leaflet (BSD-2-Clause) se
+ * que envuelve el nucleo de dibujo de mto-frontend sobre Leaflet ({@code geoMapModel.js}, {@code geoMapLeaflet.js},
+ * {@code geoMapMaintenance.js} y {@code geoMap.css}, copiados tal cual: un cambio se hace en los dos repositorios).
+ * Leaflet (BSD-2-Clause) se
  * usa directamente; nada de Vaadin Maps, que es de pago.
  *
  * <p>El servidor le da, como propiedades, la respuesta de {@code GET /tracks/map} tal cual y sus opciones
@@ -32,7 +33,8 @@ import java.util.Map;
  * ({@link #setTrackProgress}). El modelo de dibujo se construye en el navegador. Aqui no se dibuja ni se calcula
  * nada. Lo que el servidor hace sobre el mapa ({@link #fitAll}, {@link #fitTrack}, {@link #openPole}) son llamadas
  * a funciones del elemento, y lo que el mapa le dice, eventos del DOM ({@link OpenSheetEvent},
- * {@link OpenProductionMapEvent}).</p>
+ * {@link OpenProductionMapEvent}, {@link FollowLinkEvent}). El mantenimiento se pinta encima con
+ * {@link #setMaintenance}.</p>
  *
  * <p>El elemento es una region con nombre, que es lo que encuentra un lector de pantalla (y el e2e).</p>
  */
@@ -142,8 +144,25 @@ public class GeoMap extends Component {
         }
     }
 
+    /** Un enlace del popup de un defecto: la ruta de su ficha en esta aplicacion. */
+    @DomEvent("follow-link")
+    public static class FollowLinkEvent extends ComponentEvent<GeoMap> {
+
+        private final String href;
+
+        public FollowLinkEvent(GeoMap source, boolean fromClient, @EventData("event.detail.href") String href) {
+            super(source, fromClient);
+            this.href = href;
+        }
+
+        public String href() {
+            return href;
+        }
+    }
+
     private TracksMapDto response;
     private Options options;
+    private GeoMapMaintenance maintenance;
     private boolean showAccessPoints = true;
     private final Map<Long, Progress> progress = new LinkedHashMap<>();
 
@@ -163,6 +182,12 @@ public class GeoMap extends Component {
     public void setOptions(Options options) {
         this.options = options;
         getElement().setPropertyJson("options", JSON.valueToTree(options));
+    }
+
+    /** Pinta el mantenimiento encima: la revision de cada poste, los equipos y los defectos. */
+    public void setMaintenance(GeoMapMaintenance maintenance) {
+        this.maintenance = maintenance;
+        getElement().setPropertyJson("maintenance", JSON.valueToTree(maintenance));
     }
 
     /** Quita o pone los accesos a via, sin volver a pintar lo demas. */
@@ -209,6 +234,10 @@ public class GeoMap extends Component {
         return addListener(OpenProductionMapEvent.class, listener);
     }
 
+    public Registration addFollowLinkListener(ComponentEventListener<FollowLinkEvent> listener) {
+        return addListener(FollowLinkEvent.class, listener);
+    }
+
     /**
      * Las propiedades vuelven solas al elemento si se vuelve a poner en la pagina; lo que se le dijo con una
      * llamada, no: se repite.
@@ -229,6 +258,10 @@ public class GeoMap extends Component {
 
     public Options options() {
         return options;
+    }
+
+    public GeoMapMaintenance maintenance() {
+        return maintenance;
     }
 
     public boolean showsAccessPoints() {
