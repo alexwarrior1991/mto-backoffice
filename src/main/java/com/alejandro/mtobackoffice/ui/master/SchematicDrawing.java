@@ -8,6 +8,8 @@ import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.Insulator
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.ProfileNode;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.StationZone;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto.SwitchMark;
+import com.alejandro.mtobackoffice.ui.master.SchematicOverlay.Kind;
+import com.alejandro.mtobackoffice.ui.master.SchematicOverlay.Look;
 import com.alejandro.mtobackoffice.ui.support.Brand;
 import org.springframework.web.util.HtmlUtils;
 
@@ -624,6 +626,11 @@ public final class SchematicDrawing {
      * no lo diga.
      */
     public static Layout layout(TrackSchematicDto schematic, Function<ProfileNode, Side> sideOf) {
+        return layout(schematic, sideOf, 0);
+    }
+
+    /** El reparto, con ese sitio de mas, en px, para el rotulo de cada aislador: lo que otro modulo le pone a los lados. */
+    static Layout layout(TrackSchematicDto schematic, Function<ProfileNode, Side> sideOf, int labelRoom) {
         List<ProfileNode> profiles = schematic.profiles();
         List<InsulatorMark> insulators = schematic.sectionInsulators();
         List<Side> sides = profiles.stream().map(sideOf).toList();
@@ -640,7 +647,7 @@ public final class SchematicDrawing {
         }
         int labelLines = lines.stream().mapToInt(List::size).max().orElse(0);
         double[] labelWidths = lines.stream()
-                .mapToDouble(rows -> rows.stream().mapToDouble(line -> textWidth(line.text(), LABEL_FONT)).max().orElse(0) + GAP)
+                .mapToDouble(rows -> rows.stream().mapToDouble(line -> textWidth(line.text(), LABEL_FONT)).max().orElse(0) + GAP + labelRoom)
                 .toArray();
 
         Map<Side, SideGeometry> geometry = new EnumMap<>(Side.class);
@@ -973,7 +980,12 @@ public final class SchematicDrawing {
      * ({@code viewBox}), solo cambia lo que mide en pantalla.
      */
     public static String svg(TrackSchematicDto schematic, double zoom) {
-        Layout layout = layout(schematic);
+        return svg(schematic, zoom, SchematicOverlay.NONE);
+    }
+
+    /** El mismo dibujo con lo que otro modulo cuenta encima ({@link SchematicOverlay}). */
+    public static String svg(TrackSchematicDto schematic, double zoom, SchematicOverlay overlay) {
+        Layout layout = layout(schematic, SchematicDrawing::sideOf, overlay.labelRoom());
         int width = layout.width();
         int height = layout.height();
         double trackY = layout.trackY();
@@ -985,7 +997,8 @@ public final class SchematicDrawing {
             out.append(" width=\"").append(Math.round(width * zoom)).append("\" height=\"").append(Math.round(height * zoom)).append('"');
         }
         out.append(" viewBox=\"0 0 ").append(width).append(' ').append(height).append("\" data-width=\"").append(width)
-                .append("\" role=\"img\" aria-label=\"Esquema de la via ").append(esc(schematic.trackName())).append("\">");
+                .append("\" role=\"").append(overlay == SchematicOverlay.NONE ? "img" : "group")
+                .append("\" aria-label=\"Esquema de la via ").append(esc(schematic.trackName())).append("\">");
         String font = "font-family:" + Brand.FONT_FAMILY + ";" + HALO;
         out.append("<style>"
                 + ".rail{stroke:#495057;stroke-width:1.5}"
@@ -1020,6 +1033,7 @@ public final class SchematicDrawing {
                 + ".outside{font-style:italic}"
                 + ".leader{stroke:#c62828;stroke-width:1;stroke-dasharray:3 2;opacity:0.7}"
                 + ".ins-label{font-weight:600;fill:#c62828}"
+                + ".pin-text{font-weight:700}"
                 + "</style>");
         // Las traviesas, entre carril y carril.
         out.append("<defs><pattern id=\"schematic-sleepers\" width=\"8\" height=\"").append(2 * RAIL + 6)
@@ -1045,10 +1059,13 @@ public final class SchematicDrawing {
             text(out, "span", "data-kind=\"span\"", span.x(), span.y(), SPAN_FONT, "middle", span.text());
         }
         for (PlacedPole pole : layout.poles()) {
-            pole(out, pole);
+            pole(out, pole, overlay);
         }
         for (PlacedInsulator placed : layout.insulators()) {
-            insulator(out, placed, trackY);
+            insulator(out, placed, trackY, overlay);
+        }
+        for (SchematicOverlay.LoosePin loose : overlay.loosePins()) {
+            SchematicMarks.pin(out, loose.pin(), SchematicMarks.xOf(layout.xs(), loose.index()), trackY);
         }
         out.append("</svg>");
         return out.toString();
@@ -1069,12 +1086,13 @@ public final class SchematicDrawing {
         out.append("</g>");
     }
 
-    private static void pole(StringBuilder out, PlacedPole pole) {
+    private static void pole(StringBuilder out, PlacedPole pole, SchematicOverlay overlay) {
         ProfileNode profile = pole.profile();
         double x = pole.x();
         double poleY = pole.poleY();
-        out.append("<g id=\"pole-").append(profile.id()).append("\" data-side=\"").append(pole.side().key()).append("\"><title>")
-                .append(esc(poleTitle(profile))).append("</title>");
+        Look look = overlay.look(Kind.POLE, profile.id()).orElse(null);
+        out.append("<g id=\"pole-").append(profile.id()).append("\" data-side=\"").append(pole.side().key()).append("\"><g")
+                .append(SchematicMarks.groupAttributes(look, null)).append("><title>").append(esc(poleTitle(profile))).append("</title>");
         for (PlacedArm placed : pole.arms()) {
             CantileverArm arm = placed.arm();
             out.append("<g id=\"arm-").append(arm.id()).append("\"><title>").append(esc(armTitle(arm))).append("</title>");
@@ -1084,27 +1102,39 @@ public final class SchematicDrawing {
         }
         // El poste: su macizo y, dentro, el mastil.
         out.append("<rect class=\"foundation\" x=\"").append(fmt(x - POLE_HALF)).append("\" y=\"").append(fmt(poleY - POLE_HALF))
-                .append("\" width=\"").append(2 * POLE_HALF).append("\" height=\"").append(2 * POLE_HALF).append("\"/>");
-        out.append("<rect class=\"mast\" x=\"").append(fmt(x - 3)).append("\" y=\"").append(fmt(poleY - 3)).append("\" width=\"6\" height=\"6\"/>");
-        for (PlacedDisconnector placed : pole.disconnectors()) {
-            disconnector(out, placed.disconnector(), x, placed.y());
+                .append("\" width=\"").append(2 * POLE_HALF).append("\" height=\"").append(2 * POLE_HALF);
+        if (look != null) {
+            out.append("\" data-state-color=\"").append(look.color()).append("\" style=\"fill:").append(look.color());
         }
+        out.append("\"/>");
+        out.append("<rect class=\"mast\" x=\"").append(fmt(x - 3)).append("\" y=\"").append(fmt(poleY - 3)).append("\" width=\"6\" height=\"6\"/>");
+        SchematicMarks.selection(out, look, x, poleY, POLE_HALF + 4);
         // Su bloque, hacia fuera: cada dato en su fila, alineada con la de los demas postes de su lado.
         for (RowText row : pole.rows()) {
             text(out, "row-" + row.key(), "data-row=\"" + row.key() + "\"", x, row.y(), row.font(), "middle", row.text());
         }
         out.append("</g>");
+        for (PlacedDisconnector placed : pole.disconnectors()) {
+            disconnector(out, placed.disconnector(), x, placed.y(), overlay);
+        }
+        SchematicMarks.pin(out, look == null ? null : look.pin(), x + POLE_HALF + SchematicMarks.PIN_REACH, poleY - 1);
+        out.append("</g>");
     }
 
     /** Un seccionador, como en la leyenda del layout: un interruptor con su cuchilla abierta. */
-    private static void disconnector(StringBuilder out, DisconnectorMark disconnector, double x, double y) {
-        out.append("<g id=\"disconnector-").append(disconnector.id()).append("\"><title>")
+    private static void disconnector(StringBuilder out, DisconnectorMark disconnector, double x, double y, SchematicOverlay overlay) {
+        Look look = overlay.look(Kind.DISCONNECTOR, disconnector.id()).orElse(null);
+        out.append("<g id=\"disconnector-").append(disconnector.id()).append("\"><g").append(SchematicMarks.groupAttributes(look, null)).append("><title>")
                 .append(esc(disconnectorTitle(disconnector))).append("</title>");
         line(out, "switch", null, x - 12, y, x - 6, y);
         line(out, "switch", null, x - 5, y, x + 6, y - 6);
         line(out, "switch", null, x + 7, y - 4, x + 7, y + 2);
         line(out, "switch", null, x + 7, y, x + 12, y);
         out.append("<circle class=\"pivot\" cx=\"").append(fmt(x - 5)).append("\" cy=\"").append(fmt(y)).append("\" r=\"2.2\"/>");
+        SchematicMarks.stateDot(out, look, x - 19, y);
+        SchematicMarks.selection(out, look, x, y - 1, 9);
+        out.append("</g>");
+        SchematicMarks.pin(out, look == null ? null : look.pin(), x + 12 + SchematicMarks.PIN_REACH, y);
         out.append("</g>");
     }
 
@@ -1112,13 +1142,15 @@ public final class SchematicDrawing {
      * Un aislador: la doble barra que corta la via en su KP (o la rama del de conexion de vias) y su rotulo al otro lado,
      * unido a la marca por una linea de llamada. El que no es de esta via por su KP ni por sus agujas, mas tenue.
      */
-    private static void insulator(StringBuilder out, PlacedInsulator placed, double trackY) {
+    private static void insulator(StringBuilder out, PlacedInsulator placed, double trackY, SchematicOverlay overlay) {
         InsulatorMark mark = placed.mark();
+        Look look = overlay.look(Kind.INSULATOR, mark.id()).orElse(null);
         double x = placed.x();
         Branch branch = placed.branch();
         out.append("<g id=\"insulator-").append(mark.id()).append("\" data-shape=\"").append(branch == null ? "in-track" : "branch")
-                .append("\" data-placement=\"").append(placed.outside() ? "outside\" opacity=\"0.6" : "on-track")
-                .append("\"><title>").append(esc(insulatorTitle(mark))).append("</title>");
+                .append("\" data-placement=\"").append(placed.outside() ? "outside" : "on-track")
+                .append("\"><g").append(SchematicMarks.groupAttributes(look, placed.outside() ? "0.6" : null))
+                .append("><title>").append(esc(insulatorTitle(mark))).append("</title>");
         if (branch != null) {
             // De conexion de vias: la rama de la via hacia la otra, y el aislador, dos trazos que la cortan. La de uno que
             // no es de esta via, a trazos.
@@ -1140,6 +1172,13 @@ public final class SchematicDrawing {
             text(out, labelLine.name() ? "ins-label" : labelLine.outside() ? "small outside" : "small", null, placed.labelX(),
                     labelLine.y(), LABEL_FONT, "middle", labelLine.text());
         }
+        // Su estado y su marca, a los dos lados de su nombre.
+        PlacedLine name = placed.lines().getFirst();
+        double nameHalf = textWidth(name.text(), LABEL_FONT) / 2;
+        double nameY = name.y() - LABEL_FONT * 0.35;
+        SchematicMarks.stateDot(out, look, placed.labelX() - nameHalf - 9, nameY);
+        out.append("</g>");
+        SchematicMarks.pin(out, look == null ? null : look.pin(), placed.labelX() + nameHalf + SchematicMarks.PIN_REACH, nameY);
         out.append("</g>");
     }
 
@@ -1283,7 +1322,7 @@ public final class SchematicDrawing {
                 .append("\" text-anchor=\"").append(anchor).append("\">").append(esc(content)).append("</text>");
     }
 
-    private static String fmt(double value) {
+    static String fmt(double value) {
         return String.format(Locale.ROOT, "%.1f", value);
     }
 
@@ -1299,7 +1338,7 @@ public final class SchematicDrawing {
     }
 
     /** Solo {@code < > & " '}: con UTF-8 no hay que convertir acentos en entidades. */
-    private static String esc(String value) {
+    static String esc(String value) {
         return value == null ? "" : HtmlUtils.htmlEscape(value, UTF_8);
     }
 }

@@ -52,6 +52,13 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.OperationErrorDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.OperationStatus;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ShiftVehicleDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.VehicleParkingRequest;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.CheckState;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardDto;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardQuery;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DefectAge;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DefectSituation;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto;
+import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MapQuery;
 import com.alejandro.mtobackoffice.client.dto.master.BusinessEntityDto;
 import com.alejandro.mtobackoffice.client.dto.master.KpFormat;
 import com.alejandro.mtobackoffice.client.dto.master.LovRef;
@@ -352,6 +359,7 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.ReportFormat;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ShiftReportDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskEquipment;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeUpdateRequest;
+import com.alejandro.mtobackoffice.client.maintenance.OverviewClient;
 import com.alejandro.mtobackoffice.client.maintenance.ReportClient;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.matchesRegex;
@@ -423,6 +431,7 @@ class ClientLayerTest {
     private InspectionClient inspectionClient;
     private DefectClient defectClient;
     private ReportClient reportClient;
+    private OverviewClient overviewClient;
     private NotificationClient notificationClient;
     private PersonClient personClient;
     private OrganizationClient organizationClient;
@@ -472,6 +481,7 @@ class ClientLayerTest {
         inspectionClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(InspectionClient.class);
         defectClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(DefectClient.class);
         reportClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(ReportClient.class);
+        overviewClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(OverviewClient.class);
         notificationClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(NotificationClient.class);
         personClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(PersonClient.class);
         organizationClient = GatewayClientConfiguration.proxyFactory(restClient).createClient(OrganizationClient.class);
@@ -3700,6 +3710,71 @@ class ClientLayerTest {
         assertFalse(rejected.getProblem().hasFieldErrors());
         assertEquals(reason, rejected.getProblem().detail());
         assertEquals("STK-001", noStock.getProblem().code());
+        server.verify();
+    }
+
+    /**
+     * El panel y el mapa de mantenimiento: lo elegido viaja con los nombres del servicio (los dias en ISO, cada valor de una
+     * lista repetido y lo vacio, nada), en JSON o como fichero, y lo que una version nueva estrene se lee como desconocido.
+     */
+    @Test
+    void theMaintenanceDashboardAndItsMapAreAskedWithTheirFiltersAndReadWhatTheServiceMayAdd() {
+        String days = "from=2026-01-01&to=2026-12-29";
+        String track = "\"executionPackageId\":3,\"executionPackageName\":\"EP3\",\"trackId\":12,\"trackName\":\"VIA 1\"";
+        String progress = "\"progress\":{\"total\":10,\"checked\":4,\"inProgress\":1,\"pending\":5,\"ratio\":0.4000,\"coveredKm\":0.200,\"totalKm\":0.500}";
+        server.expect(requestTo(MAINTENANCE + "/reports/dashboard?executionPackageId=3&trackId=12&" + days)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"generatedAt\":\"2026-12-29T10:00:00Z\",\"from\":\"2026-01-01\",\"to\":\"2026-12-29\"," + track + "," + progress
+                        + ",\"byPackage\":[],\"byTrack\":[{" + track + "," + progress + ",\"openDefects\":3}],\"byType\":[{\"assetType\":\"PANTOGRAPH\"," + progress
+                        + "}],\"defects\":{\"openAtStart\":1,\"detected\":4,\"resolved\":2,\"open\":3,\"beingRepaired\":1,\"resolvedRatio\":0.4000,"
+                        + "\"averageResolutionDays\":12.50,\"averageCriticalResolutionDays\":null,\"oldestCritical\":{\"id\":\"" + DEFECT_ID
+                        + "\",\"code\":\"DEF-000001\",\"days\":41}},\"bySeverity\":[{\"severity\":\"CRITICAL\",\"detected\":1,\"resolved\":0,\"open\":2,"
+                        + "\"beingRepaired\":1},{\"severity\":\"EXTREME\",\"detected\":0,\"resolved\":0,\"open\":1,\"beingRepaired\":0}],"
+                        + "\"byMonth\":[{\"month\":\"2026-12\",\"detected\":4,\"resolved\":2,\"open\":3}],\"byAge\":[{\"age\":\"OVER_A_YEAR\",\"open\":3}],"
+                        + "\"openTracks\":[{" + track + ",\"open\":3,\"low\":0,\"medium\":0,\"high\":1,\"critical\":2}]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(MAINTENANCE + "/reports/dashboard?" + days + "&format=pdf")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("%PDF-1.7", MediaType.APPLICATION_PDF));
+        String filters = "&stationId=4&assetType=PROFILE&assetType=DISCONNECTOR&state=PENDING&severity=CRITICAL&severity=HIGH&defects=OPEN&fromKp=17100.5";
+        String figures = "{\"assets\":2,\"checked\":1,\"inProgress\":0,\"pending\":1,\"openDefects\":1,\"resolvedDefects\":0}";
+        server.expect(requestTo(MAINTENANCE + "/reports/map?executionPackageId=3&trackId=12&trackId=14&" + days + filters)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"generatedAt\":\"2026-12-29T10:00:00Z\",\"from\":\"2026-01-01\",\"to\":\"2026-12-29\",\"matching\":" + figures
+                        + ",\"total\":" + figures + ",\"tracks\":[{" + track + ",\"figures\":" + figures + ",\"ratio\":0.5000,\"stations\":[{\"stationId\":4,"
+                        + "\"name\":\"NET\",\"fullName\":\"Netanya\",\"from\":0,\"to\":1.5}],\"poles\":[{\"id\":\"" + ASSET_ID + "\",\"sourceEntityId\":\"1200\","
+                        + "\"name\":\"17-1.01\",\"kp\":17000.000,\"cantilevers\":2,\"sectioning\":\"OVERLAP\",\"state\":\"EXPIRED\",\"lastCheckedOn\":null,"
+                        + "\"dueOn\":\"2027-01-10\",\"matches\":false}],\"equipment\":[{\"id\":\"" + TASK_ID + "\",\"sourceEntityId\":\"71\",\"type\":\"DISCONNECTOR\","
+                        + "\"name\":\"HSA-NS1\",\"kp\":null,\"position\":null,\"poleId\":null,\"connects\":false,\"installationType\":null,\"state\":\"CHECKED\","
+                        + "\"lastCheckedOn\":\"2026-03-04\",\"dueOn\":null,\"matches\":true}],\"defects\":[{\"id\":\"" + DEFECT_ID + "\",\"code\":\"DEF-000001\","
+                        + "\"severity\":\"HIGH\",\"status\":\"OPEN\",\"open\":true,\"description\":\"Pendola rota\",\"detectedAt\":\"2026-11-18T09:00:00Z\","
+                        + "\"resolvedAt\":null,\"days\":41,\"repairPlannedDate\":null,\"assetId\":\"" + ASSET_ID + "\",\"assetName\":\"17-1.01\","
+                        + "\"assetType\":\"PROFILE\",\"kp\":17000.000,\"position\":0,\"orderId\":null,\"orderCode\":null,\"matches\":true}]}]}",
+                        MediaType.APPLICATION_JSON));
+        server.expect(requestTo(MAINTENANCE + "/reports/map?" + days + "&format=xlsx")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("PK", MediaType.APPLICATION_OCTET_STREAM));
+
+        LocalDate from = LocalDate.of(2026, 1, 1);
+        LocalDate to = LocalDate.of(2026, 12, 29);
+        DashboardDto dashboard = asUser(() -> overviewClient.dashboard(new DashboardQuery(3L, 12L, from, to)));
+        ResponseEntity<byte[]> pdf = asUser(() -> overviewClient.dashboardFile(new DashboardQuery(null, null, from, to), ReportFormat.PDF));
+        MaintenanceMapDto map = asUser(() -> overviewClient.map(new MapQuery(3L, List.of(12L, 14L), from, to, 4L,
+                List.of(CatenaryAssetType.PROFILE, CatenaryAssetType.DISCONNECTOR), List.of(CheckState.PENDING),
+                List.of(DefectSeverity.CRITICAL, DefectSeverity.HIGH), DefectSituation.OPEN, new BigDecimal("17100.5"), null)));
+        ResponseEntity<byte[]> xlsx = asUser(() -> overviewClient.mapFile(new MapQuery(null, List.of(), from, to, null, List.of(), List.of(), List.of(), null,
+                null, null), ReportFormat.XLSX));
+
+        assertEquals(new BigDecimal("0.4000"), dashboard.progress().ratio());
+        assertEquals(CatenaryAssetType.UNKNOWN, dashboard.byType().getFirst().assetType());
+        assertEquals(2, dashboard.openCriticals());
+        assertEquals(DefectSeverity.UNKNOWN, dashboard.bySeverity().get(1).severity());
+        assertEquals(DefectAge.UNKNOWN, dashboard.byAge().getFirst().age());
+        assertEquals(YearMonth.of(2026, 12), dashboard.byMonth().getFirst().month());
+        assertEquals(1, dashboard.openTracks().getFirst().open(DefectSeverity.HIGH));
+        assertEquals("%PDF-1.7", new String(pdf.getBody(), StandardCharsets.UTF_8));
+        MaintenanceMapDto.Track read = map.tracks().getFirst();
+        assertEquals(CheckState.UNKNOWN, read.poles().getFirst().state());
+        assertEquals("1200", read.poles().getFirst().sourceEntityId());
+        assertEquals(CatenaryAssetType.PROFILE, read.poles().getFirst().type());
+        assertNull(read.equipment().getFirst().position());
+        assertEquals(41, read.defects().getFirst().days());
+        assertEquals("PK", new String(xlsx.getBody(), StandardCharsets.UTF_8));
         server.verify();
     }
 

@@ -299,7 +299,10 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   proyecto de almacén de la orden). M6 trae
   los **informes** (`mantenimiento/informes`: el avance del preventivo y el resumen de un mes, y el
   parte diario en la ficha del turno, con las inspecciones registradas en él), cada uno en pantalla y como Excel o PDF descargados a través
-  de esta aplicación. M7 cierra con el **historial**: el botón «Historial» de cada ficha y de cada
+  de esta aplicación, y con ellos el **panel** (`mantenimiento/panel`: el avance de lo revisado y los defectos de un periodo, de
+  toda la obra, de un paquete o de una vía, con sus gráficas) y el **mapa** (`mantenimiento/mapa`: cada vía con el estado de cada
+  poste, seccionador y aislador y sus defectos por gravedad, dibujada con sus ménsulas o sobre el mapa cartográfico, con sus
+  filtros). M7 cierra con el **historial**: el botón «Historial» de cada ficha y de cada
   fila de activos abre las revisiones que guarda el servicio, como en almacén; un activo que solo ha
   llegado por datos maestros no tiene ninguna (allí es SQL nativo) y se dice «sin historial».
   Todo el módulo sigue una regla: la pantalla solo ofrece lo que el estado de la fila admite (copiado

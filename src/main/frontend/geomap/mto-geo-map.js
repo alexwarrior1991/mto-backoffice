@@ -1,9 +1,10 @@
 import {createGeoMap} from './geoMapLeaflet.js'
+import {maintenanceGeoOptions} from './geoMapMaintenance.js'
 import {buildGeoMapModel} from './geoMapModel.js'
 
 /**
  * <mto-geo-map>: el mapa cartografico de la catenaria dentro de Vaadin. Envuelve el nucleo de mto-frontend
- * (geoMapModel.js y geoMapLeaflet.js, copiados tal cual) en un elemento propio y ligero, como hace GeoMap.jsx
+ * (geoMapModel.js, geoMapLeaflet.js y geoMapMaintenance.js, copiados tal cual) en un elemento propio y ligero, como hace GeoMap.jsx
  * alli con React. Pinta en el DOM normal (sin shadow DOM), para que apliquen la hoja de Leaflet y geoMap.css, que
  * carga GeoMap.java con @CssImport.
  *
@@ -13,6 +14,10 @@ import {buildGeoMapModel} from './geoMapModel.js'
  *   productionMapPath}. kpTexts dice cada KP de la respuesta en km+m (lo formatea el servidor, con el mismo
  *   KpFormat del resto de la aplicacion), kindLabels, el nombre de cada tipo de acceso, y productionMapPath, la
  *   ruta del mapa de produccion (nula si no se ofrece);
+ * - maintenance: el mantenimiento que se pinta encima, o nada: {map, states, severities, kinds, defectPath, texts, dayText,
+ *   daysText}. map es lo que responde GET /reports/map de mto-maintenance, tal cual; defectPath, la ruta de la ficha de un
+ *   defecto, a la que solo le falta su id; y dayText y daysText, «dia» y «dias». Con el, cada poste va del color de su
+ *   revision, y los equipos y los defectos salen en su sitio (geoMapMaintenance.js);
  * - showAccessPoints: si se ven los accesos a via.
  * Y con trackProgress(viaId, {status, map}) y clearProgress(), el mapa de produccion de cada via cuando se
  * colorea por avance, una a una segun llegan (todas juntas en una propiedad viajarian enteras cada vez).
@@ -25,7 +30,8 @@ import {buildGeoMapModel} from './geoMapModel.js'
  * y sin esto el encuadre se quedaba hecho para un hueco que ya no era el suyo.
  *
  * Lo que hace el servidor sobre el mapa: fitAll(), fitTrack(viaId) y openPole(posteId). Lo que el mapa le dice,
- * como eventos del DOM: «open-sheet» ({poleId}) y «open-production-map» ({trackId, executionPackageId}).
+ * como eventos del DOM: «open-sheet» ({poleId}), «open-production-map» ({trackId, executionPackageId}) y «follow-link»
+ * ({href}, la ficha de un defecto).
  *
  * La lista de vias de la pantalla resalta su via en el mapa sin pasar por el servidor: dentro del antepasado
  * [data-geomap-scope] de este elemento, pasar por (o enfocar) algo con data-geomap-track="<id de via>" la resalta,
@@ -34,6 +40,7 @@ import {buildGeoMapModel} from './geoMapModel.js'
 class MtoGeoMap extends HTMLElement {
     #response = null
     #options = {}
+    #maintenance = null
     #showAccessPoints = true
     #progress = {}
     #handle = null
@@ -71,6 +78,15 @@ class MtoGeoMap extends HTMLElement {
         this.#invalidate(true)
     }
 
+    get maintenance() {
+        return this.#maintenance
+    }
+
+    set maintenance(value) {
+        this.#maintenance = value ?? null
+        this.#invalidate(true)
+    }
+
     get showAccessPoints() {
         return this.#showAccessPoints
     }
@@ -82,7 +98,7 @@ class MtoGeoMap extends HTMLElement {
 
     connectedCallback() {
         // Lo que Flow puso antes de que el elemento estuviera definido quedo como propiedad suelta: pasa por su setter.
-        for (const name of ['response', 'options', 'showAccessPoints']) {
+        for (const name of ['response', 'options', 'maintenance', 'showAccessPoints']) {
             if (Object.prototype.hasOwnProperty.call(this, name)) {
                 const value = this[name]
                 delete this[name]
@@ -189,6 +205,7 @@ class MtoGeoMap extends HTMLElement {
                     trackId: String(pole.trackId),
                     executionPackageId: pole.executionPackageId === null || pole.executionPackageId === undefined ? '' : String(pole.executionPackageId),
                 }),
+                onFollowLink: (href) => this.#tell('follow-link', {href}),
             })
             this.#observer = new ResizeObserver(() => {
                 this.#handle?.resize()
@@ -225,7 +242,22 @@ class MtoGeoMap extends HTMLElement {
             accessPointKindLabel: (kind) => (kind === null || kind === undefined ? '' : kindLabels[String(kind)] ?? String(kind)),
             productionMapHref: path ? (trackId, executionPackageId) => productionMapHref(path, trackId, executionPackageId) : () => null,
             texts: options.texts ?? {},
+            ...this.#maintenanceOptions(options),
         }
+    }
+
+    /** Lo que el mantenimiento cambia del mapa: los colores, el popup de cada poste, las marcas y la leyenda. */
+    #maintenanceOptions(options) {
+        if (!this.#maintenance) {
+            return {}
+        }
+        const {map, states, severities, kinds, defectPath, texts, dayText, daysText} = this.#maintenance
+        const own = maintenanceGeoOptions(map, this.#response, {
+            states, severities, kinds,
+            defectHref: (id) => `${defectPath}/${encodeURIComponent(id)}`,
+            texts: {...texts, days: (days) => `${days} ${days === 1 ? dayText : daysText}`},
+        })
+        return {...own, texts: {...options.texts, ...own.texts}}
     }
 
     #tell(name, detail) {

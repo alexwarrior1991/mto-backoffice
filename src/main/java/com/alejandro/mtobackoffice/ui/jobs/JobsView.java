@@ -73,10 +73,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ScheduledFuture;
 import java.util.function.Consumer;
@@ -118,13 +116,6 @@ public class JobsView extends VerticalLayout {
     static final String PROFILE_TEMPLATE = "plantilla-maestro-perfiles.xlsx";
     static final String LOV_TEMPLATE = "plantilla-catalogo-lov.xlsx";
     public static final String FORMATS_UNAVAILABLE = "No se ha podido leer que contiene cada formato; se exporta igual.";
-    /** Lo que se puede republicar, con su etiqueta: el parametro {@code entity} del servicio. */
-    static final Map<String, String> REPUBLISH_TARGETS = Map.of(
-            "profile", "Perfiles", "disconnector", "Seccionadores", "section-insulator", "Aisladores de seccion",
-            "track-access-point", "Puntos de acceso a via", "all", "Todo");
-    /** Los que se acotan por via (el resto de los que se acotan, por estacion). */
-    static final Set<String> REPUBLISH_BY_TRACK = Set.of("profile", "track-access-point");
-    static final Set<String> REPUBLISH_BY_STATION = Set.of("disconnector", "section-insulator");
 
     private static final Logger LOGGER = LoggerFactory.getLogger(JobsView.class);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("dd/MM HH:mm:ss");
@@ -374,21 +365,20 @@ public class JobsView extends VerticalLayout {
     }
 
     private Component republishCard() {
-        Select<String> target = new Select<>();
+        Select<RepublishTarget> target = new Select<>();
         target.setLabel("Que republicar");
         target.setId("republish-target");
-        target.setItems(List.of("profile", "disconnector", "section-insulator", "track-access-point", "all"));
-        target.setItemLabelGenerator(REPUBLISH_TARGETS::get);
-        target.setValue("profile");
+        target.setItems(RepublishTarget.values());
+        target.setItemLabelGenerator(RepublishTarget::label);
+        target.setValue(RepublishTarget.PROFILE);
         ComboBox<RefItem> track = Pickers.reference("Solo la via", catalog.tracks());
         track.setId("republish-track");
         ComboBox<RefItem> station = Pickers.reference("Solo la estacion", catalog.stations());
         station.setId("republish-station");
         station.setEnabled(false);
         target.addValueChangeListener(change -> {
-            // Los perfiles y los accesos a via se acotan por via; los seccionadores y los aisladores, por estacion.
-            boolean trackScoped = REPUBLISH_BY_TRACK.contains(change.getValue());
-            boolean stationScoped = REPUBLISH_BY_STATION.contains(change.getValue());
+            boolean trackScoped = change.getValue().isScopedByTrack();
+            boolean stationScoped = change.getValue().isScopedByStation();
             track.setEnabled(trackScoped);
             station.setEnabled(stationScoped);
             if (!trackScoped) {
@@ -401,11 +391,10 @@ public class JobsView extends VerticalLayout {
         Button republish = new Button("Republicar", VaadinIcon.REFRESH.create());
         republish.setId("republish");
         republish.addClickListener(click -> {
-            String entity = target.getValue();
+            RepublishTarget chosen = target.getValue();
             Long trackId = track.getValue() == null ? null : track.getValue().id();
             Long stationId = station.getValue() == null ? null : station.getValue().id();
-            launch("Republicado de " + REPUBLISH_TARGETS.get(entity).toLowerCase(Locale.ROOT),
-                    () -> client.republish(entity, trackId, stationId));
+            launch(chosen.jobLabel(), () -> client.republish(chosen.entity(), trackId, stationId));
         });
         return card("Republicar datos maestros", "Vuelve a emitir los eventos de lo que ya existia antes de que hubiera consumidores",
                 target, track, station, republish);

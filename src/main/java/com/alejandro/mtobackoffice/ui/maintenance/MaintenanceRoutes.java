@@ -9,6 +9,8 @@ public final class MaintenanceRoutes {
     public static final String PREFIX = "mantenimiento";
     public static final String ORDERS = PREFIX;
     public static final String ORDER = PREFIX + "/ordenes";
+    public static final String DASHBOARD = PREFIX + "/panel";
+    public static final String MAP = PREFIX + "/mapa";
     public static final String ASSETS = PREFIX + "/activos";
     public static final String SHIFTS = PREFIX + "/turnos";
     public static final String INSPECTIONS = PREFIX + "/inspecciones";
