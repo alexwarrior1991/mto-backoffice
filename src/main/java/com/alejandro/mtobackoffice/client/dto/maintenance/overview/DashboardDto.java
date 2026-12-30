@@ -31,6 +31,11 @@ public record DashboardDto(LocalDate from, LocalDate to, Progress progress, List
         openTracks = orEmpty(openTracks);
     }
 
+    /** El mismo panel con otros grupos: los suyos, con los nombres que les faltaban. */
+    public DashboardDto withGroups(List<GroupProgress> packages, List<GroupProgress> tracks, List<TrackDefects> tracksWithDefects) {
+        return new DashboardDto(from, to, progress, packages, tracks, byType, defects, bySeverity, byMonth, byAge, tracksWithDefects);
+    }
+
     /** Los criticos que siguen abiertos. */
     public long openCriticals() {
         return bySeverity.stream().filter(row -> row.severity() == DefectSeverity.CRITICAL).mapToLong(SeverityFigures::open).sum();
@@ -40,8 +45,12 @@ public record DashboardDto(LocalDate from, LocalDate to, Progress progress, List
     public record Progress(long total, long checked, long inProgress, long pending, BigDecimal ratio, BigDecimal coveredKm, BigDecimal totalKm) {
     }
 
-    /** El avance de un paquete ({@code trackId} nulo) o de una via; sin nombre guardado, su id. */
+    /** El avance de un paquete ({@code trackId} nulo) o de una via; un nombre que el servicio no sabe es nulo. */
     public record GroupProgress(Long executionPackageId, String executionPackageName, Long trackId, String trackName, Progress progress) {
+
+        public GroupProgress named(String packageName, String nameOfTrack) {
+            return new GroupProgress(executionPackageId, packageName, trackId, nameOfTrack, progress);
+        }
     }
 
     public record TypeProgress(CatenaryAssetType assetType, Progress progress) {
@@ -67,6 +76,10 @@ public record DashboardDto(LocalDate from, LocalDate to, Progress progress, List
 
     public record TrackDefects(Long executionPackageId, String executionPackageName, Long trackId, String trackName, long open, long low,
                                long medium, long high, long critical) {
+
+        public TrackDefects named(String packageName, String nameOfTrack) {
+            return new TrackDefects(executionPackageId, packageName, trackId, nameOfTrack, open, low, medium, high, critical);
+        }
 
         /** Los abiertos de una gravedad. */
         public long open(DefectSeverity severity) {

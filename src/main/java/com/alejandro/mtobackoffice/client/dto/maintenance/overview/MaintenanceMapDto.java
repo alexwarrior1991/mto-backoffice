@@ -23,6 +23,11 @@ public record MaintenanceMapDto(LocalDate from, LocalDate to, Figures matching, 
         tracks = tracks == null ? List.of() : List.copyOf(tracks);
     }
 
+    /** El mismo mapa con otras vias: las suyas, con los nombres que les faltaban. */
+    public MaintenanceMapDto withTracks(List<Track> named) {
+        return new MaintenanceMapDto(from, to, matching, total, named);
+    }
+
     public record Figures(long assets, long checked, long inProgress, long pending, long openDefects, long resolvedDefects) {
     }
 
@@ -35,6 +40,10 @@ public record MaintenanceMapDto(LocalDate from, LocalDate to, Figures matching, 
             poles = poles == null ? List.of() : List.copyOf(poles);
             equipment = equipment == null ? List.of() : List.copyOf(equipment);
             defects = defects == null ? List.of() : List.copyOf(defects);
+        }
+
+        public Track named(String packageName, String nameOfTrack, List<Station> namedStations) {
+            return new Track(trackId, nameOfTrack, executionPackageId, packageName, figures, ratio, namedStations, poles, equipment, defects);
         }
     }
 
@@ -62,6 +71,10 @@ public record MaintenanceMapDto(LocalDate from, LocalDate to, Figures matching, 
 
     /** Una estacion: de lo primero a lo ultimo de lo suyo en la via. */
     public record Station(Long stationId, String name, String fullName, BigDecimal from, BigDecimal to) {
+
+        public Station named(String code, String completeName) {
+            return new Station(stationId, code, completeName, from, to);
+        }
     }
 
     /** Un perfil; {@code cantilevers} es nulo si no se sabe cuantas mensulas lleva. */

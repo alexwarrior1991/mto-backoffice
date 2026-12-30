@@ -41,6 +41,7 @@ import jakarta.annotation.security.RolesAllowed;
 public class MaintenanceDashboardView extends VerticalLayout implements BeforeEnterObserver {
 
     private final MaintenanceClients clients;
+    private final OverviewNames overviewNames;
     private final DashboardScopeBar scope;
     private final OverviewDownloads downloads = new OverviewDownloads("dashboard", "panel-mantenimiento");
     private final Span summary = new Span();
@@ -49,7 +50,9 @@ public class MaintenanceDashboardView extends VerticalLayout implements BeforeEn
 
     public MaintenanceDashboardView(MaintenanceClients clients, AuthenticationContext authentication) {
         this.clients = clients;
-        this.scope = new DashboardScopeBar(MaintenanceNames.of(clients, authentication), MaintenanceDashboardView::go);
+        MaintenanceNames names = MaintenanceNames.of(clients, authentication);
+        this.overviewNames = new OverviewNames(names);
+        this.scope = new DashboardScopeBar(names, MaintenanceDashboardView::go);
         Button refresh = new Button("Actualizar", VaadinIcon.REFRESH.create(), click -> load());
         refresh.setId("dashboard-refresh");
         summary.setId("dashboard-summary");
@@ -85,7 +88,7 @@ public class MaintenanceDashboardView extends VerticalLayout implements BeforeEn
         summary.setText("");
         downloads.removeAll();
         try {
-            DashboardDto dashboard = clients.overview().dashboard(query);
+            DashboardDto dashboard = overviewNames.complete(clients.overview().dashboard(query));
             summary.setText("Lo revisado y los defectos " + OverviewTexts.period(dashboard.from(), dashboard.to()));
             downloads.offer(format -> clients.overview().dashboardFile(query, format));
             content.add(new DashboardCharts(dashboard, selection.scope() == Scope.EVERYTHING, destinations()));

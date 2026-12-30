@@ -11394,7 +11394,7 @@ class ViewLayerTest {
         assertEquals("Criticos abiertos1El mas antiguo, DEF-000012: 41 dias", overviewText("Criticos abiertos"));
         assertEquals("Defectos resueltos50 %7 de 14 en el periodo", overviewText("Defectos resueltos"));
         assertEquals("Tiempo en resolver24.8 diasCriticos: —", overviewText("Tiempo en resolver"));
-        assertTrue(overviewText("Avance por paquete").contains("PAQ NORTE60 %Paquete #512 %"), "sin nombre guardado, su id");
+        assertTrue(overviewText("Avance por paquete").contains("PAQ NORTE60 %PAQ SUR12 %"), "sin nombre guardado, el de Infraestructura");
         assertTrue(overviewText("Avance por tipo de activo").contains("Perfil50 %Desconocido30 %"), "un tipo nuevo no rompe el panel");
         assertEquals("Defectos por mes. ene: 4 detectados, 0 resueltos; feb: 6 detectados, 7 resueltos",
                 overviewParts(UI.getCurrent()).map(part -> part.getElement().getAttribute("aria-label"))
@@ -11451,6 +11451,45 @@ class ViewLayerTest {
         assertEquals(1, NotificationsKt.getNotifications().size());
         assertTrue(LocatorJ._get(Span.class, spec -> spec.withId("dashboard-failure")).getText().startsWith("No se ha podido leer el panel: "));
         assertTrue(LocatorJ._find(Anchor.class, spec -> spec.withId("dashboard-pdf")).isEmpty(), "un fallo no deja descargas");
+    }
+
+    /**
+     * Un nombre que mantenimiento no tiene (no se ha republicado desde que lo guarda) es el de mto-configuration, sin el paquete
+     * de su etiqueta, que ya va al lado; sin {@code config-read} no se le pregunta, y se dice el id.
+     */
+    @Test
+    void theDashboardAndTheMapNameWhatMaintenanceDoesNotKnowWithInfrastructure() {
+        loginAs("mantenimiento.lector", MAINTENANCE_READER);
+        stubOverview();
+        when(trackClient.filter(anyInt(), anyInt(), anyList(), anyMap()))
+                .thenReturn(page(List.of(track(12L, "VIA 1", true, 3L, List.of()), track(14L, "VIA 2", true, 3L, List.of())), 0, 1000));
+        StationDto sants = station(4L, "SNT", 3L);
+        sants.setFullName("Sants");
+        when(stationClient.filter(anyInt(), anyInt(), anyList(), anyMap())).thenReturn(page(List.of(sants), 0, 1000));
+        when(overviewClient.dashboard(any(DashboardQuery.class))).thenReturn(MaintenanceOverviewSamples.dashboardWithoutNames());
+        when(overviewClient.map(any(MapQuery.class))).thenReturn(MaintenanceOverviewSamples.mapWithoutNames());
+
+        UI.getCurrent().navigate(MaintenanceRoutes.DASHBOARD);
+        assertTrue(overviewText("Avance por paquete").contains("PAQ NORTE60 %PAQ SUR12 %"), overviewText("Avance por paquete"));
+        assertTrue(overviewText("Vias con mas defectos abiertos").contains("PAQ NORTE · VIA 15PAQ NORTE · Sin via2"), overviewText("Vias con mas defectos abiertos"));
+        UI.getCurrent().navigate(MaintenanceRoutes.DASHBOARD + "?executionPackageId=3");
+        assertTrue(overviewText("Avance por via").contains("VIA 180 %VIA 220 %"), overviewText("Avance por via"));
+
+        UI.getCurrent().navigate(MaintenanceRoutes.MAP + "?executionPackageId=3");
+        overviewPart(UI.getCurrent(), "Ver PAQ NORTE · VIA 1");
+        overviewPart(UI.getCurrent(), "Ver PAQ NORTE · VIA 2");
+        overviewPart(UI.getCurrent(), "PAQ NORTE · VIA 1");
+        assertTrue(stretchDrawing().contains("SNT · Sants"), "la estacion, por su codigo y su nombre completo");
+        assertFalse(overviewText("Vias").contains("#"), overviewText("Vias"));
+
+        loginAs("mantenimiento.sinconfig", "ROLE_MAINTENANCE_READ");
+        clearInvocations(executionPackageClient, trackClient, stationClient);
+        UI.getCurrent().navigate(MaintenanceRoutes.DASHBOARD);
+        assertTrue(overviewText("Avance por paquete").contains("Paquete #360 %Paquete #512 %"), overviewText("Avance por paquete"));
+        UI.getCurrent().navigate(MaintenanceRoutes.MAP);
+        overviewPart(UI.getCurrent(), "Paquete #3 · Via #12");
+        assertTrue(stretchDrawing().contains("#4"), "la estacion, por su id");
+        verifyNoInteractions(executionPackageClient, trackClient, stationClient);
     }
 
     /** El dibujo del trozo de via que se mira, y pulsar en el lo que lleva esa clave. */

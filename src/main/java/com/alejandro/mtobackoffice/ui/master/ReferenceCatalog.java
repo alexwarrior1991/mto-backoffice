@@ -10,7 +10,6 @@ import com.alejandro.mtobackoffice.client.dto.master.MasterDto;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -36,11 +35,13 @@ public final class ReferenceCatalog {
     private final BusinessEntityClient companies;
 
     private List<RefItem> packageItems;
-    private List<RefItem> stationItems;
-    private List<RefItem> trackItems;
+    private List<Located> stationRows;
+    private List<Located> trackRows;
     private List<RefItem> companyItems;
-    private Map<Long, Long> stationPackages = Map.of();
-    private Map<Long, Long> trackPackages = Map.of();
+
+    /** Una estacion o una via leida: como opcion de un desplegable, como se llama a secas y de que paquete es. */
+    private record Located(RefItem item, MasterName name, Long packageId) {
+    }
 
     public ReferenceCatalog(ExecutionPackageClient packages, StationClient stations, TrackClient tracks, BusinessEntityClient companies) {
         this.packages = packages;
@@ -57,40 +58,21 @@ public final class ReferenceCatalog {
     }
 
     public List<RefItem> stations() {
-        if (stationItems == null) {
-            Map<Long, Long> packagesOf = new HashMap<>();
-            stationItems = load(stations, dto -> {
-                packagesOf.put(dto.getId(), dto.getExecutionPackageId());
-                return new RefItem(dto.getId(), withPackage(dto.getName(), dto.getExecutionPackageId()));
-            });
-            stationPackages = packagesOf;
-        }
-        return stationItems;
+        return stationRows().stream().map(Located::item).toList();
     }
 
-    /** Las vias llevan el paquete en la etiqueta: {@code TRACK 1} existe en varios paquetes. */
     public List<RefItem> tracks() {
-        if (trackItems == null) {
-            Map<Long, Long> packagesOf = new HashMap<>();
-            trackItems = load(tracks, dto -> {
-                packagesOf.put(dto.getId(), dto.getExecutionPackageId());
-                return new RefItem(dto.getId(), withPackage(dto.getName(), dto.getExecutionPackageId()));
-            });
-            trackPackages = packagesOf;
-        }
-        return trackItems;
+        return trackRows().stream().map(Located::item).toList();
     }
 
     /** Las estaciones de un paquete: una orden de mantenimiento es de un solo EP, y solo se le ofrece lo suyo. */
     public List<RefItem> stationsIn(Long packageId) {
-        List<RefItem> all = stations();
-        return all.stream().filter(item -> packageId != null && packageId.equals(stationPackages.get(item.id()))).toList();
+        return itemsIn(stationRows(), packageId);
     }
 
     /** Las vias de un paquete, como {@link #stationsIn}. */
     public List<RefItem> tracksIn(Long packageId) {
-        List<RefItem> all = tracks();
-        return all.stream().filter(item -> packageId != null && packageId.equals(trackPackages.get(item.id()))).toList();
+        return itemsIn(trackRows(), packageId);
     }
 
     public List<RefItem> companies() {
@@ -106,19 +88,19 @@ public final class ReferenceCatalog {
     }
 
     public String packageName(Long id) {
-        return labelOf(packages(), id);
+        return packageRef(id).map(RefItem::label).orElseGet(() -> idOf(id));
     }
 
     public String stationName(Long id) {
-        return labelOf(stations(), id);
+        return stationRef(id).map(RefItem::label).orElseGet(() -> idOf(id));
     }
 
     public String trackName(Long id) {
-        return labelOf(tracks(), id);
+        return trackRef(id).map(RefItem::label).orElseGet(() -> idOf(id));
     }
 
     public String companyName(Long id) {
-        return labelOf(companies(), id);
+        return companyRef(id).map(RefItem::label).orElseGet(() -> idOf(id));
     }
 
     public Optional<RefItem> packageRef(Long id) {
@@ -126,25 +108,54 @@ public final class ReferenceCatalog {
     }
 
     public Optional<RefItem> stationRef(Long id) {
-        return find(stations(), id);
+        return rowOf(stationRows(), id).map(Located::item);
     }
 
     public Optional<RefItem> trackRef(Long id) {
-        return find(tracks(), id);
+        return rowOf(trackRows(), id).map(Located::item);
     }
 
     public Optional<RefItem> companyRef(Long id) {
         return find(companies(), id);
     }
 
+    public Optional<MasterName> packageNamed(Long id) {
+        return packageRef(id).map(item -> new MasterName(item.label(), null));
+    }
+
+    public Optional<MasterName> stationNamed(Long id) {
+        return rowOf(stationRows(), id).map(Located::name);
+    }
+
+    public Optional<MasterName> trackNamed(Long id) {
+        return rowOf(trackRows(), id).map(Located::name);
+    }
+
     /** Tras un alta o una baja los desplegables tienen que volver a pedirse. */
     public void invalidate() {
         packageItems = null;
-        stationItems = null;
-        trackItems = null;
+        stationRows = null;
+        trackRows = null;
         companyItems = null;
-        stationPackages = Map.of();
-        trackPackages = Map.of();
+    }
+
+    private List<Located> stationRows() {
+        if (stationRows == null) {
+            stationRows = load(stations, dto -> located(dto.getId(), new MasterName(dto.getName(), dto.getFullName()), dto.getExecutionPackageId()));
+        }
+        return stationRows;
+    }
+
+    private List<Located> trackRows() {
+        if (trackRows == null) {
+            trackRows = load(tracks, dto -> located(dto.getId(), new MasterName(dto.getName(), null), dto.getExecutionPackageId()));
+        }
+        return trackRows;
+    }
+
+    /** La etiqueta lleva el paquete detras: {@code TRACK 1} existe en varios. */
+    private Located located(Long id, MasterName name, Long packageId) {
+        return new Located(new RefItem(id, withPackage(name.name(), packageId)), name, packageId);
     }
 
     private String withPackage(String name, Long packageId) {
@@ -156,15 +167,20 @@ public final class ReferenceCatalog {
         return id == null ? Optional.empty() : items.stream().filter(item -> id.equals(item.id())).findFirst();
     }
 
-    /** El nombre, o el id entre almohadillas si no esta (borrado, o fuera del catalogo cargado). */
-    private static String labelOf(List<RefItem> items, Long id) {
-        if (id == null) {
-            return "";
-        }
-        return find(items, id).map(RefItem::label).orElse("#" + id);
+    private static Optional<Located> rowOf(List<Located> rows, Long id) {
+        return id == null ? Optional.empty() : rows.stream().filter(row -> id.equals(row.item().id())).findFirst();
     }
 
-    private <D extends MasterDto> List<RefItem> load(MasterClient<D> client, Function<D, RefItem> mapper) {
+    private static List<RefItem> itemsIn(List<Located> rows, Long packageId) {
+        return packageId == null ? List.of() : rows.stream().filter(row -> packageId.equals(row.packageId())).map(Located::item).toList();
+    }
+
+    /** Lo que no esta (borrado, o fuera del catalogo cargado) se dice con su id entre almohadillas; sin id, nada. */
+    private static String idOf(Long id) {
+        return id == null ? "" : "#" + id;
+    }
+
+    private <D extends MasterDto, T> List<T> load(MasterClient<D> client, Function<D, T> mapper) {
         try {
             return client.filter(0, ALL, List.of("name,asc"), Map.of()).content().stream().map(mapper).toList();
         } catch (BackofficeApiException failure) {
