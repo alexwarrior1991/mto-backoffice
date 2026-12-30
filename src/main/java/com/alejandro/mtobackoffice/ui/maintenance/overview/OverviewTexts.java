@@ -10,7 +10,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 
-/** Como se nombra y se cuenta lo del panel y el mapa: con el nombre que guarda mantenimiento, o su id si no le ha llegado. */
+/** Como se nombra y se cuenta lo del panel y el mapa: con su nombre ({@link OverviewNames} completa los que falten), o su id si no se sabe. */
 final class OverviewTexts {
 
     private static final String NONE = "—";

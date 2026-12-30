@@ -86,6 +86,17 @@ final class MaintenanceOverviewSamples {
                 List.of(new TrackDefects(3L, "PAQ NORTE", 12L, "VIA 1", 5, 0, 3, 1, 1), new TrackDefects(3L, "PAQ NORTE", null, null, 2, 0, 1, 1, 0)));
     }
 
+    /** El mismo panel sin los nombres de mto-configuration: a mantenimiento no le han llegado todavia. */
+    static DashboardDto dashboardWithoutNames() {
+        DashboardDto known = dashboard();
+        return known.withGroups(withoutNames(known.byPackage()), withoutNames(known.byTrack()),
+                known.openTracks().stream().map(track -> track.named(null, null)).toList());
+    }
+
+    private static List<GroupProgress> withoutNames(List<GroupProgress> groups) {
+        return groups.stream().map(group -> group.named(null, null)).toList();
+    }
+
     // --- El mapa ------------------------------------------------------------------------------------------
 
     private static Pole poleOf(long trackId, int index) {
@@ -127,6 +138,13 @@ final class MaintenanceOverviewSamples {
                 new Track(12L, "VIA 1", 3L, "PAQ NORTE", new Figures(23, 11, 1, 11, 2, 1), new BigDecimal("0.4783"),
                         List.of(new Station(4L, "SNT", "Sants", new BigDecimal("13"), new BigDecimal("17"))), poles, equipment, defects),
                 new Track(14L, "VIA 2", 3L, "PAQ NORTE", new Figures(3, 3, 0, 0, 0, 0), BigDecimal.ONE, List.of(), poles(14, 3), List.of(), List.of())));
+    }
+
+    /** El mismo mapa, como {@link #dashboardWithoutNames()}. */
+    static MaintenanceMapDto mapWithoutNames() {
+        MaintenanceMapDto known = map();
+        return known.withTracks(known.tracks().stream()
+                .map(track -> track.named(null, null, track.stations().stream().map(station -> station.named(null, null)).toList())).toList());
     }
 
     /** El esquema de la VIA 1 en mto-configuration: lo que anade al dibujo son las mensulas, el vano y el tipo de cada cosa. */

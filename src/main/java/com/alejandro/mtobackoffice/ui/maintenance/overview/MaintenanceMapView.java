@@ -62,6 +62,7 @@ public class MaintenanceMapView extends VerticalLayout implements BeforeEnterObs
 
     private final MaintenanceClients clients;
     private final MaintenanceNames names;
+    private final OverviewNames overviewNames;
     private final MapProperties mapProperties;
     private final MapScopeBar scope;
     private final MapFilterBar filters;
@@ -73,6 +74,7 @@ public class MaintenanceMapView extends VerticalLayout implements BeforeEnterObs
     public MaintenanceMapView(MaintenanceClients clients, AuthenticationContext authentication, MapProperties mapProperties) {
         this.clients = clients;
         this.names = MaintenanceNames.of(clients, authentication);
+        this.overviewNames = new OverviewNames(names);
         this.mapProperties = mapProperties;
         this.scope = new MapScopeBar(names, MaintenanceMapView::go);
         this.filters = new MapFilterBar(names, next -> go(selection.looking(next)));
@@ -109,7 +111,7 @@ public class MaintenanceMapView extends VerticalLayout implements BeforeEnterObs
         downloads.removeAll();
         summary.setText("");
         try {
-            MaintenanceMapDto map = clients.overview().map(query);
+            MaintenanceMapDto map = overviewNames.complete(clients.overview().map(query));
             summary.setText(summary(map));
             downloads.offer(format -> clients.overview().mapFile(query, format));
             content.add(drawing(map));
