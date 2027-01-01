@@ -1,9 +1,10 @@
-package com.alejandro.mtobackoffice.ui.maintenance.overview.chart;
+package com.alejandro.mtobackoffice.ui.dashboard.chart;
 
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.ChartLegend.Shape;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.ChartMath.Arc;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.Series.Slice;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.ChartLegend.Shape;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.ChartMath.Arc;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.Series.Slice;
 import com.alejandro.mtobackoffice.ui.support.Brand;
+import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.Svg;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.ListItem;
@@ -13,8 +14,9 @@ import org.springframework.web.util.HtmlUtils;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Function;
 
-/** Un anillo con el total dentro y, al lado, cada parte con su cifra y su porcentaje. */
+/** Un anillo con el total dentro y, al lado, cada parte con su cifra y su porcentaje; su nombre puede ser un enlace a lo suyo. */
 public class DonutChart extends Div {
 
     private static final String RING = "cx=\"60\" cy=\"60\" r=\"46\" fill=\"none\" stroke-width=\"17\"";
@@ -25,6 +27,11 @@ public class DonutChart extends Div {
      * @param caption debajo, lo que es
      */
     public DonutChart(String label, String center, String caption, List<Slice> slices) {
+        this(label, center, caption, slices, slice -> new Span(slice.series().label()));
+    }
+
+    /** @param name como se ensena el nombre de cada parte */
+    public DonutChart(String label, String center, String caption, List<Slice> slices, Function<Slice, Component> name) {
         addClassName("mto-ov-donut");
         long total = ChartMath.total(slices);
         add(new Svg(svg(label, center, caption, slices, total)));
@@ -34,7 +41,7 @@ public class DonutChart extends Div {
         for (Slice slice : slices) {
             Span value = new Span(String.valueOf(slice.value()));
             value.addClassName("mto-ov-strong");
-            list.add(new ListItem(ChartLegend.swatch(slice.series().color(), Shape.SQUARE), new Span(slice.series().label()), value,
+            list.add(new ListItem(ChartLegend.swatch(slice.series().color(), Shape.SQUARE), name.apply(slice), value,
                     new Span(ChartMath.share(slice.value(), total))));
         }
         add(list);

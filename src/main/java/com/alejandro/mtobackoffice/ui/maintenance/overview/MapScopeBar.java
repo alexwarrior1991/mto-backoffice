@@ -1,5 +1,8 @@
 package com.alejandro.mtobackoffice.ui.maintenance.overview;
 
+import com.alejandro.mtobackoffice.ui.dashboard.PeriodPicker;
+import com.alejandro.mtobackoffice.ui.dashboard.RefItems;
+import com.alejandro.mtobackoffice.ui.dashboard.ToggleGroup;
 import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceNames;
 import com.alejandro.mtobackoffice.ui.maintenance.overview.MapSelection.PackageChoice;
 import com.alejandro.mtobackoffice.ui.maintenance.overview.MapSelection.View;
@@ -44,7 +47,7 @@ class MapScopeBar extends Div {
         tracks.setPlaceholder("Todas");
         tracks.setWidth("18em");
         tracks.addValueChangeListener(change -> tell(selection.onTracks(ordered(change.getValue()))));
-        period = new PeriodPicker("map", next -> tell(selection.in(next)));
+        period = new PeriodPicker("map", MapSelection.PERIODS, next -> tell(selection.in(next)));
         add(views, executionPackage, tracks, period);
     }
 

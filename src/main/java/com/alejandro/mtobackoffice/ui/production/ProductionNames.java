@@ -11,6 +11,7 @@ import com.vaadin.flow.spring.security.AuthenticationContext;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -35,6 +36,11 @@ public final class ProductionNames {
         return new ProductionNames(authentication.hasRole(SecurityRoles.CONFIG_READ)
                 ? new ReferenceCatalog(clients.packages(), clients.stations(), clients.tracks(), clients.companies())
                 : null, authentication.hasRole(StockRoles.STOCK_READ) ? clients.warehouses() : null);
+    }
+
+    /** Los maestros de mto-configuration, para quien los nombra a su manera (el panel); vacio sin {@code config-read}. */
+    public Optional<ReferenceCatalog> configuration() {
+        return Optional.ofNullable(configuration);
     }
 
     public String packageName(Long id) {

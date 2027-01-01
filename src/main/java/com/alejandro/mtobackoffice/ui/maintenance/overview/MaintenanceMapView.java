@@ -10,6 +10,8 @@ import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.configuration.security.MaintenanceRoles;
 import com.alejandro.mtobackoffice.configuration.vaadin.MapProperties;
 import com.alejandro.mtobackoffice.ui.MainLayout;
+import com.alejandro.mtobackoffice.ui.dashboard.DashboardTexts;
+import com.alejandro.mtobackoffice.ui.dashboard.ReportDownloads;
 import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceClients;
 import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceNames;
 import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceRoutes;
@@ -54,6 +56,8 @@ import java.util.Optional;
 @PageTitle("Mapa de mantenimiento")
 @Menu(title = "Mapa", order = 60.2, icon = "vaadin:map-marker")
 @RolesAllowed(MaintenanceRoles.MAINTENANCE_READ)
+@CssImport("./dashboard/dashboard.css")
+@CssImport("./dashboard/controls.css")
 @CssImport("./overview/overview.css")
 @CssImport("./overview/controls.css")
 public class MaintenanceMapView extends VerticalLayout implements BeforeEnterObserver {
@@ -66,7 +70,7 @@ public class MaintenanceMapView extends VerticalLayout implements BeforeEnterObs
     private final MapProperties mapProperties;
     private final MapScopeBar scope;
     private final MapFilterBar filters;
-    private final OverviewDownloads downloads = new OverviewDownloads("map", "mapa-mantenimiento");
+    private final ReportDownloads downloads = new ReportDownloads("map", "mapa-mantenimiento");
     private final Span summary = new Span();
     private final Div content = new Div();
     private MapSelection selection;
@@ -177,10 +181,10 @@ public class MaintenanceMapView extends VerticalLayout implements BeforeEnterObs
     /** «120 de 480 activos · 12 revisados · 3 defectos abiertos · 1 resuelto · del 01/01/2026 al 29/12/2026». */
     private String summary(MaintenanceMapDto map) {
         Figures matching = map.matching();
-        String assets = OverviewTexts.count(map.total().assets(), "activo", "activos");
+        String assets = DashboardTexts.count(map.total().assets(), "activo", "activos");
         return String.join(" · ", selection.filters().any() ? matching.assets() + " de " + assets : assets,
-                OverviewTexts.count(matching.checked(), "revisado", "revisados"),
-                OverviewTexts.count(matching.openDefects(), "defecto abierto", "defectos abiertos"),
-                OverviewTexts.count(matching.resolvedDefects(), "resuelto", "resueltos"), OverviewTexts.period(map.from(), map.to()));
+                DashboardTexts.count(matching.checked(), "revisado", "revisados"),
+                DashboardTexts.count(matching.openDefects(), "defecto abierto", "defectos abiertos"),
+                DashboardTexts.count(matching.resolvedDefects(), "resuelto", "resueltos"), DashboardTexts.period(map.from(), map.to()));
     }
 }

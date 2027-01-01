@@ -1,10 +1,13 @@
 package com.alejandro.mtobackoffice.client;
 
 import com.alejandro.mtobackoffice.client.dto.maintenance.TeamVehicleRefDto;
+import com.alejandro.mtobackoffice.client.dto.production.ActivitySituation;
+import com.alejandro.mtobackoffice.client.dto.production.ProductionDashboardDto;
 import com.alejandro.mtobackoffice.client.dto.production.ProductionTeamDto;
 import com.alejandro.mtobackoffice.client.dto.production.DailyReportDto;
 import com.alejandro.mtobackoffice.client.dto.production.FleetVehicleDto;
 import com.alejandro.mtobackoffice.client.dto.production.ReportVehicleDto;
+import com.alejandro.mtobackoffice.client.dto.production.WorkStage;
 import com.alejandro.mtobackoffice.client.dto.resources.UserDiscrepancyDto;
 import com.alejandro.mtobackoffice.client.dto.resources.TeamVehicleDto;
 import com.alejandro.mtobackoffice.client.dto.notification.AdminNotificationDto;
@@ -54,7 +57,7 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.ShiftVehicleDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.VehicleParkingRequest;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.CheckState;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardDto;
-import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardQuery;
+import com.alejandro.mtobackoffice.client.dto.DashboardQuery;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DefectAge;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DefectSituation;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto;
@@ -355,7 +358,7 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.TeamDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TrackKind;
 import com.alejandro.mtobackoffice.client.dto.maintenance.MonthlyReportDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ProgressReportDto;
-import com.alejandro.mtobackoffice.client.dto.maintenance.ReportFormat;
+import com.alejandro.mtobackoffice.client.dto.ReportFormat;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ShiftReportDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskEquipment;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeUpdateRequest;
@@ -3710,6 +3713,50 @@ class ClientLayerTest {
         assertFalse(rejected.getProblem().hasFieldErrors());
         assertEquals(reason, rejected.getProblem().detail());
         assertEquals("STK-001", noStock.getProblem().code());
+        server.verify();
+    }
+
+    /**
+     * El panel de la obra: su ambito y sus dias viajan en ISO y, sin decirlos, nada; en JSON o como fichero. Lo que el servicio no
+     * sabe llega nulo, y una situacion, una fase o un estado nuevos se leen como desconocidos.
+     */
+    @Test
+    void theProductionDashboardIsAskedWithItsScopeAndReadsWhatTheServiceMayAdd() {
+        String progress = "{\"ratio\":0.3913,\"plannedRatio\":0.4726,\"gap\":-0.0813,\"status\":\"BEHIND\"}";
+        String nothing = "{\"ratio\":null,\"plannedRatio\":null,\"gap\":null,\"status\":null}";
+        server.expect(requestTo(PRODUCTION + "/progress/dashboard?executionPackageId=8&trackId=9&from=2026-10-01&to=2026-12-31")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"generatedAt\":\"2026-12-30T10:15:00Z\",\"from\":\"2026-10-01\",\"to\":\"2026-12-31\",\"asOf\":\"2026-12-30\","
+                        + "\"executionPackageId\":8,\"executionPackageName\":\"EP6\",\"trackId\":9,\"trackName\":null,\"progress\":" + progress
+                        + ",\"pace\":{\"ratioPerMonth\":0.0622,\"days\":90,\"expectedEnd\":null},\"plannedEnd\":\"2027-07-15\",\"curve\":[{\"date\":\"2026-12-31\","
+                        + "\"ratio\":null,\"plannedRatio\":0.48}],\"byStage\":[{\"stage\":\"COMMISSIONING\",\"progress\":" + nothing + "}],\"byPackage\":[],"
+                        + "\"byTrack\":[{\"executionPackageId\":8,\"executionPackageName\":\"EP6\",\"trackId\":9,\"trackName\":null,\"progress\":" + progress
+                        + "}],\"activities\":[{\"code\":\"POLE_ERECTION\",\"name\":\"Izado de poste\",\"stage\":\"POLE\",\"unit\":\"UNIT\",\"total\":690,\"done\":386,"
+                        + "\"undated\":42,\"progress\":" + progress + ",\"situation\":\"PAUSED\",\"plannedStart\":\"2026-06-01\",\"plannedEnd\":\"2027-02-28\","
+                        + "\"months\":[{\"month\":\"2026-12\",\"done\":35.5,\"planned\":null}]}],\"situations\":[{\"situation\":\"PAUSED\",\"activities\":1}],"
+                        + "\"reports\":{\"total\":3,\"draft\":1,\"submitted\":1,\"approved\":1,\"personHours\":48.50},\"teams\":[{\"teamId\":\"" + TASK_ID
+                        + "\",\"code\":\"EC-01\",\"name\":null,\"reports\":2,\"personHours\":48.50}]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/progress/dashboard")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"progress\":" + nothing + "}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(PRODUCTION + "/progress/dashboard?executionPackageId=8&format=xlsx")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("PK", MediaType.APPLICATION_OCTET_STREAM));
+
+        ProductionDashboardDto track = asUser(() -> progressClient.dashboard(new DashboardQuery(8L, 9L, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 12, 31))));
+        ProductionDashboardDto older = asUser(() -> progressClient.dashboard(new DashboardQuery(null, null, null, null)));
+        ResponseEntity<byte[]> xlsx = asUser(() -> progressClient.dashboardFile(new DashboardQuery(8L, null, null, null), ReportFormat.XLSX));
+
+        assertEquals(new BigDecimal("-0.0813"), track.progress().gap());
+        assertNull(track.pace().expectedEnd());
+        assertNull(track.curve().getFirst().ratio());
+        assertEquals(WorkStage.UNKNOWN, track.byStage().getFirst().stage());
+        assertFalse(track.byStage().getFirst().progress().isPlanned());
+        assertEquals(ActivitySituation.UNKNOWN, track.activities().getFirst().situation());
+        assertEquals(ActivitySituation.UNKNOWN, track.situations().getFirst().situation());
+        assertEquals(YearMonth.of(2026, 12), track.activities().getFirst().months().getFirst().month());
+        assertTrue(track.activities().getFirst().isDated());
+        assertEquals("EC-01", track.teams().getFirst().label());
+        assertEquals("TRACK 9", track.named("EP6", "TRACK 9", place -> place.named("EP6", "TRACK 9")).byTrack().getFirst().trackName());
+        assertEquals(List.of(), older.curve());
+        assertEquals("PK", new String(xlsx.getBody(), StandardCharsets.UTF_8));
         server.verify();
     }
 

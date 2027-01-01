@@ -1,18 +1,20 @@
-package com.alejandro.mtobackoffice.ui.maintenance.overview.chart;
+package com.alejandro.mtobackoffice.ui.dashboard.chart;
 
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.ChartMath.Axis;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.Series.Slice;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.ChartMath.Axis;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.Series.Slice;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.Span;
 
 import java.util.List;
 import java.util.stream.Collectors;
 
-/** Columnas agrupadas, un grupo por mes, con su eje; en una pantalla estrecha se desplazan. */
+/** Columnas agrupadas, una por parte y mes, con su eje; en una pantalla estrecha se desplazan. */
 public class ColumnChart extends Div {
 
-    /** Lo menos que ocupa un grupo, en rem. */
-    private static final double GROUP_WIDTH = 2.6;
+    /** Lo que mide de ancho una columna, en px, y lo que ocupa cada cifra escrita encima: unos metros tienen cinco. */
+    private static final int COLUMN_WIDTH = 18;
+    private static final int DIGIT_WIDTH = 7;
+    private static final double PIXELS_PER_REM = 16;
 
     public record Group(String label, List<Slice> slices) {
     }
@@ -22,10 +24,18 @@ public class ColumnChart extends Div {
         Axis axis = ChartMath.axis(groups.stream().flatMap(group -> group.slices().stream()).mapToLong(Slice::value));
         Div chart = new Div(axis(axis), plot(axis, groups), names(groups));
         chart.addClassName("mto-ov-columns");
-        chart.getStyle().set("--mto-ov-min", groups.size() * GROUP_WIDTH + "rem");
+        size(chart, axis, groups);
         chart.getElement().setAttribute("role", "img");
         chart.getElement().setAttribute("aria-label", label + ". " + groups.stream().map(ColumnChart::describe).collect(Collectors.joining("; ")));
         add(chart);
+    }
+
+    private static void size(Div chart, Axis axis, List<Group> groups) {
+        int digits = String.valueOf(axis.top()).length();
+        int columnWidth = Math.max(COLUMN_WIDTH, digits * DIGIT_WIDTH);
+        int groupWidth = groups.isEmpty() ? 0 : groups.getFirst().slices().size() * (columnWidth + 2) + 2;
+        chart.getStyle().set("--mto-ov-min", groups.size() * groupWidth / PIXELS_PER_REM + "rem").set("--mto-ov-axis", digits + "ch")
+                .set("--mto-ov-column", columnWidth + "px");
     }
 
     private static Div axis(Axis axis) {

@@ -1,6 +1,7 @@
-package com.alejandro.mtobackoffice.ui.maintenance.overview.chart;
+package com.alejandro.mtobackoffice.ui.dashboard.chart;
 
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.Series.Slice;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.Series.Share;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.Series.Slice;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,8 +9,8 @@ import java.util.Locale;
 import java.util.stream.LongStream;
 
 /**
- * Las cuentas de las graficas: ninguna suma lo que ya suma el servicio, solo la pasan a tamanos. Las mismas de
- * {@code overviewCharts.js} de mto-frontend.
+ * Las cuentas de las graficas: ninguna suma lo que ya suma el servicio, solo lo pasan a tamanos. Las mismas de
+ * {@code ui/dashboard/chartMath.js} de mto-frontend.
  */
 public final class ChartMath {
 
@@ -27,6 +28,10 @@ public final class ChartMath {
 
     /** El tope de un eje de recuentos y sus lineas, de cero a el. */
     public record Axis(long top, List<Long> ticks) {
+    }
+
+    /** Un trozo de una barra de 0 a 100 %: donde empieza y cuanto ocupa, de 0 a 1. */
+    record Piece(Series series, double start, double length) {
     }
 
     static long total(List<Slice> slices) {
@@ -49,6 +54,25 @@ public final class ChartMath {
             start += sweep;
         }
         return List.copyOf(arcs);
+    }
+
+    /** Los trozos de una barra de 0 a 100 %, uno detras de otro: los vacios no se pintan y nada se sale. */
+    static List<Piece> pieces(List<Share> shares) {
+        List<Piece> pieces = new ArrayList<>();
+        double start = 0;
+        for (Share share : shares) {
+            double length = Math.min(1 - start, Math.max(0, share.ratio().doubleValue()));
+            if (length > 0) {
+                pieces.add(new Piece(share.series(), start, length));
+                start += length;
+            }
+        }
+        return List.copyOf(pieces);
+    }
+
+    /** Una fraccion, sin salirse de 0 a 1. */
+    static double within(double ratio) {
+        return Math.min(1, Math.max(0, ratio));
     }
 
     /** Un eje que llega al primer numero redondo donde cabe todo. */

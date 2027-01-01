@@ -1,6 +1,9 @@
 package com.alejandro.mtobackoffice.ui.maintenance.overview;
 
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MapQuery;
+import com.alejandro.mtobackoffice.ui.dashboard.DashboardPeriod;
+import com.alejandro.mtobackoffice.ui.dashboard.PeriodOptions;
+import com.alejandro.mtobackoffice.ui.support.QueryValues;
 import com.vaadin.flow.router.QueryParameters;
 
 import java.time.LocalDate;
@@ -14,7 +17,7 @@ import java.util.Map;
  *
  * @param packages de que paquete; sin decirlo en la URL, el mapa se abre por el primero
  */
-public record MapSelection(PackageChoice packages, List<Long> trackIds, View view, OverviewPeriod period, MapFilters filters) {
+public record MapSelection(PackageChoice packages, List<Long> trackIds, View view, DashboardPeriod period, MapFilters filters) {
 
     static final String PACKAGE_PARAMETER = "executionPackageId";
     static final String TRACK_PARAMETER = "trackId";
@@ -22,6 +25,8 @@ public record MapSelection(PackageChoice packages, List<Long> trackIds, View vie
     /** «Todos los paquetes» en la URL. */
     static final String ALL_PACKAGES = "all";
     static final String GEO_VIEW = "geo";
+    /** Los del panel de mantenimiento: el enlace de uno a otro lleva el mismo. */
+    static final PeriodOptions PERIODS = PeriodOptions.YEARLY;
 
     public enum View {
         TRACKS("Vias"), GEO("Cartografico");
@@ -69,11 +74,11 @@ public record MapSelection(PackageChoice packages, List<Long> trackIds, View vie
         PackageChoice packages = query.text(PACKAGE_PARAMETER).filter(ALL_PACKAGES::equals).<PackageChoice>map(all -> new PackageChoice.All())
                 .or(() -> query.id(PACKAGE_PARAMETER).map(PackageChoice.One::new)).orElseGet(PackageChoice.Unsaid::new);
         View view = query.text(VIEW_PARAMETER).filter(GEO_VIEW::equals).map(geo -> View.GEO).orElse(View.TRACKS);
-        return new MapSelection(packages, query.ids(TRACK_PARAMETER), view, OverviewPeriod.read(query), MapFilters.read(query));
+        return new MapSelection(packages, query.ids(TRACK_PARAMETER), view, DashboardPeriod.read(query, PERIODS), MapFilters.read(query));
     }
 
     /** El mapa de un paquete, o de una via, sin buscar nada: para enlazarlo desde el panel con su mismo periodo. */
-    static MapSelection of(Long packageId, Long trackId, OverviewPeriod period) {
+    static MapSelection of(Long packageId, Long trackId, DashboardPeriod period) {
         return new MapSelection(packageId == null ? new PackageChoice.Unsaid() : new PackageChoice.One(packageId),
                 trackId == null ? List.of() : List.of(trackId), View.TRACKS, period, MapFilters.NONE);
     }
@@ -88,7 +93,7 @@ public record MapSelection(PackageChoice packages, List<Long> trackIds, View vie
         values.put(TRACK_PARAMETER, trackIds);
         values.put(VIEW_PARAMETER, view == View.GEO ? GEO_VIEW : null);
         values.putAll(filters.parameters());
-        values.putAll(period.parameters());
+        values.putAll(period.parameters(PERIODS));
         return QueryValues.of(values);
     }
 
@@ -113,7 +118,7 @@ public record MapSelection(PackageChoice packages, List<Long> trackIds, View vie
         return new MapSelection(packages, trackIds, next, period, filters);
     }
 
-    MapSelection in(OverviewPeriod next) {
+    MapSelection in(DashboardPeriod next) {
         return new MapSelection(packages, trackIds, view, next, filters);
     }
 
@@ -123,7 +128,7 @@ public record MapSelection(PackageChoice packages, List<Long> trackIds, View vie
 
     /** Lo que se pide al servicio, siendo hoy ese dia. */
     MapQuery query(LocalDate today) {
-        OverviewPeriod days = period.on(today);
+        DashboardPeriod days = period.on(today);
         return new MapQuery(packages.id(), trackIds, days.from(), days.to(), filters.stationId(), filters.types(), filters.states(),
                 filters.severities(), filters.defects(), filters.fromKp(), filters.toKp());
     }

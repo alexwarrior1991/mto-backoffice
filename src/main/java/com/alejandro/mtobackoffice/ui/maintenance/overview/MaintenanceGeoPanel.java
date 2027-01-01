@@ -6,6 +6,8 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMa
 import com.alejandro.mtobackoffice.client.dto.master.KpFormat;
 import com.alejandro.mtobackoffice.client.dto.master.TracksMapDto;
 import com.alejandro.mtobackoffice.configuration.vaadin.MapProperties;
+import com.alejandro.mtobackoffice.ui.dashboard.DashboardTexts;
+import com.alejandro.mtobackoffice.ui.dashboard.PlaceNames;
 import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceRoutes;
 import com.alejandro.mtobackoffice.ui.master.GeoMap;
 import com.alejandro.mtobackoffice.ui.master.GeoMapMaintenance;
@@ -125,7 +127,7 @@ class MaintenanceGeoPanel extends Div {
         search.setItemLabelGenerator(PoleItem::label);
         search.setItems(coordinates.tracks().stream().flatMap(track -> track.poles().stream().filter(TracksMapDto.Pole::hasCoordinates)
                 .map(pole -> new PoleItem(pole.id(), String.join(" · ", pole.code() == null ? "#" + pole.id() : pole.code(), KpFormat.format(pole.kp()),
-                        OverviewTexts.trackName(track.id(), track.name()))))).toList());
+                        PlaceNames.trackText(track.id(), track.name()))))).toList());
         search.addValueChangeListener(change -> {
             if (change.getValue() != null) {
                 map.openPole(change.getValue().id());
@@ -154,13 +156,13 @@ class MaintenanceGeoPanel extends Div {
     /** Una via: cuanto lleva revisado y sus defectos abiertos. Sin postes situados, atenuada y sin hacer nada. */
     private ListItem row(TracksMapDto.Track track, MaintenanceMapDto.Track checked) {
         boolean located = isLocated(track);
-        Span text = new Span(styled(OverviewTexts.trackName(track.id(), track.name()), "mto-geomap-track-name"));
+        Span text = new Span(styled(PlaceNames.trackText(track.id(), track.name()), "mto-geomap-track-name"));
         text.addClassName("mto-geomap-track-text");
         if (track.executionPackageName() != null) {
             text.add(styled(track.executionPackageName(), "mto-geomap-track-package"));
         }
         long open = checked == null ? 0 : checked.figures().openDefects();
-        text.add(styled(located ? OverviewTexts.count(open, "defecto abierto", "defectos abiertos") : GeoMapView.NO_COORDINATES, "mto-geomap-track-count"));
+        text.add(styled(located ? DashboardTexts.count(open, "defecto abierto", "defectos abiertos") : GeoMapView.NO_COORDINATES, "mto-geomap-track-count"));
         ListItem item = new ListItem();
         item.addClassName("mto-geomap-track");
         item.getElement().setAttribute("data-located", String.valueOf(located));
@@ -174,7 +176,7 @@ class MaintenanceGeoPanel extends Div {
         fit.getElement().setAttribute("type", "button");
         fit.getElement().setAttribute("title", "Encuadrar esta via en el mapa");
         fit.getElement().setAttribute("data-geomap-track", String.valueOf(track.id()));
-        fit.add(text, styled(OverviewTexts.percent(checked == null ? null : checked.ratio()), "mto-geomap-track-progress"));
+        fit.add(text, styled(DashboardTexts.percent(checked == null ? null : checked.ratio()), "mto-geomap-track-progress"));
         fit.addClickListener(click -> map.fitTrack(track.id()));
         item.add(fit);
         return item;

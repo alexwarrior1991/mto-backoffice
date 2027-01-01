@@ -1,0 +1,52 @@
+/*
+ * Los controles de los paneles y del mapa de mantenimiento que Vaadin no trae: los botones que se quedan pulsados y las descargas.
+ * Solo de esta aplicacion: en mto-frontend son de Mantine. Las graficas van en dashboard.css, que si es la misma en las dos.
+ */
+
+.mto-ov-page { display: flex; flex-direction: column; gap: 1rem; }
+
+.mto-ov-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.75rem 1rem; }
+
+.mto-ov-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; width: 100%; }
+
+.mto-ov-toolbar h2 { margin: 0; }
+
+.mto-ov-summary { color: #5f6f67; font-size: var(--lumo-font-size-s); }
+
+.mto-ov-toggles { display: grid; gap: 0.25rem; }
+
+.mto-ov-toggles-label { color: var(--lumo-secondary-text-color); font-size: var(--lumo-font-size-s); font-weight: 500; }
+
+.mto-ov-toggles-options { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; min-height: var(--lumo-size-m); }
+
+.mto-ov-toggle {
+    padding: 0.3rem 0.8rem;
+    border: 1px solid #cfdcd4;
+    border-radius: 999px;
+    background: #fff;
+    color: #263238;
+    font: inherit;
+    font-size: var(--lumo-font-size-s);
+    cursor: pointer;
+}
+
+.mto-ov-toggle:hover { background: #eef7f1; }
+
+.mto-ov-toggle:focus-visible { outline: 2px solid #17804a; outline-offset: 1px; }
+
+.mto-ov-toggle[aria-pressed='true'] { border-color: #17804a; background: #d6eedf; color: #0a5531; font-weight: 700; }
+
+.mto-ov-download {
+    padding: 0.4rem 0.9rem;
+    border: 1px solid #cfdcd4;
+    border-radius: var(--lumo-border-radius-m);
+    background: #fff;
+    color: #0a5531;
+    font-size: var(--lumo-font-size-s);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.mto-ov-download:hover { background: #eef7f1; }
+
+.mto-ov-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }

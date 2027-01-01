@@ -1,6 +1,6 @@
 package com.alejandro.mtobackoffice.ui.maintenance;
 
-import com.alejandro.mtobackoffice.client.dto.maintenance.ReportFormat;
+import com.alejandro.mtobackoffice.client.dto.ReportFormat;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ShiftReportDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ShiftReportInspectionDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ShiftReportRowDto;

@@ -3,6 +3,7 @@ package com.alejandro.mtobackoffice.ui.maintenance.overview;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.CheckState;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto.Pole;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto.Track;
+import com.alejandro.mtobackoffice.ui.dashboard.DashboardTexts;
 import com.vaadin.flow.component.Svg;
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.NativeButton;
@@ -70,7 +71,7 @@ class TrackRibbon extends Div {
         bar.addClassName("mto-ov-ribbon-bar");
         bar.getElement().addEventListener("click", click -> onPick.pick(track, (double) poleAt(click.getEventData().path(CLICKED_AT).asDouble(0))))
                 .addEventData(CLICKED_AT);
-        Span note = new Span(OverviewTexts.percent(track.ratio()) + " · " + OverviewTexts.count(track.figures().openDefects(), "abierto", "abiertos"));
+        Span note = new Span(DashboardTexts.percent(track.ratio()) + " · " + DashboardTexts.count(track.figures().openDefects(), "abierto", "abiertos"));
         note.addClassName("mto-ov-ribbon-note");
         add(title, bar, note);
         showWindow(null);
@@ -92,8 +93,8 @@ class TrackRibbon extends Div {
     }
 
     private String svg(Stretch stretch) {
-        StringBuilder svg = new StringBuilder("<svg role=\"img\" aria-label=\"").append(esc(name + ": " + OverviewTexts.percent(track.ratio()) + " revisado, "
-                + OverviewTexts.count(track.figures().openDefects(), "defecto abierto", "defectos abiertos"))).append("\">");
+        StringBuilder svg = new StringBuilder("<svg role=\"img\" aria-label=\"").append(esc(name + ": " + DashboardTexts.percent(track.ratio()) + " revisado, "
+                + DashboardTexts.count(track.figures().openDefects(), "defecto abierto", "defectos abiertos"))).append("\">");
         for (Run run : Run.of(track.poles())) {
             svg.append("<rect data-run=\"").append(run.state().name()).append('"').append(span(run.from(), run.count())).append(" y=\"").append(BAR_TOP)
                     .append("\" height=\"").append(BAR_HEIGHT).append("\" fill=\"").append(OverviewColors.of(run.state())).append('"')

@@ -1,4 +1,4 @@
-package com.alejandro.mtobackoffice.ui.maintenance.overview.chart;
+package com.alejandro.mtobackoffice.ui.dashboard.chart;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.html.Div;
@@ -11,7 +11,7 @@ public class ChartCard extends Section {
 
     /** Lo que ocupa una tarjeta en la rejilla de doce columnas; en una pantalla estrecha, todas. */
     public enum Width {
-        WIDE("mto-ov-wide"), NARROW("mto-ov-narrow"), THIRD("mto-ov-third"), FULL(null);
+        WIDE("mto-ov-wide"), NARROW("mto-ov-narrow"), HALF("mto-ov-half"), THIRD("mto-ov-third"), FULL(null);
 
         private final String className;
 
@@ -41,6 +41,14 @@ public class ChartCard extends Section {
     public final void setHint(String text) {
         hint.setText(text == null ? "" : text);
         hint.setVisible(text != null);
+    }
+
+    /** Lo que la explica, si es mas que un texto: con un enlace. */
+    public ChartCard withHint(Component... content) {
+        hint.removeAll();
+        hint.add(content);
+        hint.setVisible(true);
+        return this;
     }
 
     /** Lo que se puede hacer con ella, a la derecha de su titulo. */

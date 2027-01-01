@@ -5,7 +5,7 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.MonthlyMaterialLineDto
 import com.alejandro.mtobackoffice.client.dto.maintenance.MonthlyReportDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ProgressReportDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.ProgressRowDto;
-import com.alejandro.mtobackoffice.client.dto.maintenance.ReportFormat;
+import com.alejandro.mtobackoffice.client.dto.ReportFormat;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.configuration.security.MaintenanceRoles;
 import com.alejandro.mtobackoffice.ui.MainLayout;

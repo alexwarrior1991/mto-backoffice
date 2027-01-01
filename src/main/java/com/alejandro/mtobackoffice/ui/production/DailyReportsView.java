@@ -12,6 +12,7 @@ import com.alejandro.mtobackoffice.ui.MainLayout;
 import com.alejandro.mtobackoffice.ui.master.Pickers;
 import com.alejandro.mtobackoffice.ui.master.RefItem;
 import com.alejandro.mtobackoffice.ui.support.LazyPages;
+import com.alejandro.mtobackoffice.ui.support.QueryValues;
 import com.alejandro.mtobackoffice.ui.support.RowActions;
 import com.vaadin.flow.component.HasValue;
 import com.vaadin.flow.component.UI;
@@ -32,27 +33,41 @@ import com.vaadin.flow.component.textfield.TextField;
 import com.vaadin.flow.data.provider.QuerySortOrder;
 import com.vaadin.flow.data.renderer.ComponentRenderer;
 import com.vaadin.flow.data.value.ValueChangeMode;
+import com.vaadin.flow.router.BeforeEnterEvent;
+import com.vaadin.flow.router.BeforeEnterObserver;
 import com.vaadin.flow.router.Menu;
 import com.vaadin.flow.router.PageTitle;
+import com.vaadin.flow.router.QueryParameters;
 import com.vaadin.flow.router.Route;
 import com.vaadin.flow.spring.security.AuthenticationContext;
 import jakarta.annotation.security.RolesAllowed;
 
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
  * Los partes diarios de mto-production, paginados, filtrados y ordenados en el servidor como en
  * mto-frontend, el mas reciente primero. Una fila se abre con doble clic o con su boton. «Nuevo parte» pide
  * {@code production-write}; que el equipo sea de quien escribe lo dice el servicio (403 {@code SCP-403}).
+ *
+ * <p>El panel enlaza aqui con los filtros en la URL ({@link #query}), que se aplican al entrar: lo que no se conoce se ignora, y
+ * lo que no viene se queda vacio, aunque la pantalla ya estuviera abierta con otros.</p>
  */
 @Route(value = ProductionRoutes.REPORTS, layout = MainLayout.class)
 @PageTitle("Partes diarios")
 @Menu(title = "Partes diarios", order = 79.1, icon = "vaadin:clipboard-text")
 @RolesAllowed(ProductionRoles.PRODUCTION_READ)
-public class DailyReportsView extends VerticalLayout {
+public class DailyReportsView extends VerticalLayout implements BeforeEnterObserver {
 
     static final int PAGE_SIZE = 20;
+
+    private static final String PACKAGE_PARAMETER = "executionPackageId";
+    private static final String STATUS_PARAMETER = "status";
+    private static final String FROM_PARAMETER = "from";
+    private static final String TO_PARAMETER = "to";
 
     private final ProductionClients clients;
     private final ProductionNames names;
@@ -120,6 +135,28 @@ public class DailyReportsView extends VerticalLayout {
         toolbar.expand(count);
         add(new H2("Partes diarios"), filters, toolbar, buildGrid());
         expand(grid);
+    }
+
+    /** La query con la que esta lista se abre ya filtrada. */
+    public static QueryParameters query(Long packageId, ReportStatus status, LocalDate from, LocalDate to) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put(PACKAGE_PARAMETER, packageId);
+        values.put(STATUS_PARAMETER, status);
+        values.put(FROM_PARAMETER, from);
+        values.put(TO_PARAMETER, to);
+        return QueryValues.of(values);
+    }
+
+    @Override
+    public void beforeEnter(BeforeEnterEvent event) {
+        QueryValues query = new QueryValues(event.getLocation().getQueryParameters());
+        search.clear();
+        team.clear();
+        shift.clear();
+        executionPackage.setValue(names.packageRef(query.id(PACKAGE_PARAMETER).orElse(null)));
+        status.setValue(query.values(STATUS_PARAMETER, ReportStatus.selectable()).stream().findFirst().orElse(null));
+        from.setValue(query.date(FROM_PARAMETER).orElse(null));
+        to.setValue(query.date(TO_PARAMETER).orElse(null));
     }
 
     private List<ProductionTeamDto> teams() {

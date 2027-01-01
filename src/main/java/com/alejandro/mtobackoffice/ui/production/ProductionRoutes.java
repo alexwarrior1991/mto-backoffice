@@ -3,11 +3,13 @@ package com.alejandro.mtobackoffice.ui.production;
 /**
  * Las rutas del modulo de produccion (el avance de la obra y los partes diarios de mto-production), las
  * mismas que en mto-frontend: mto-notification enlaza a ellas en sus avisos. La ruta que es el propio
- * prefijo ({@code produccion}, el panel de avance) es el nodo del grupo en el menu.
+ * prefijo ({@code produccion}, el avance) es el nodo del grupo en el menu.
  */
 public final class ProductionRoutes {
 
     public static final String PREFIX = "produccion";
+    /** El panel de la obra; el paquete, la via y el periodo viajan en la query. */
+    public static final String DASHBOARD = PREFIX + "/panel";
     /** El mapa de produccion; el paquete y la via viajan en la query, como en mto-frontend. */
     public static final String MAP = PREFIX + "/mapa";
     public static final String PACKAGE_PARAMETER = "executionPackageId";

@@ -1,11 +1,15 @@
 package com.alejandro.mtobackoffice.client.production;
 
+import com.alejandro.mtobackoffice.client.dto.DashboardQuery;
+import com.alejandro.mtobackoffice.client.dto.ReportFormat;
+import com.alejandro.mtobackoffice.client.dto.production.ProductionDashboardDto;
 import com.alejandro.mtobackoffice.client.dto.production.ProgressSummaryDto;
 import com.alejandro.mtobackoffice.client.dto.production.TeamPerformanceDto;
 import com.alejandro.mtobackoffice.client.dto.production.TrackMapDto;
 import com.alejandro.mtobackoffice.client.dto.production.TrackProgressDto;
 import com.alejandro.mtobackoffice.client.dto.production.TrackProgressSummaryDto;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.service.annotation.GetExchange;
@@ -20,6 +24,29 @@ import java.util.List;
  */
 @HttpExchange("/api/production")
 public interface ProgressClient {
+
+    default ProductionDashboardDto dashboard(DashboardQuery query) {
+        return dashboard(query.executionPackageId(), query.trackId(), query.from(), query.to());
+    }
+
+    default ResponseEntity<byte[]> dashboardFile(DashboardQuery query, ReportFormat format) {
+        return dashboardFile(query.executionPackageId(), query.trackId(), query.from(), query.to(), format.parameter());
+    }
+
+    /** El panel de la obra; sin dias, la obra entera. */
+    @GetExchange("/progress/dashboard")
+    ProductionDashboardDto dashboard(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId,
+                                     @RequestParam(value = "trackId", required = false) Long trackId,
+                                     @RequestParam(value = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                     @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to);
+
+    /** El mismo panel como fichero, en ingles y con sus graficas. */
+    @GetExchange("/progress/dashboard")
+    ResponseEntity<byte[]> dashboardFile(@RequestParam(value = "executionPackageId", required = false) Long executionPackageId,
+                                         @RequestParam(value = "trackId", required = false) Long trackId,
+                                         @RequestParam(value = "from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                         @RequestParam(value = "to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                                         @RequestParam("format") String format);
 
     /** El resumen por actividad; sin paquete, toda la obra. */
     @GetExchange("/progress")

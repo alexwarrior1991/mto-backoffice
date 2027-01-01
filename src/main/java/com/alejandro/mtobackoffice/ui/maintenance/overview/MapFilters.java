@@ -4,6 +4,7 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.CatenaryAssetType;
 import com.alejandro.mtobackoffice.client.dto.maintenance.DefectSeverity;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.CheckState;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DefectSituation;
+import com.alejandro.mtobackoffice.ui.support.QueryValues;
 
 import java.math.BigDecimal;
 import java.util.Arrays;

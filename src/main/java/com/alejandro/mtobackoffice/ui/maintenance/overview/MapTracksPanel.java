@@ -5,8 +5,8 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMa
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto.Pole;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto.Track;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.ChartCard;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.ChartCard.Width;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.ChartCard;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.ChartCard.Width;
 import com.vaadin.flow.component.combobox.ComboBox;
 import com.vaadin.flow.component.html.Div;
 

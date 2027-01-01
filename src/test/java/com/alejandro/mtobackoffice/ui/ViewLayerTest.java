@@ -1,6 +1,10 @@
 package com.alejandro.mtobackoffice.ui;
 
 import tools.jackson.databind.node.JsonNodeFactory;
+import com.alejandro.mtobackoffice.client.dto.production.ProductionDashboardDto.ActivityProgress;
+import com.alejandro.mtobackoffice.ui.dashboard.DashboardPeriod.Kind;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.CurveChart;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.Series;
 import com.github.mvysny.kaributesting.v10.BasicUtilsKt;
 import com.alejandro.mtobackoffice.client.dto.master.TracksMapDto;
 import com.alejandro.mtobackoffice.configuration.vaadin.MapProperties;
@@ -531,12 +535,12 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskTypeUpdateRequest;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TaskUnit;
 import com.alejandro.mtobackoffice.client.dto.maintenance.AssignOrderRequest;
-import com.alejandro.mtobackoffice.client.dto.maintenance.ReportFormat;
+import com.alejandro.mtobackoffice.client.dto.ReportFormat;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TeamDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TeamVehicleRefDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.TrackKind;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.CheckState;
-import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardQuery;
+import com.alejandro.mtobackoffice.client.dto.DashboardQuery;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DefectSituation;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MapQuery;
@@ -16268,7 +16272,7 @@ class ViewLayerTest {
         loginAs("produccion.lector", PRODUCTION_READER);
         when(progressClient.summary(any())).thenReturn(new ProgressSummaryDto(null, null, BigDecimal.ZERO, null, null, List.of()));
         UI.getCurrent().navigate(HomeView.class);
-        assertTrue(menuLabels().containsAll(List.of("Produccion", "Mapa", "Partes diarios", "Cantones", "Planificacion", "Rendimientos", "Actividades")),
+        assertTrue(menuLabels().containsAll(List.of("Produccion", "Panel", "Mapa", "Partes diarios", "Cantones", "Planificacion", "Rendimientos", "Actividades")),
                 menuLabels().toString());
 
         loginAs("config.lector", "ROLE_CONFIG_READ");
@@ -17298,10 +17302,237 @@ class ViewLayerTest {
     /** Las rutas de produccion son las de mto-frontend. */
     @Test
     void theProductionRoutesAreTheOnesOfTheSpa() {
-        assertEquals(List.of("produccion", "produccion/mapa", "produccion/marcar", "produccion/vias", "produccion/partes", "produccion/cantones", "produccion/planificacion",
+        assertEquals(List.of("produccion", "produccion/panel", "produccion/mapa", "produccion/marcar", "produccion/vias", "produccion/partes", "produccion/cantones", "produccion/planificacion",
                         "produccion/rendimientos", "produccion/actividades"),
-                List.of(ProductionRoutes.PREFIX, ProductionRoutes.MAP, ProductionRoutes.MARK, ProductionRoutes.TRACKS, ProductionRoutes.REPORTS, ProductionRoutes.WIRE_RUNS, ProductionRoutes.TARGETS,
+                List.of(ProductionRoutes.PREFIX, ProductionRoutes.DASHBOARD, ProductionRoutes.MAP, ProductionRoutes.MARK, ProductionRoutes.TRACKS, ProductionRoutes.REPORTS, ProductionRoutes.WIRE_RUNS, ProductionRoutes.TARGETS,
                         ProductionRoutes.PERFORMANCE, ProductionRoutes.ACTIVITIES));
+    }
+
+    // --- Produccion: el panel de la obra ---------------------------------------------------------------
+
+    private static final DashboardQuery WHOLE_WORKS = new DashboardQuery(null, null, null, null);
+
+    /** El servicio contesta de lo que se le pide, como el de verdad. */
+    private void stubProductionDashboard() {
+        stubProductionReferences();
+        when(progressClient.dashboard(any(DashboardQuery.class))).thenAnswer(call -> {
+            DashboardQuery query = call.getArgument(0);
+            String packageName = query.executionPackageId() == null ? null : "EP " + query.executionPackageId();
+            return ProductionDashboardSamples.of(query.executionPackageId(), packageName, query.trackId(), query.trackId() == null ? null : "VIA 1");
+        });
+    }
+
+    private static Component chart(String labelStart) {
+        return overviewParts(UI.getCurrent()).filter(part -> part.getElement().getAttribute("aria-label") != null
+                && part.getElement().getAttribute("aria-label").startsWith(labelStart)).findFirst().orElseThrow(() -> new AssertionError("no hay ninguna «" + labelStart + "»"));
+    }
+
+    private static String curve() {
+        return LocatorJ._find(CurveChart.class).getFirst().getChildren().map(svg -> svg.getElement().getProperty("innerHTML")).findFirst().orElseThrow();
+    }
+
+    /**
+     * Abre con la obra entera, sin decir ningun dia: sus cifras son las del servicio, cada grafica dice las suyas con numeros, lo
+     * previsto va marcado donde lo hay y lo que no se conoce no rompe nada.
+     */
+    @Test
+    void theProductionDashboardShowsTheFiguresOfTheWholeWorks() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionDashboard();
+        byte[] pdf = "%PDF-1.7".getBytes(StandardCharsets.UTF_8);
+        when(progressClient.dashboardFile(WHOLE_WORKS, ReportFormat.PDF)).thenReturn(file("production-dashboard.pdf", pdf));
+
+        UI.getCurrent().navigate(ProductionRoutes.DASHBOARD);
+
+        verify(progressClient).dashboard(WHOLE_WORKS);
+        assertEquals("Toda la obra · como va a 30/12/2026", LocatorJ._get(Span.class, spec -> spec.withId("dashboard-summary")).getText());
+        assertEquals("Avance39 %Previsto: 47 %", overviewText("Avance"));
+        assertEquals("Frente a lo previsto-8 puntosAtrasada", overviewText("Frente a lo previsto"));
+        assertEquals("Ritmo+6.2 puntosal mes, ultimos 90 dias", overviewText("Ritmo"));
+        assertEquals("Fin previstoene 2027A este ritmo, oct 2027", overviewText("Fin previsto"));
+        assertEquals("Partes por aprobar6de 167 · Verlos", overviewText("Partes por aprobar"));
+        assertEquals("Horas trabajadas6.981 h2 equipos", overviewText("Horas trabajadas"));
+
+        assertTrue(overviewText("Avance por fase").endsWith("Cimentacion98 %Poste37 %Desconocido0 %"), overviewText("Avance por fase"));
+        assertEquals(List.of("100", "62"), overviewParts(overviewPart(UI.getCurrent(), "Avance por fase")).map(part -> part.getElement().getAttribute("data-mark"))
+                .filter(Objects::nonNull).toList(), "la fase sin fechas no lleva marca");
+        assertTrue(overviewText("Avance por paquete").endsWith("EP 445 %EP 512 %"), overviewText("Avance por paquete"));
+        assertTrue(overviewText("Actividades por situacion").endsWith("Terminadas117 %Adelantadas00 %En plazo00 %Atrasadas350 %Aun no tocan00 %Sin previsto117 %Desconocido117 %"),
+                overviewText("Actividades por situacion"));
+        assertTrue(overviewText("Partes del periodo").endsWith("Aprobados15794 %Por aprobar64 %En borrador42 %"), overviewText("Partes del periodo"));
+        assertTrue(overviewText("Actividades mas atrasadas").endsWith("Portico0 % de 90 %Izado de poste56 % de 78 %Hormigonado de macizo95 % de 100 %"),
+                overviewText("Actividades mas atrasadas"));
+        assertTrue(overviewText("Equipos").endsWith("EC-01 · Cimentaciones Norte2.840 h · 61 partesEC-02 · Izado310 h · 1 parte"), overviewText("Equipos"));
+        String curve = curve();
+        assertTrue(curve.contains(">Real 39 %</text>") && curve.contains(">Previsto 47 %</text>"), curve);
+        assertTrue(curve.contains("30/12/2026 · Real 39 % · Previsto 47 %") && curve.contains("31/12/2026 · Previsto 48 %"), "lo real se para hoy; lo previsto sigue");
+        assertArrayEquals(pdf, DownloadKt._download(anchorWithId("dashboard-pdf")));
+        assertEquals("Excel", anchorWithId("dashboard-xlsx").getText());
+
+        loginAs("produccion.impostor", "ROLE_REALM_PRODUCTION_READ");
+        assertThrows(Throwable.class, () -> UI.getCurrent().navigate(ProductionRoutes.DASHBOARD));
+    }
+
+    /** Lo hecho cada mes es de una actividad, en su unidad, y dice lo que se marco a mano sin dia. */
+    @Test
+    void theWorkOfEachMonthIsOfTheChosenActivity() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionDashboard();
+        UI.getCurrent().navigate(ProductionRoutes.DASHBOARD);
+
+        ComboBox<ActivityProgress> activity = comboWithId("dashboard-activity");
+        assertEquals("Izado de poste", activity.getValue().name(), "la mas atrasada de las que llevan algo con fecha");
+        chart("Izado de poste por mes. oct: 40 previsto, 12 hecho; nov: 40 previsto, 60 hecho; dic: 40 previsto, 35 hecho");
+        assertTrue(overviewText("Hecho cada mes").startsWith("Hecho cada mesEn unidades"), overviewText("Hecho cada mes"));
+        assertTrue(overviewText("Hecho cada mes").endsWith("240 ud se marcaron a mano, sin decir que dia: cuentan en el avance y no salen aqui."));
+
+        LocatorJ._setValue(activity, activity.getListDataView().getItems().filter(one -> one.unit() == WorkUnit.METRE).findFirst().orElseThrow());
+        chart("Tendido de hilo de contacto por mes. oct: 0 hecho; nov: 0 hecho; dic: 3621 hecho");
+        assertTrue(overviewText("Hecho cada mes").startsWith("Hecho cada mesEn metros"), overviewText("Hecho cada mes"));
+        assertFalse(overviewText("Hecho cada mes").contains("se marcaron a mano"));
+        LocatorJ._setValue(activity, null);
+        assertEquals("Tendido de hilo de contacto", activity.getValue().name(), "siempre hay una");
+    }
+
+    /**
+     * De que se mira y de cuando viaja en la URL, igual que en mto-frontend: «Toda la obra» no dice nada, y «A medida» parte de los
+     * dias que dice la respuesta.
+     */
+    @Test
+    void theScopeAndThePeriodOfTheProductionDashboardTravelInTheUrl() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionDashboard();
+        LocalDate today = Formats.today();
+        UI.getCurrent().navigate(ProductionRoutes.DASHBOARD);
+
+        LocatorJ._click(nativeButton("dashboard-scope-PACKAGE"));
+        assertEquals(Map.of("executionPackageId", "4"), overviewQuery());
+        verify(progressClient).dashboard(new DashboardQuery(4L, null, null, null));
+        assertTrue(overviewText("Avance por via").endsWith("VIA 145 %VIA 212 %Sin via5 %"), overviewText("Avance por via"));
+        assertEquals("EP 4 · como va a 30/12/2026", LocatorJ._get(Span.class, spec -> spec.withId("dashboard-summary")).getText());
+
+        Select<Kind> period = LocatorJ._get(Select.class, spec -> spec.withId("dashboard-period"));
+        assertEquals(Kind.WHOLE, period.getValue());
+        LocatorJ._setValue(period, Kind.CUSTOM);
+        assertEquals(Map.of("executionPackageId", "4", "from", "2026-10-01", "to", "2027-01-31"), overviewQuery());
+        assertEquals("EP 4 · como va a 30/12/2026 · partes y meses del 01/10/2026 al 31/01/2027",
+                LocatorJ._get(Span.class, spec -> spec.withId("dashboard-summary")).getText());
+        LocatorJ._setValue(period, Kind.THIS_YEAR);
+        assertEquals(Map.of("executionPackageId", "4", "period", "THIS_YEAR"), overviewQuery(), "aqui este ano no es el de partida");
+        verify(progressClient).dashboard(new DashboardQuery(4L, null, today.withDayOfYear(1), today));
+        LocatorJ._setValue(period, Kind.WHOLE);
+        assertEquals(Map.of("executionPackageId", "4"), overviewQuery());
+
+        when(progressClient.dashboard(any(DashboardQuery.class))).thenThrow(maintenanceError(503, null, null));
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("dashboard-refresh")));
+        assertTrue(LocatorJ._get(Span.class, spec -> spec.withId("dashboard-failure")).getText().startsWith("No se ha podido leer el panel: "));
+        assertTrue(LocatorJ._find(Anchor.class, spec -> spec.withId("dashboard-pdf")).isEmpty(), "un fallo no deja descargas");
+    }
+
+    /** Un paquete lleva a sus vias, una via a su mapa, los partes a su lista y un equipo a los rendimientos, ya filtrados. */
+    @Test
+    void eachChartOfTheProductionDashboardLeadsToItsOwn() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionDashboard();
+        when(dailyReportClient.search(any(ReportFilter.class), anyInt(), anyInt(), anyList())).thenReturn(page(List.<DailyReportSummaryDto>of(), 0, 20));
+        UI.getCurrent().navigate(ProductionRoutes.DASHBOARD);
+
+        LocatorJ._click((NativeButton) overviewPart(UI.getCurrent(), "Ver las vias de EP 5: 12 %"));
+        assertEquals(Map.of("executionPackageId", "5"), overviewQuery());
+        assertEquals(2, LocatorJ._find(overviewPart(UI.getCurrent(), "Avance por via"), NativeButton.class).size(), "lo que no es de ninguna via no tiene mapa");
+        RouterLink pending = LocatorJ._get(RouterLink.class, spec -> spec.withText("Por aprobar"));
+        assertEquals("produccion/partes?executionPackageId=5&status=SUBMITTED", pending.getHref());
+
+        LocatorJ._click((NativeButton) overviewPart(UI.getCurrent(), "Ver los rendimientos de EC-01 · Cimentaciones Norte: 2.840 h · 61 partes"));
+        assertEquals(ProductionRoutes.PERFORMANCE, UI.getCurrent().getActiveViewLocation().getPath());
+        verify(progressClient).teams(5L, ProductionDashboardSamples.FROM, ProductionDashboardSamples.TO);
+        assertEquals(new RefItem(5L, "EP 5"), comboWithId("performance-package").getValue());
+
+        UI.getCurrent().navigate(pending.getHref());
+        assertEquals(ReportStatus.SUBMITTED, LocatorJ._get(Select.class, spec -> spec.withId("reports-status")).getValue());
+        GridKt._size(gridWithId("reports-grid"));
+        verify(dailyReportClient, atLeastOnce()).search(eq(new ReportFilter(null, null, 5L, ReportStatus.SUBMITTED, null, null, null)), anyInt(), anyInt(), anyList());
+        UI.getCurrent().navigate(ProductionRoutes.REPORTS + "?status=LOST&from=ayer");
+        assertNull(LocatorJ._get(Select.class, spec -> spec.withId("reports-status")).getValue(), "lo que no se conoce se ignora");
+
+        UI.getCurrent().navigate(ProductionRoutes.DASHBOARD + "?executionPackageId=4&trackId=7");
+        assertEquals("Partes por aprobar6de 167", overviewText("Partes por aprobar"), "la lista de partes no sabe de vias");
+        assertTrue(LocatorJ._find(RouterLink.class, spec -> spec.withText("Por aprobar")).isEmpty());
+        LocatorJ._click((NativeButton) overviewPart(UI.getCurrent(), "Ver en el mapa VIA 2: 12 %"));
+        assertEquals(ProductionRoutes.MAP, UI.getCurrent().getActiveViewLocation().getPath());
+        assertEquals(Map.of("executionPackageId", "5", "trackId", "8"), overviewQuery());
+    }
+
+    /** Sin nada hecho ni previsto no se inventa nada, y donde no hay que hacer se dice. */
+    @Test
+    void theProductionDashboardInventsNothing() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(progressClient.dashboard(any(DashboardQuery.class))).thenReturn(ProductionDashboardSamples.untouched());
+        UI.getCurrent().navigate(ProductionRoutes.DASHBOARD);
+        assertEquals("Avance0 %Sin nada previsto", overviewText("Avance"));
+        assertEquals("Frente a lo previsto—Poner fechas en Planificacion", overviewText("Frente a lo previsto"));
+        assertEquals("Ritmo—Sin partes todavia", overviewText("Ritmo"));
+        assertEquals("Fin previsto—A este ritmo, sin fecha", overviewText("Fin previsto"));
+        assertTrue(overviewText("Actividades mas atrasadas").endsWith("Ninguna va por detras de lo previsto"));
+        assertTrue(overviewText("Equipos").endsWith("Ningun parte enviado en el periodo"));
+
+        when(progressClient.dashboard(any(DashboardQuery.class))).thenReturn(ProductionDashboardSamples.empty());
+        LocatorJ._click(LocatorJ._get(Button.class, spec -> spec.withId("dashboard-refresh")));
+        assertEquals("Aqui no hay nada que hacer: los postes y los equipos llegan de Infraestructura.",
+                LocatorJ._get(Div.class, spec -> spec.withId("dashboard-content")).getElement().getTextRecursively());
+        assertTrue(LocatorJ._find(CurveChart.class).isEmpty());
+    }
+
+    /** Un nombre que produccion no tiene es el de mto-configuration; sin {@code config-read} no se le pregunta, y se dice el id. */
+    @Test
+    void theProductionDashboardNamesWhatTheServiceDoesNotKnowWithInfrastructure() {
+        loginAs("produccion.lector", PRODUCTION_READER);
+        stubProductionReferences();
+        when(progressClient.dashboard(any(DashboardQuery.class)))
+                .thenReturn(ProductionDashboardSamples.of(4L, null, null, null).named(null, null, place -> place.named(null, null)));
+        UI.getCurrent().navigate(ProductionRoutes.DASHBOARD + "?executionPackageId=4");
+        assertTrue(overviewText("Avance por via").endsWith("VIA 145 %VIA 212 %Sin via5 %"), overviewText("Avance por via"));
+        assertEquals("EP 4 · como va a 30/12/2026", LocatorJ._get(Span.class, spec -> spec.withId("dashboard-summary")).getText());
+
+        loginAs("produccion.lector", "ROLE_PRODUCTION_READ");
+        UI.getCurrent().navigate(HomeView.class);
+        UI.getCurrent().navigate(ProductionRoutes.DASHBOARD + "?executionPackageId=4");
+        assertTrue(overviewText("Avance por via").endsWith("Via #745 %Via #812 %Sin via5 %"), overviewText("Avance por via"));
+        assertEquals("Paquete #4 · como va a 30/12/2026", LocatorJ._get(Span.class, spec -> spec.withId("dashboard-summary")).getText());
+    }
+
+    /** La curva es la de mto-frontend: cada dia en su sitio, las dos cifras de hoy sin pisar las lineas y los meses que quepan. */
+    @Test
+    void theCurveOfTheWorksIsTheOneOfTheSpa() {
+        Series actual = new Series("Real", "#17804a");
+        Series planned = new Series("Previsto <b>", "#7b8a82");
+        LocalDate asOf = LocalDate.of(2026, 2, 1);
+        String uneven = svgOf(new CurveChart("Avance", List.of(new CurveChart.Point(LocalDate.of(2026, 1, 1), BigDecimal.ZERO, BigDecimal.ZERO),
+                new CurveChart.Point(asOf, new BigDecimal("0.5"), BigDecimal.ONE), new CurveChart.Point(LocalDate.of(2026, 4, 3), null, BigDecimal.ONE)), asOf, actual, planned));
+        assertTrue(uneven.contains("data-curve=\"actual\" d=\"M38 190 L230.1 101\""), "31 y 61 dias: el segundo punto no cae en medio. " + uneven);
+        assertTrue(uneven.contains("text-anchor=\"start\" font-size=\"11\" font-weight=\"700\" fill=\"#263238\">Real 50 %</text>"), "la de abajo, hacia fuera");
+        assertTrue(uneven.contains("text-anchor=\"end\" font-size=\"11\" font-weight=\"700\" fill=\"#263238\">Previsto &lt;b&gt; 100 %</text>"), "la de arriba, hacia dentro, y todo escapado");
+        assertEquals(List.of("ene 26", "feb", "mar"), monthsOf(uneven));
+
+        List<CurveChart.Point> decade = List.of(new CurveChart.Point(LocalDate.of(2026, 1, 1), BigDecimal.ZERO, null),
+                new CurveChart.Point(LocalDate.of(2035, 12, 31), BigDecimal.ONE, null));
+        List<String> months = monthsOf(svgOf(new CurveChart("Avance", decade, LocalDate.of(2035, 12, 31), actual, planned)));
+        assertEquals(15, months.size());
+        assertEquals("sep 26", months.get(1));
+
+        // Un dia suelto, sin nada que dibujar y fuera de la curva: no se cae.
+        String nothing = svgOf(new CurveChart("Avance", List.of(new CurveChart.Point(LocalDate.of(2026, 1, 1), null, null)), asOf, actual, planned));
+        assertTrue(nothing.contains("data-curve=\"actual\" d=\"\"") && !nothing.contains("<circle"), nothing);
+    }
+
+    private static String svgOf(CurveChart chart) {
+        return chart.getChildren().map(svg -> svg.getElement().getProperty("innerHTML")).findFirst().orElseThrow();
+    }
+
+    /** Los nombres de mes escritos debajo de la curva. */
+    private static List<String> monthsOf(String svg) {
+        return Pattern.compile("font-size=\"8\\.5\" fill=\"#5f6f67\">([^<]+)<").matcher(svg).results().map(match -> match.group(1)).toList();
     }
 
     // --- Marcar avance a mano, sin parte diario ---------------------------------------------------------
