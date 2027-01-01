@@ -1,4 +1,4 @@
-package com.alejandro.mtobackoffice.ui.maintenance.overview;
+package com.alejandro.mtobackoffice.ui.dashboard;
 
 import com.vaadin.flow.component.html.Div;
 import com.vaadin.flow.component.html.NativeButton;
@@ -14,7 +14,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /** Unas opciones a la vista que se quedan pulsadas: una, como las vistas del mapa, o varias, como lo que se busca en el. */
-class ToggleGroup<E extends Enum<E>> extends Div {
+public class ToggleGroup<E extends Enum<E>> extends Div {
 
     private final Map<E, NativeButton> buttons = new LinkedHashMap<>();
     private final boolean multiple;
@@ -45,17 +45,17 @@ class ToggleGroup<E extends Enum<E>> extends Div {
     }
 
     /** Una de varias: pulsar la elegida no hace nada. */
-    static <E extends Enum<E>> ToggleGroup<E> single(String id, String label, List<E> options, Function<E, String> text, Consumer<E> onChange) {
+    public static <E extends Enum<E>> ToggleGroup<E> single(String id, String label, List<E> options, Function<E, String> text, Consumer<E> onChange) {
         return new ToggleGroup<>(id, label, options, text, false, next -> onChange.accept(next.getFirst()));
     }
 
     /** Ninguna, una o varias, en el orden en que se ofrecen; ninguna es todas. */
-    static <E extends Enum<E>> ToggleGroup<E> multiple(String id, String label, List<E> options, Function<E, String> text, Consumer<List<E>> onChange) {
+    public static <E extends Enum<E>> ToggleGroup<E> multiple(String id, String label, List<E> options, Function<E, String> text, Consumer<List<E>> onChange) {
         return new ToggleGroup<>(id, label, options, text, true, onChange);
     }
 
     /** Ensena lo elegido sin avisar a nadie. */
-    final void show(Collection<E> values) {
+    public final void show(Collection<E> values) {
         chosen = Set.copyOf(values);
         buttons.forEach((option, button) -> button.getElement().setAttribute("aria-pressed", String.valueOf(chosen.contains(option))));
     }

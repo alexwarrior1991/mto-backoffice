@@ -474,8 +474,9 @@ quien ya entró en una no vuelve a escribir la contraseña en la otra. `--profil
   llega a personas de verdad. Sus errores se dicen por lo que son (`SRC-404`, `SRC-409`, `SRC-503`,
   `DLV-404`, `DLV-409`, `NTF-422`), con el diálogo abierto.
 - **Fase 11**: el módulo **Producción** sobre `mto-production` (`produccion/*`), a la par con mto-frontend:
-  el avance de la obra de catenaria. El **panel** (el total ponderado, cada actividad con lo hecho de lo
-  aplicable y lo previsto a hoy, y cada vía), el **mapa de producción** (`produccion/mapa`: una vía dibujada con
+  el avance de la obra de catenaria. El **avance** (el total ponderado, cada actividad con lo hecho de lo
+  aplicable y lo previsto a hoy, y cada vía), el **panel de la obra** (`produccion/panel`: cómo va toda ella, un paquete o una
+  vía frente a lo previsto, con sus gráficas, en pantalla, PDF y Excel), el **mapa de producción** (`produccion/mapa`: una vía dibujada con
   lo que lleva hecho, cada poste por partes, cada vano con su tendido y cada cantón con su avance), la **tira de una vía** (cada poste con el estado de cada
   actividad, y sus cantones con sus metros; también desde «Avance» en *Infraestructura › Vías*), **marcar avance** a mano
   para lo que ya estaba hecho antes de usar la aplicación (`produccion/marcar`: una actividad o una fase al 100 %, o postes,

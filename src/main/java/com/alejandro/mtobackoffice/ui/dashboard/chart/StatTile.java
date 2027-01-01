@@ -1,4 +1,4 @@
-package com.alejandro.mtobackoffice.ui.maintenance.overview.chart;
+package com.alejandro.mtobackoffice.ui.dashboard.chart;
 
 import com.vaadin.flow.component.Component;
 import com.vaadin.flow.component.html.Div;

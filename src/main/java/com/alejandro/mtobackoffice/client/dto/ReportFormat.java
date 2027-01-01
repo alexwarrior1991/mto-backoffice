@@ -1,4 +1,4 @@
-package com.alejandro.mtobackoffice.client.dto.maintenance;
+package com.alejandro.mtobackoffice.client.dto;
 
 /** Los ficheros en que el servicio exporta un informe; sin formato, JSON. */
 public enum ReportFormat {

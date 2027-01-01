@@ -1,14 +1,20 @@
 package com.alejandro.mtobackoffice.ui.maintenance.overview;
 
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardDto;
-import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardQuery;
+import com.alejandro.mtobackoffice.client.dto.DashboardQuery;
 import com.alejandro.mtobackoffice.client.error.BackofficeApiException;
 import com.alejandro.mtobackoffice.configuration.security.MaintenanceRoles;
 import com.alejandro.mtobackoffice.ui.MainLayout;
+import com.alejandro.mtobackoffice.ui.dashboard.DashboardScopeBar;
+import com.alejandro.mtobackoffice.ui.dashboard.DashboardSelection;
+import com.alejandro.mtobackoffice.ui.dashboard.DashboardSelection.Scope;
+import com.alejandro.mtobackoffice.ui.dashboard.DashboardTexts;
+import com.alejandro.mtobackoffice.ui.dashboard.PeriodOptions;
+import com.alejandro.mtobackoffice.ui.dashboard.PlaceNames;
+import com.alejandro.mtobackoffice.ui.dashboard.ReportDownloads;
 import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceClients;
 import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceNames;
 import com.alejandro.mtobackoffice.ui.maintenance.MaintenanceRoutes;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.DashboardSelection.Scope;
 import com.alejandro.mtobackoffice.ui.support.Formats;
 import com.alejandro.mtobackoffice.ui.support.UiErrors;
 import com.vaadin.flow.component.UI;
@@ -36,23 +42,25 @@ import jakarta.annotation.security.RolesAllowed;
 @PageTitle("Panel de mantenimiento")
 @Menu(title = "Panel", order = 60.1, icon = "vaadin:pie-chart")
 @RolesAllowed(MaintenanceRoles.MAINTENANCE_READ)
-@CssImport("./overview/overview.css")
-@CssImport("./overview/controls.css")
+@CssImport("./dashboard/dashboard.css")
+@CssImport("./dashboard/controls.css")
 public class MaintenanceDashboardView extends VerticalLayout implements BeforeEnterObserver {
+
+    private static final PeriodOptions PERIODS = PeriodOptions.YEARLY;
 
     private final MaintenanceClients clients;
     private final OverviewNames overviewNames;
     private final DashboardScopeBar scope;
-    private final OverviewDownloads downloads = new OverviewDownloads("dashboard", "panel-mantenimiento");
+    private final ReportDownloads downloads = new ReportDownloads("dashboard", "panel-mantenimiento");
     private final Span summary = new Span();
     private final Div content = new Div();
-    private DashboardSelection selection = new DashboardSelection(null, null, OverviewPeriod.THIS_YEAR);
+    private DashboardSelection selection = DashboardSelection.initial(PERIODS);
 
     public MaintenanceDashboardView(MaintenanceClients clients, AuthenticationContext authentication) {
         this.clients = clients;
         MaintenanceNames names = MaintenanceNames.of(clients, authentication);
         this.overviewNames = new OverviewNames(names);
-        this.scope = new DashboardScopeBar(names, MaintenanceDashboardView::go);
+        this.scope = new DashboardScopeBar(new PlaceNames(names.configuration().orElse(null)), PERIODS, MaintenanceDashboardView::go);
         Button refresh = new Button("Actualizar", VaadinIcon.REFRESH.create(), click -> load());
         refresh.setId("dashboard-refresh");
         summary.setId("dashboard-summary");
@@ -67,7 +75,7 @@ public class MaintenanceDashboardView extends VerticalLayout implements BeforeEn
 
     @Override
     public void beforeEnter(BeforeEnterEvent event) {
-        selection = DashboardSelection.read(event.getLocation().getQueryParameters());
+        selection = DashboardSelection.read(event.getLocation().getQueryParameters(), PERIODS);
         scope.show(selection);
         load();
     }
@@ -79,7 +87,7 @@ public class MaintenanceDashboardView extends VerticalLayout implements BeforeEn
     }
 
     private static void go(DashboardSelection next) {
-        UI.getCurrent().navigate(MaintenanceDashboardView.class, next.parameters());
+        UI.getCurrent().navigate(MaintenanceDashboardView.class, next.parameters(PERIODS));
     }
 
     private void load() {
@@ -89,7 +97,7 @@ public class MaintenanceDashboardView extends VerticalLayout implements BeforeEn
         downloads.removeAll();
         try {
             DashboardDto dashboard = overviewNames.complete(clients.overview().dashboard(query));
-            summary.setText("Lo revisado y los defectos " + OverviewTexts.period(dashboard.from(), dashboard.to()));
+            summary.setText("Lo revisado y los defectos " + DashboardTexts.period(dashboard.from(), dashboard.to()));
             downloads.offer(format -> clients.overview().dashboardFile(query, format));
             content.add(new DashboardCharts(dashboard, selection.scope() == Scope.EVERYTHING, destinations()));
         } catch (BackofficeApiException failure) {

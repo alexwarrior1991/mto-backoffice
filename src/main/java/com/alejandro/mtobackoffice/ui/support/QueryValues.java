@@ -1,4 +1,4 @@
-package com.alejandro.mtobackoffice.ui.maintenance.overview;
+package com.alejandro.mtobackoffice.ui.support;
 
 import com.vaadin.flow.router.QueryParameters;
 
@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
  * Lo que se elige en una pantalla, leido de la URL y vuelto a escribir en ella: lo que no se entiende se ignora y lo vacio no
  * viaja. Una lista va junta, {@code trackId=7,8}, como en mto-frontend.
  */
-final class QueryValues {
+public final class QueryValues {
 
     /** Un id: hasta 15 cifras, lo que la SPA guarda exacto. */
     private static final Pattern ID = Pattern.compile("\\d{1,15}");
@@ -29,23 +29,23 @@ final class QueryValues {
 
     private final QueryParameters parameters;
 
-    QueryValues(QueryParameters parameters) {
+    public QueryValues(QueryParameters parameters) {
         this.parameters = parameters;
     }
 
-    Optional<String> text(String name) {
+    public Optional<String> text(String name) {
         return parameters.getSingleParameter(name).map(String::trim).filter(value -> !value.isEmpty());
     }
 
-    Optional<Long> id(String name) {
+    public Optional<Long> id(String name) {
         return text(name).filter(value -> ID.matcher(value).matches()).map(Long::valueOf);
     }
 
-    List<Long> ids(String name) {
+    public List<Long> ids(String name) {
         return parts(name).stream().filter(value -> ID.matcher(value).matches()).map(Long::valueOf).distinct().toList();
     }
 
-    Optional<LocalDate> date(String name) {
+    public Optional<LocalDate> date(String name) {
         try {
             return text(name).map(LocalDate::parse);
         } catch (DateTimeParseException notADay) {
@@ -53,12 +53,12 @@ final class QueryValues {
         }
     }
 
-    Optional<BigDecimal> kp(String name) {
+    public Optional<BigDecimal> kp(String name) {
         return text(name).flatMap(QueryValues::kpOf);
     }
 
     /** Los valores de un enumerado entre los que se admiten; los demas se ignoran. */
-    <E extends Enum<E>> List<E> values(String name, List<E> admitted) {
+    public <E extends Enum<E>> List<E> values(String name, List<E> admitted) {
         List<String> names = parts(name);
         return admitted.stream().filter(value -> names.contains(value.name())).toList();
     }
@@ -69,7 +69,7 @@ final class QueryValues {
     }
 
     /** Un kp escrito en metros o en km+m, «17+525»; nada si no lo es. */
-    static Optional<BigDecimal> kpOf(String text) {
+    public static Optional<BigDecimal> kpOf(String text) {
         String value = text == null ? "" : text.trim().replace(',', '.');
         Matcher chainage = CHAINAGE.matcher(value);
         String metres = chainage.matches() ? chainage.group(1) + chainage.group(2) + chainage.group(3) : value;
@@ -88,7 +88,7 @@ final class QueryValues {
     }
 
     /** La query con lo que se ha elegido, en ese orden; lo nulo y lo vacio no viaja. */
-    static QueryParameters of(Map<String, Object> values) {
+    public static QueryParameters of(Map<String, Object> values) {
         Map<String, String> written = new LinkedHashMap<>();
         values.forEach((name, value) -> {
             String text = write(value);

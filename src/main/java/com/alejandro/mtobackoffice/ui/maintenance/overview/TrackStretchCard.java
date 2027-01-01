@@ -4,10 +4,11 @@ import com.alejandro.mtobackoffice.client.dto.maintenance.overview.CheckState;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto.Equipment;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto.Track;
 import com.alejandro.mtobackoffice.client.dto.master.TrackSchematicDto;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.ChartCard;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.ChartLegend;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.ChartLegend.Shape;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.Series;
+import com.alejandro.mtobackoffice.ui.dashboard.DashboardTexts;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.ChartCard;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.ChartLegend;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.ChartLegend.Shape;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.Series;
 import com.alejandro.mtobackoffice.ui.master.SchematicDrawing;
 import com.alejandro.mtobackoffice.ui.master.SchematicOverlay;
 import com.vaadin.flow.component.Component;
@@ -191,7 +192,7 @@ class TrackStretchCard extends ChartCard {
     }
 
     private Component unplaced(List<Equipment> items) {
-        Span text = new Span(OverviewTexts.count(items.size(), "equipo de esta via no se sabe", "equipos de esta via no se sabe") + " donde va:");
+        Span text = new Span(DashboardTexts.count(items.size(), "equipo de esta via no se sabe", "equipos de esta via no se sabe") + " donde va:");
         text.addClassName("mto-ov-hint");
         Div list = new Div(text);
         list.addClassName("mto-ov-actions");

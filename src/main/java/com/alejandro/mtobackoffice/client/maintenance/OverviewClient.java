@@ -2,10 +2,10 @@ package com.alejandro.mtobackoffice.client.maintenance;
 
 import com.alejandro.mtobackoffice.client.dto.maintenance.CatenaryAssetType;
 import com.alejandro.mtobackoffice.client.dto.maintenance.DefectSeverity;
-import com.alejandro.mtobackoffice.client.dto.maintenance.ReportFormat;
+import com.alejandro.mtobackoffice.client.dto.ReportFormat;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.CheckState;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardDto;
-import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardQuery;
+import com.alejandro.mtobackoffice.client.dto.DashboardQuery;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DefectSituation;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MaintenanceMapDto;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.MapQuery;

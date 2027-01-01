@@ -3,8 +3,8 @@ package com.alejandro.mtobackoffice.ui.maintenance.overview;
 import com.alejandro.mtobackoffice.client.dto.maintenance.DefectSeverity;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.CheckState;
 import com.alejandro.mtobackoffice.client.dto.maintenance.overview.DashboardDto.Progress;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.Series;
-import com.alejandro.mtobackoffice.ui.maintenance.overview.chart.Series.Slice;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.Series;
+import com.alejandro.mtobackoffice.ui.dashboard.chart.Series.Slice;
 
 import java.util.List;
 
